@@ -12,10 +12,12 @@
 
 #include "BenchmarkScene.h"
 #include "RaycastEngine.h"
+#include "WorldJsonLoader.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <memory>
 
 namespace {
 
@@ -78,4 +80,72 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
 
     const auto& profile = engine.lastRenderProfile();
     EXPECT_GE(profile.totalMs, 0.0);
+}
+
+TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
+{
+    constexpr auto room = R"({
+        "format": "nurcade.world",
+        "version": 2,
+        "grid": { "columns": 5, "rows": 3, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
+        "textures": {
+            "01": { "name": "wall", "file": "wall.png" },
+            "02": { "name": "cutout", "file": "cutout.png" }
+        },
+        "blocks": {
+            "00": { "name": "open" },
+            "01": {
+                "name": "wall",
+                "walls": [{ "kind": "solid", "texture": "01", "bottom": 0, "top": 64 }]
+            },
+            "02": {
+                "name": "cutout",
+                "walls": [{ "kind": "transparent", "texture": "02", "bottom": 0, "top": 64 }]
+            }
+        },
+        "cells": [
+            ["01", "01", "01", "01", "01"],
+            ["01", "00", "02", "00", "01"],
+            ["01", "01", "01", "01", "01"]
+        ]
+    })";
+
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(room, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+
+    const auto panelColor = makeColor(0, 0, 220);
+    const auto spriteColor = makeColor(220, 0, 0);
+    const auto wallColor = makeColor(0, 220, 0);
+    constexpr MapCell::TextureResourceKey spriteKey = 0x105;
+    map.applyTexture(0x01, bench::makeCheckerTexture(64, wallColor, wallColor));
+    auto panel = std::make_shared<Texture>(64, 64);
+    // The top half stays black, the legacy color key. The bottom half is opaque.
+    for (uint32_t y = 32; y < panel->height(); ++y) {
+        for (uint32_t x = 0; x < panel->width(); ++x) {
+            panel->setPixel(x, y, panelColor);
+        }
+    }
+    map.applyTexture(0x02, panel);
+    map.applyTexture(spriteKey, bench::makeCheckerTexture(64, spriteColor, spriteColor));
+
+    constexpr int width = 96;
+    constexpr int height = 72;
+    Player player(0, 0, 60, width, height);
+    player.setPos({ 96.0, 96.0 });
+    player.setAlpha(player.deg360() - player.degHalfVisual()); // Look east.
+    RaycastEngine engine(player, 4096);
+    engine.setDepthShadingLevel(1.0);
+    Sprite sprite;
+    sprite.x = 224.0;
+    sprite.y = 96.0;
+    sprite.scale = 64.0;
+    sprite.frames = DirectionalSpriteFrames({ { spriteKey } });
+    engine.addSprite(sprite);
+
+    engine.renderToFrameBuffer(map, width, height);
+
+    const auto& frame = engine.frameBuffer();
+    EXPECT_EQ(spriteColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
 }
