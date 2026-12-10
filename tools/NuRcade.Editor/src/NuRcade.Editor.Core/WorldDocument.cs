@@ -146,9 +146,34 @@ public sealed class WorldBlockDefinition
     public WorldSurface? Floor { get; set; }
     public WorldSurface? Ceiling { get; set; }
     public List<WorldWallSpan> Walls { get; set; } = [];
+    public List<WorldWallSegment>? WallSegments { get; set; }
     public WorldDoorDefinition? Door { get; set; }
     public List<WorldBlockAnimationDefinition>? Animations { get; set; }
     public string? HorizonImage { get; set; }
+}
+
+public sealed class WorldWallSegment
+{
+    public required double[] From { get; init; }
+    public required double[] To { get; init; }
+    public required int Bottom { get; set; }
+    public required int Top { get; set; }
+    public required string Texture { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Collision { get; init; }
+
+    public bool HasValidGeometry() =>
+        From is { Length: 2 } && To is { Length: 2 }
+        && From.All(coordinate => coordinate is >= 0 and <= 1)
+        && To.All(coordinate => coordinate is >= 0 and <= 1)
+        && ((float)From[0] != (float)To[0] || (float)From[1] != (float)To[1])
+        && Top > Bottom;
+
+    public WorldWallSegment Clone() => new() {
+        From = [.. From], To = [.. To], Bottom = Bottom, Top = Top,
+        Texture = Texture, Collision = Collision
+    };
 }
 
 public sealed class WorldDoorDefinition

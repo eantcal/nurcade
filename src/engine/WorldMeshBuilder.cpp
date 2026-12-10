@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -166,6 +167,25 @@ void appendWallUnderside(
     }
 }
 
+void appendWallSegment(WorldMesh& mesh, const CellBounds& bounds, const nu::rcade::WallSegment& segment)
+{
+    const auto x0 = std::lerp(bounds.west, bounds.east, segment.from[0]);
+    const auto z0 = std::lerp(bounds.north, bounds.south, segment.from[1]);
+    const auto x1 = std::lerp(bounds.west, bounds.east, segment.to[0]);
+    const auto z1 = std::lerp(bounds.north, bounds.south, segment.to[1]);
+    const auto bottom = static_cast<float>(segment.bottom);
+    const auto top = static_cast<float>(segment.top);
+    std::array<WorldMeshVertex, 4> corners{{
+        { x0, bottom, z0, 0, 1 },
+        { x1, bottom, z1, 1, 1 },
+        { x1, top, z1, 1, 0 },
+        { x0, top, z0, 0, 0 },
+    }};
+    appendQuad(mesh, segment.textureKey, corners);
+    std::swap(corners[1], corners[3]);
+    appendQuad(mesh, segment.textureKey, corners);
+}
+
 } // namespace
 
 WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
@@ -190,6 +210,9 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
 
             appendHorizontalSurface(mesh, bounds, block->floor, false);
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
+            for (const auto& segment : block->wallSegments) {
+                appendWallSegment(mesh, bounds, segment);
+            }
             const auto& door = block->door;
             const bool hasDoorMaterials = !door.animationTextureKeys.empty() || !door.lockedOverlayTextureKeysByKey.empty();
             for (std::size_t index = 0; index < block->walls.size(); ++index) {

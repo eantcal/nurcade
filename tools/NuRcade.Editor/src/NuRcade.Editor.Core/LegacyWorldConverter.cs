@@ -7,11 +7,12 @@ public static class LegacyWorldConverter
     private const byte TransparentTextureKey = 0xff;
     public const string EmptyBlockId = WorldJsonDocumentService.EmptyBlockId;
 
-    public static WorldDocument FromEditorMap(EditorMapDocument map, string name = "")
+    public static WorldDocument FromEditorMap(EditorMapDocument map, string name = "", bool exportVersion2 = false)
     {
         var defaultWallHeight = map.CellHeight > 0 ? map.CellHeight : 512;
         var world = new WorldDocument {
             Name = name,
+            Version = exportVersion2 ? 2 : GetWorldVersion(map),
             PlayerStart = new WorldPlayerStart {
                 XCell = map.PlayerStart.XCell,
                 YCell = map.PlayerStart.YCell,
@@ -60,7 +61,11 @@ public static class LegacyWorldConverter
         }
 
         foreach (var block in map.Blocks.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
-            world.Blocks[block.Key] = CloneBlock(block.Value);
+            var clone = CloneBlock(block.Value);
+            if (exportVersion2) {
+                clone.WallSegments = null;
+            }
+            world.Blocks[block.Key] = clone;
         }
 
         if (!world.Blocks.ContainsKey(EmptyBlockId)) {
@@ -129,6 +134,9 @@ public static class LegacyWorldConverter
         return world;
     }
 
+    public static int GetWorldVersion(EditorMapDocument map) =>
+        map.Blocks.Values.Any(block => block.WallSegments is { Count: > 0 }) ? 3 : map.WorldVersion;
+
     public static EditorMapDocument ToEditorMap(WorldDocument world, string? sourcePath = null)
     {
         var activeLayer = SelectActiveLayer(world);
@@ -140,6 +148,7 @@ public static class LegacyWorldConverter
 
         var map = new EditorMapDocument {
             SourcePath = sourcePath,
+            WorldVersion = world.Version,
             CellWidth = activeGrid.CellWidth,
             CellHeight = activeGrid.CellDepth,
             DefaultHorizonImage = activeLayer?.DefaultHorizonImage ?? world.DefaultHorizonImage,
@@ -325,7 +334,8 @@ public static class LegacyWorldConverter
     {
         var clone = new WorldBlockDefinition {
             Name = block.Name,
-            HorizonImage = block.HorizonImage
+            HorizonImage = block.HorizonImage,
+            WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
         };
 
         if (block.Floor is not null) {
@@ -714,6 +724,11 @@ public static class LegacyWorldConverter
                         .Select(entry => $"{entry.Key}:{(entry.Value ? 1 : 0)}"));
             parts.Add(
                 $"w:{wall.Kind}:{wall.Texture}:{faceParts}:{faceEnabledParts}:{wall.InteriorTexture ?? string.Empty}:{wall.Bottom}:{wall.Top}:{(wall.Collision ? 1 : 0)}");
+        }
+
+        foreach (var segment in block.WallSegments ?? []) {
+            parts.Add(FormattableString.Invariant(
+                $"s:{segment.From[0]}:{segment.From[1]}:{segment.To[0]}:{segment.To[1]}:{segment.Bottom}:{segment.Top}:{segment.Texture}:{segment.Collision}"));
         }
 
         if (block.Door is not null) {

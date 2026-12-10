@@ -537,6 +537,51 @@ public sealed class WorldJsonDocumentServiceTests
     }
 
     [TestMethod]
+    public void EditorSavesDecorativeDiagonalAsVersionThreeAndExportsLegacyRoom()
+    {
+        var directory = Directory.CreateTempSubdirectory("nurcade-diagonal-");
+        try {
+            var sourcePath = Path.Combine(directory.FullName, "room.world.json");
+            var modernPath = Path.Combine(directory.FullName, "room-v3.world.json");
+            var legacyPath = Path.Combine(directory.FullName, "room-v2.world.json");
+            var world = new WorldDocument { Grid = new WorldGridDefinition { Rows = 1, Columns = 1 } };
+            world.Textures["01"] = new WorldTextureDefinition { File = "floor.png" };
+            world.Blocks["00"] = new WorldBlockDefinition { Floor = new WorldSurface { Texture = "01" } };
+            world.Cells.Add(["00"]);
+            WorldJsonDocumentService.Save(world, sourcePath);
+
+            var editor = new MainWindowViewModel(loadDefaultWorld: false);
+            editor.LoadWorldJsonFrom(sourcePath);
+            var block = editor.SelectedBlock!;
+            block.AddWallSegmentCommand.Execute(null);
+            block.SelectedWallSegment!.FromX = 0.25;
+            editor.SaveWorldJsonTo(modernPath);
+            editor.ExportWorldVersion2To(legacyPath);
+
+            var modern = WorldJsonDocumentService.Load(modernPath);
+            var legacy = WorldJsonDocumentService.Load(legacyPath);
+            Assert.IsTrue(modern.Success, string.Join(Environment.NewLine, modern.Errors));
+            Assert.IsTrue(legacy.Success, string.Join(Environment.NewLine, legacy.Errors));
+            Assert.AreEqual(3, modern.Document!.Version);
+            Assert.AreEqual(0.25, modern.Document.Blocks["00"].WallSegments!.Single().From[0]);
+            Assert.AreEqual(2, legacy.Document!.Version);
+            Assert.IsNull(legacy.Document.Blocks["00"].WallSegments);
+            Assert.AreEqual("01", legacy.Document.Blocks["00"].Floor!.Texture);
+            Assert.AreEqual("00", legacy.Document.Cells[0][0]);
+            Assert.AreEqual(2, WorldJsonDocumentService.Load(sourcePath).Document!.Version);
+            Assert.AreEqual(modernPath, editor.Document!.SourcePath);
+            Assert.HasCount(1, editor.Document.Blocks["00"].WallSegments!);
+            foreach (var path in new[] { modernPath, legacyPath }) {
+                var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                Assert.IsFalse(json.ContainsKey("layers"), "A single-layer world must omit the layers property.");
+            }
+        }
+        finally {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void ShippedDemoWorldEditorRoundTripPreservesCellsAndTextureFiles()
     {
         var loaded = WorldJsonDocumentService.Load(DemoWorldPath());

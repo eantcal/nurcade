@@ -13,6 +13,7 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
     private readonly WorldBlockDefinition m_block;
     private readonly IReadOnlyDictionary<string, ImageSource?> m_texturePreviews;
     private BlockWallSpanViewModel? m_selectedWallSpan;
+    private BlockWallSegmentViewModel? m_selectedWallSegment;
     private BlockAnimationViewModel? m_selectedAnimation;
     private bool m_blockChangedScheduled;
 
@@ -34,6 +35,12 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         }
 
         AddWallSpanCommand = new RelayCommand(_ => AddWallSpan());
+        foreach (var segment in block.WallSegments ?? []) {
+            AddWallSegmentViewModel(segment);
+        }
+        AddWallSegmentCommand = new RelayCommand(_ => AddWallSegment());
+        RemoveWallSegmentCommand = new RelayCommand(_ => RemoveSelectedWallSegment(), _ => SelectedWallSegment is not null);
+        SelectedWallSegment = WallSegments.FirstOrDefault();
         RemoveWallSpanCommand = new RelayCommand(
             _ => RemoveSelectedWallSpan(),
             _ => SelectedWallSpan is not null);
@@ -399,6 +406,22 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
     }
 
     public ObservableCollection<BlockWallSpanViewModel> Walls { get; } = [];
+    public ObservableCollection<BlockWallSegmentViewModel> WallSegments { get; } = [];
+    public BlockWallSegmentViewModel? SelectedWallSegment
+    {
+        get => m_selectedWallSegment;
+        set
+        {
+            if (m_selectedWallSegment == value) {
+                return;
+            }
+            m_selectedWallSegment = value;
+            OnPropertyChanged();
+            RemoveWallSegmentCommand.RaiseCanExecuteChanged();
+        }
+    }
+    public RelayCommand AddWallSegmentCommand { get; }
+    public RelayCommand RemoveWallSegmentCommand { get; }
     public ObservableCollection<BlockAnimationViewModel> Animations { get; } = [];
     public ObservableCollection<BlockTreeNodeViewModel> StructureTree { get; } = [];
     public ObservableCollection<BlockFrameViewModel> DoorFrames { get; } = [];
@@ -573,6 +596,47 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         var wallViewModel = new BlockWallSpanViewModel(wall);
         wallViewModel.PropertyChanged += (_, _) => ScheduleBlockChanged();
         Walls.Add(wallViewModel);
+    }
+
+    private BlockWallSegmentViewModel AddWallSegmentViewModel(WorldWallSegment segment)
+    {
+        var editor = new BlockWallSegmentViewModel(segment, ScheduleBlockChanged);
+        WallSegments.Add(editor);
+        return editor;
+    }
+
+    private void AddWallSegment()
+    {
+        var segment = new WorldWallSegment {
+            From = [0, 0],
+            To = [1, 1],
+            Bottom = m_block.Floor?.Height ?? 0,
+            Top = m_block.Ceiling?.Height ?? m_block.Walls.FirstOrDefault()?.Top ?? 512,
+            Texture = m_block.Walls.FirstOrDefault()?.Texture ?? m_block.Floor?.Texture
+                ?? m_texturePreviews.Keys.FirstOrDefault(key => key is not ("00" or "ff")) ?? string.Empty
+        };
+        if (segment.Top <= segment.Bottom) {
+            segment.Bottom = 0;
+            segment.Top = 512;
+        }
+        (m_block.WallSegments ??= []).Add(segment);
+        SelectedWallSegment = AddWallSegmentViewModel(segment);
+        NotifyBlockChanged();
+    }
+
+    private void RemoveSelectedWallSegment()
+    {
+        if (SelectedWallSegment is not { } selected || m_block.WallSegments is not { } segments) {
+            return;
+        }
+
+        segments.Remove(selected.Segment);
+        if (segments.Count == 0) {
+            m_block.WallSegments = null;
+        }
+        WallSegments.Remove(selected);
+        SelectedWallSegment = WallSegments.FirstOrDefault();
+        NotifyBlockChanged();
     }
 
     private void AddAnimationViewModel(WorldBlockAnimationDefinition animation)
@@ -803,6 +867,18 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
+}
+
+public sealed class BlockWallSegmentViewModel(WorldWallSegment segment, Action changed)
+{
+    public WorldWallSegment Segment => segment;
+    public double FromX { get => segment.From[0]; set { segment.From[0] = value; changed(); } }
+    public double FromY { get => segment.From[1]; set { segment.From[1] = value; changed(); } }
+    public double ToX { get => segment.To[0]; set { segment.To[0] = value; changed(); } }
+    public double ToY { get => segment.To[1]; set { segment.To[1] = value; changed(); } }
+    public int Bottom { get => segment.Bottom; set { segment.Bottom = value; changed(); } }
+    public int Top { get => segment.Top; set { segment.Top = value; changed(); } }
+    public string Texture { get => segment.Texture; set { segment.Texture = value.Trim(); changed(); } }
 }
 
 public sealed class BlockWallSpanViewModel : INotifyPropertyChanged

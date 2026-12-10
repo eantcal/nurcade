@@ -1178,6 +1178,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         string.Equals(SelectedCellEditScope, BlockTemplateEditScope, StringComparison.Ordinal);
     public RelayCommand OpenWorldJsonCommand { get; }
     public RelayCommand SaveWorldJsonAsCommand { get; }
+    public RelayCommand ExportWorldVersion2Command { get; }
     public RelayCommand SaveAllOpenJsonFilesCommand { get; }
     public RelayCommand BrowseWorldBackgroundCommand { get; }
     public RelayCommand ClearWorldBackgroundCommand { get; }
@@ -2226,6 +2227,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         JsonPanel = new JsonEditorPanelViewModel(this);
         OpenWorldJsonCommand = new RelayCommand(_ => OpenWorldJson());
         SaveWorldJsonAsCommand = new RelayCommand(_ => SaveWorldJsonAs(), _ => Document is not null);
+        ExportWorldVersion2Command = new RelayCommand(_ => ExportWorldVersion2(), _ => Document is not null);
         SaveAllOpenJsonFilesCommand = new RelayCommand(
             _ => SaveAllOpenJsonFiles(),
             _ => Document is not null || m_spriteMetadata is not null || m_weaponMetadata is not null);
@@ -2466,11 +2468,38 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var world = LegacyWorldConverter.FromEditorMap(
             Document,
             Path.GetFileNameWithoutExtension(path));
+        if (NeedsWorldVersionUpgrade && IsCurrentWorldPath(path)) {
+            throw new InvalidOperationException("Choose a separate file for the version 3 world.");
+        }
         WorldJsonDocumentService.Save(world, path);
+        Document.WorldVersion = world.Version;
         Document.SourcePath = Path.GetFullPath(path);
         m_assetBasePath = Document.SourcePath;
         CaptureSavedWorldSnapshot();
         ValidationMessages.Add($"Saved world JSON to {path}.");
+    }
+
+    private bool NeedsWorldVersionUpgrade =>
+        Document is { WorldVersion: 2 } document && LegacyWorldConverter.GetWorldVersion(document) == 3;
+
+    private bool IsCurrentWorldPath(string path) =>
+        Document?.SourcePath is { Length: > 0 } source
+        && string.Equals(Path.GetFullPath(source), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+
+    public void ExportWorldVersion2To(string path)
+    {
+        var document = Document ?? throw new InvalidOperationException("No map document is loaded.");
+        if (IsCurrentWorldPath(path)) {
+            throw new InvalidOperationException("Choose a separate file for the version 2 export.");
+        }
+        var world = LegacyWorldConverter.FromEditorMap(document, Path.GetFileNameWithoutExtension(path), exportVersion2: true);
+        var errors = new List<string>();
+        WorldJsonDocumentService.Validate(world, errors);
+        if (errors.Count != 0) {
+            throw new InvalidDataException(string.Join(Environment.NewLine, errors));
+        }
+        WorldJsonDocumentService.Save(world, path);
+        ValidationMessages.Add($"Exported version 2 world JSON to {path}.");
     }
 
     /// <summary>
@@ -2493,7 +2522,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return true;
         }
 
-        if (string.IsNullOrWhiteSpace(Document.SourcePath)
+        if (NeedsWorldVersionUpgrade || string.IsNullOrWhiteSpace(Document.SourcePath)
             || !Document.SourcePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) {
             return SaveWorldJsonAs();
         }
@@ -2702,7 +2731,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             var saved = 0;
             if (Document is not null) {
                 var worldSaved = false;
-                if (string.IsNullOrWhiteSpace(Document.SourcePath)
+                if (NeedsWorldVersionUpgrade || string.IsNullOrWhiteSpace(Document.SourcePath)
                     || !Document.SourcePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) {
                     worldSaved = SaveWorldJsonAs();
                 }
@@ -3104,6 +3133,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         RefreshGameGoalMarkers();
         RefreshValidation(successMessage);
         SaveWorldJsonAsCommand.RaiseCanExecuteChanged();
+        ExportWorldVersion2Command.RaiseCanExecuteChanged();
         SaveAllOpenJsonFilesCommand.RaiseCanExecuteChanged();
         BrowseWorldBackgroundCommand.RaiseCanExecuteChanged();
         ClearWorldBackgroundCommand.RaiseCanExecuteChanged();
@@ -6523,7 +6553,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         var clone = new WorldBlockDefinition {
             Name = block.Name,
-            HorizonImage = block.HorizonImage
+            HorizonImage = block.HorizonImage,
+            WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
         };
 
         if (block.Floor is not null) {
@@ -7812,6 +7843,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 WorkingDirectory = FindRepoRoot() ?? Path.GetDirectoryName(enginePath) ?? Environment.CurrentDirectory,
                 UseShellExecute = false
             };
+            if (LegacyWorldConverter.GetWorldVersion(Document) == 3) {
+                startInfo.ArgumentList.Add("--renderer=opengl");
+            }
             startInfo.ArgumentList.Add(result.ProjectPath);
 
             Process.Start(startInfo);
@@ -7856,9 +7890,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         var dialog = new SaveFileDialog {
-            Title = "Save nuRCADE world JSON",
+            Title = NeedsWorldVersionUpgrade ? "Save version 3 world JSON" : "Save nuRCADE world JSON",
             Filter = "nuRCADE world JSON|*.world.json|All files|*.*",
-            FileName = "world.world.json",
+            FileName = NeedsWorldVersionUpgrade ? "world-v3.world.json" : "world.world.json",
+            InitialDirectory = CurrentWorldDirectory(),
             AddExtension = true,
             OverwritePrompt = true
         };
@@ -7878,6 +7913,40 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             return false;
+        }
+    }
+
+    private void ExportWorldVersion2()
+    {
+        if (Document is not { } document) {
+            return;
+        }
+        var omissions = document.Blocks
+            .Where(item => item.Value.WallSegments is { Count: > 0 })
+            .Select(item => $"Block {item.Key} ({item.Value.Name}): {item.Value.WallSegments!.Count}")
+            .ToArray();
+        if (omissions.Length > 0 && MessageBox.Show(
+            "The version 2 copy omits the decorative wall segments in these blocks:\n\n"
+            + string.Join(Environment.NewLine, omissions),
+            "Export version 2 world", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) {
+            return;
+        }
+        var dialog = new SaveFileDialog {
+            Title = "Export version 2 world JSON",
+            Filter = "nuRCADE world JSON|*.world.json|All files|*.*",
+            FileName = "world-v2.world.json",
+            InitialDirectory = CurrentWorldDirectory(),
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog() != true) {
+            return;
+        }
+        try {
+            ExportWorldVersion2To(dialog.FileName);
+        }
+        catch (Exception error) {
+            MessageBox.Show(error.Message, "Export version 2 failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

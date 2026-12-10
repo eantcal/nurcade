@@ -71,6 +71,46 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
 }
 
+TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
+{
+    const std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 2, "rows": 2, "cellWidth": 64, "cellDepth": 96, "defaultWallHeight": 96},
+        "textures": {"01": {"file": "wall.png"}},
+        "blocks": {
+            "00": {},
+            "01": {"wallSegments": [
+                {"from": [0.25, 0.25], "to": [0.75, 0.75], "bottom": 4, "top": 80, "texture": "01"}
+            ]}
+        },
+        "cells": [["00", "00"], ["00", "01"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_EQ(3, loaded.version);
+    EXPECT_FALSE(map.isSolidAtWorld(96, 144));
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    ASSERT_EQ(2u, mesh.quads.size());
+    EXPECT_EQ(0x01, mesh.quads[0].textureKey);
+    EXPECT_FALSE(mesh.quads[0].cutout);
+    expectVertex(mesh, mesh.quads[0], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.quads[0], 1, { 112, 4, 168, 1, 1 });
+    expectVertex(mesh, mesh.quads[0], 2, { 112, 80, 168, 1, 0 });
+    expectVertex(mesh, mesh.quads[1], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.quads[1], 1, { 80, 80, 120, 0, 0 });
+    expectVertex(mesh, mesh.quads[1], 2, { 112, 80, 168, 1, 0 });
+
+    auto invalidWorld = world;
+    invalidWorld.replace(invalidWorld.find("\"version\": 3"), 12, "\"version\": 2");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(invalidWorld, map).success);
+    invalidWorld = world;
+    invalidWorld.insert(invalidWorld.find("\"bottom\""), "\"collision\": true, ");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(invalidWorld, map).success);
+}
+
 TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)
 {
     using namespace nu::rcade;

@@ -3,6 +3,7 @@ namespace NuRcade.Editor.Core;
 public sealed class EditorMapDocument
 {
     public string? SourcePath { get; set; }
+    public int WorldVersion { get; set; } = 2;
     public int CellWidth { get; set; } = 512;
     public int CellHeight { get; set; } = 512;
     public List<List<EditorMapCell>> Rows { get; } = [];

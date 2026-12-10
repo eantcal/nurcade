@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <cctype>
 #include <fstream>
 #include <sstream>
@@ -26,6 +27,7 @@ namespace {
 	using nu::rcade::DoorDefinition;
 	using nu::rcade::WallFace;
 	using nu::rcade::WallSpan;
+	using nu::rcade::WallSegment;
 	using nu::rcade::WallSpanKind;
 
 	std::string readString(const nlohmann::json& node, const char* name, const std::string& fallback)
@@ -49,6 +51,37 @@ namespace {
 	int clampInt(int value, int minValue, int maxValue) noexcept
 	{
 		return (std::min)(maxValue, (std::max)(minValue, value));
+	}
+
+	bool readSegmentPoint(const nlohmann::json& node, const char* key, std::array<float, 2>& point)
+	{
+		const auto field = node.find(key);
+		if (field == node.end() || !field->is_array() || field->size() != point.size()) {
+			return false;
+		}
+		for (std::size_t index = 0; index < point.size(); ++index) {
+			const auto& component = (*field)[index];
+			if (!component.is_number() || component < 0 || component > 1) {
+				return false;
+			}
+			point[index] = component.get<float>();
+		}
+		return true;
+	}
+
+	bool readSegmentHeight(const nlohmann::json& node, const char* key, int32_t& height)
+	{
+		const auto field = node.find(key);
+		if (field == node.end() || !field->is_number_integer()) {
+			return false;
+		}
+		const auto value = field->get<double>();
+		if (value < (std::numeric_limits<int32_t>::min)()
+			|| value > (std::numeric_limits<int32_t>::max)()) {
+			return false;
+		}
+		height = static_cast<int32_t>(value);
+		return true;
 	}
 
 	bool readBool(const nlohmann::json& node, const char* name, bool fallback)
@@ -655,11 +688,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		return result;
 	}
 
-	const auto version = readInt(document, "version", 0);
-	if (version != 2) {
-		result.errors.push_back("Unsupported world version: " + std::to_string(version));
+	const auto version = document.value("version", nlohmann::json{});
+	if (!version.is_number_integer() || (version != 2 && version != 3)) {
+		result.errors.push_back("Unsupported world version: " + version.dump());
 		return result;
 	}
+	result.version = version.get<int>();
 
 	const auto* layer = selectWorldLayer(document, layerId, result.activeLayerId, result);
 	if (layer == nullptr) {
@@ -800,6 +834,36 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 
 		block.floor = buildSurface(entry.value(), "floor");
 		block.ceiling = buildSurface(entry.value(), "ceiling");
+
+		if (const auto segments = entry.value().find("wallSegments"); segments != entry.value().end()) {
+			const auto label = "Block '" + entry.key() + "' wallSegments";
+			if (version != 3 || !segments->is_array()) {
+				result.errors.push_back(label + " must be an array in world version 3.");
+			}
+			else {
+				for (const auto& node : *segments) {
+					WallSegment segment{};
+					if (!node.is_object()
+						|| !readSegmentPoint(node, "from", segment.from)
+						|| !readSegmentPoint(node, "to", segment.to)
+						|| segment.from == segment.to
+						|| !readSegmentHeight(node, "bottom", segment.bottom)
+						|| !readSegmentHeight(node, "top", segment.top)
+						|| segment.top <= segment.bottom
+						|| (node.contains("collision") && node["collision"] != false)
+						|| !tryParseHexByte(readString(node, "texture", {}), segment.textureKey)
+						|| !segment.textureKey || MapCell::isTransparentTexture(segment.textureKey)
+						|| std::none_of(textureList.begin(), textureList.end(), [&segment](const auto& item) {
+							MapCell::TextureKey key{};
+							return !item.second.empty() && tryParseHexByte(item.first, key) && key == segment.textureKey;
+						})) {
+						result.errors.push_back(label + " has an invalid decorative segment.");
+						continue;
+					}
+					block.wallSegments.push_back(segment);
+				}
+			}
+		}
 
 		if (entry.value().contains("walls") && entry.value()["walls"].is_array()) {
 			for (const auto& wallNode : entry.value()["walls"]) {

@@ -16,6 +16,7 @@ class WorldJsonLoader {
 public:
     struct Result {
         bool success = false;
+        int version = 0;
         std::string activeLayerId;
         std::vector<std::string> errors;
     };
