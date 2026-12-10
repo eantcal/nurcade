@@ -49,6 +49,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "ActorSystem.h"
 #include "BackgroundMusicPlayer.h"
 #include "RayCaster.h"
+#include "Player.h"
 #include "RaycastEngine.h"
 #include "SceneLoader.h"
 #include "SoundEffectPlayer.h"
@@ -156,6 +157,7 @@ static BOOL g_bActive = FALSE;   // Is application active?
 static Cell g_current_cell_of_player = 0;
 
 std::unique_ptr<WorldMap> theWorldMap;
+std::unique_ptr<Player> g_player;
 std::unique_ptr<RaycastEngine> the3DEngine;
 SpriteCollection g_sceneSprites;
 ActorSystem g_actorSystem;
@@ -1780,7 +1782,7 @@ namespace {
 			return false;
 		}
 
-		const auto hit = RayCaster(the3DEngine->player())
+		const auto hit = RayCaster(*g_player)
 			.castSolidWallRay(*theWorldMap, targetRay);
 		return hit.found && hit.distance + 1.0 < targetDistance;
 	}
@@ -1992,7 +1994,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -2120,7 +2122,7 @@ namespace {
 			return 0;
 		}
 
-		auto& player = the3DEngine->player();
+		auto& player = *g_player;
 		const auto previousPosition = player.getPosition();
 		const auto destinationCell = player.moveTo(offset, *theWorldMap, degrees);
 		const auto destinationPosition = player.getPosition();
@@ -2218,7 +2220,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -2594,7 +2596,7 @@ namespace {
 			}
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerDx = static_cast<double>(player.getX()) - originX;
 		const auto playerDy = static_cast<double>(player.getY()) - originY;
 		const auto playerDistance =
@@ -2755,7 +2757,7 @@ namespace {
 			return false;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -2792,7 +2794,7 @@ namespace {
 			return;
 		}
 
-		auto& player = the3DEngine->player();
+		auto& player = *g_player;
 		auto targetCenter = kPlayerBaseViewCenter;
 		if (isPlayerStandingOnProp("supply_crate", kPlayerPropStandRadiusCells)
 			|| isPlayerStandingOnProp("toolbox", kPlayerPropStandRadiusCells)) {
@@ -3039,7 +3041,7 @@ namespace {
 		syncRuntimeSpriteStates();
 		syncEquippedWeaponToInventory();
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		GameCheckpoint checkpoint;
 		checkpoint.valid = true;
 		checkpoint.layerId = g_activeLayerId;
@@ -3290,7 +3292,7 @@ namespace {
 			return;
 		}
 
-		auto& player = the3DEngine->player();
+		auto& player = *g_player;
 		player.setPos({ checkpoint.playerX, checkpoint.playerY });
 		player.setAlpha(checkpoint.playerAlpha);
 		player.setSlope(checkpoint.playerSlope);
@@ -3471,7 +3473,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerRow = player.getRow(theWorldMap->getCellDy());
 		const auto playerColumn = player.getCol(theWorldMap->getCellDx());
 		if (playerRow != g_gameGoal.row
@@ -3547,7 +3549,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto cellSize =
 			(static_cast<double>(theWorldMap->getCellDx())
 				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
@@ -3602,7 +3604,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -3891,7 +3893,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -3933,7 +3935,7 @@ namespace {
 			return;
 		}
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto playerX = static_cast<double>(player.getX());
 		const auto playerY = static_cast<double>(player.getY());
 		const auto cellSize =
@@ -4251,7 +4253,7 @@ namespace {
 		drawTextLine(hdc, left + 4, top + size / 2 - 7, "W", RGB(255, 225, 120));
 		drawTextLine(hdc, left + size - 12, top + size / 2 - 7, "E", RGB(255, 225, 120));
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto worldToMapX = [=](double x) {
 			return mapLeft
 				+ static_cast<int>(std::round(
@@ -5008,7 +5010,7 @@ namespace {
 			cursorY,
 			rightPanelWidth - margin * 2);
 
-		const auto& player = the3DEngine->player();
+		const auto& player = *g_player;
 		const auto xCell = static_cast<double>(player.getX())
 			/ maxDouble(1.0, static_cast<double>(theWorldMap->getCellDx()));
 		const auto yCell = static_cast<double>(player.getY())
@@ -5900,8 +5902,8 @@ bool Setup3DEngine(const std::string& worldPath,
 
 	auto worldMap = std::make_unique<WorldMap>();
 
-	Player aCamera = Player(0, 0, VISUAL_DEGREE, PROJ_X_RES, PROJ_Y_RES);
-	aCamera.setPos(
+	auto camera = std::make_unique<Player>(0, 0, VISUAL_DEGREE, PROJ_X_RES, PROJ_Y_RES);
+	camera->setPos(
 		make_pair<int, int>(CELL_SIZE * CAMERA_CEL_COL_POS,
 			CELL_SIZE * CAMERA_CEL_ROW_POS)
 	);
@@ -5950,10 +5952,10 @@ bool Setup3DEngine(const std::string& worldPath,
 
 	if (worldMap->hasPlayerStart()) {
 		const auto& playerStart = worldMap->getPlayerCellPos();
-		aCamera.setPos(make_pair<int, int>(
+		camera->setPos(make_pair<int, int>(
 			static_cast<int>(playerStart.first * worldMap->getCellDx()),
 			static_cast<int>(playerStart.second * worldMap->getCellDy())));
-		aCamera.setAlpha(playerAlphaForFacingDegrees(aCamera, worldMap->getPlayerFacingDegrees()));
+		camera->setAlpha(playerAlphaForFacingDegrees(*camera, worldMap->getPlayerFacingDegrees()));
 	}
 
 	if (!preservePlayerStats) {
@@ -6032,7 +6034,8 @@ bool Setup3DEngine(const std::string& worldPath,
 	}
 
 	SpriteCollection sceneSprites;
-	the3DEngine = std::make_unique<RaycastEngine>(aCamera, SCALE);
+	g_player = std::move(camera);
+	the3DEngine = std::make_unique<RaycastEngine>(SCALE);
 	g_activeViewWeapon.reset();
 	if (scene != nullptr) {
 		the3DEngine->setBrightness(scene->brightness);
@@ -6464,6 +6467,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousEngine = std::move(the3DEngine);
+	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!Setup3DEngine(
@@ -6474,6 +6478,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_activeLayerId)) {
 		theWorldMap = std::move(previousWorldMap);
 		the3DEngine = std::move(previousEngine);
+		g_player = std::move(previousPlayer);
 		g_activeViewWeapon = std::move(previousViewWeapon);
 		return false;
 	}
@@ -6904,6 +6909,7 @@ bool SwitchToActiveLayer(
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousEngine = std::move(the3DEngine);
+	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!Setup3DEngine(
@@ -6916,6 +6922,7 @@ bool SwitchToActiveLayer(
 		preservePlayerStats)) {
 		theWorldMap = std::move(previousWorldMap);
 		the3DEngine = std::move(previousEngine);
+		g_player = std::move(previousPlayer);
 		g_activeViewWeapon = std::move(previousViewWeapon);
 		g_playerCombatStats = previousStats;
 		g_playerWeapons = std::move(previousPlayerWeapons);
@@ -7131,7 +7138,7 @@ void UpdateLayerTransition(double deltaSeconds)
 		return;
 	}
 
-	auto& player = the3DEngine->player();
+	auto& player = *g_player;
 
 	// Apply elevator tremor: wobble vertical slope and horizontal projection center.
 	if (g_elevatorShake.active) {
@@ -7298,8 +7305,8 @@ void UpdateActors()
 	std::vector<WorldMap::DoorEvent> doorEvents;
 	theWorldMap->advanceDynamicTextures(deltaSeconds);
 	theWorldMap->updateDoors(
-		the3DEngine->player().getX(),
-		the3DEngine->player().getY(),
+		g_player->getX(),
+		g_player->getY(),
 		actorPositions,
 		deltaSeconds,
 		&doorEvents);
@@ -7322,7 +7329,7 @@ void UpdateActors()
 		&& !g_spriteActors.empty()) {
 		updateActorRangedAttacks(deltaSeconds);
 		g_actorSystem.update(
-			the3DEngine->player(),
+			*g_player,
 			g_sceneSprites,
 			*theWorldMap,
 			g_spriteActors,
@@ -7396,14 +7403,14 @@ void MovePlayer()
 			g_current_cell_of_player =
 				movePlayerRespectingDestructibleProps(
 					KEYBSTEP,
-					-the3DEngine->player().deg90());
+					-g_player->deg90());
 			g_playerMovingThisFrame = true;
 		}
 		else if (the3DEngine && theWorldMap && pollKey(VK_RIGHT)) {
 			g_current_cell_of_player =
 				movePlayerRespectingDestructibleProps(
 					-KEYBSTEP,
-					-the3DEngine->player().deg90());
+					-g_player->deg90());
 			g_playerMovingThisFrame = true;
 		}
 	}
@@ -7441,13 +7448,13 @@ void MovePlayer()
 			turnDir = requestedTurnDir;
 
 			const double unitsPerDegree =
-				static_cast<double>(the3DEngine->player().deg360()) / 360.0;
+				static_cast<double>(g_player->deg360()) / 360.0;
 			turnAccumUnits += turnRateDegPerSec * turnDt * unitsPerDegree;
 
 			const int stepUnits = static_cast<int>(turnAccumUnits);
 			if (stepUnits > 0) {
 				turnAccumUnits -= stepUnits;
-				the3DEngine->player().rotate(static_cast<double>(turnDir * stepUnits));
+				g_player->rotate(static_cast<double>(turnDir * stepUnits));
 			}
 		}
 		else {
@@ -7475,19 +7482,19 @@ void MovePlayer()
 	}
 
 	if (the3DEngine && pollKey(VK_PRIOR)) {
-		the3DEngine->player().setSlope(
-			the3DEngine->player().getSlope() + KEYBSTEP);
+		g_player->setSlope(
+			g_player->getSlope() + KEYBSTEP);
 	}
 	else if (the3DEngine && pollKey(VK_NEXT)) {
-		the3DEngine->player().setSlope(
-			the3DEngine->player().getSlope() - KEYBSTEP);
+		g_player->setSlope(
+			g_player->getSlope() - KEYBSTEP);
 	}
 
 	if (the3DEngine && pollKey(VK_END)) {
-		the3DEngine->player().setCenterProj(double(0.90));
+		g_player->setCenterProj(double(0.90));
 	}
 	else if (the3DEngine && pollKey(VK_HOME)) {
-		the3DEngine->player().setCenterProj(double(0.10));
+		g_player->setCenterProj(double(0.10));
 	}
 
 	for (size_t weaponIndex = 0;
@@ -7592,11 +7599,16 @@ void Render3DEnvironment() {
 		using Ms = std::chrono::duration<double, std::milli>;
 
 		the3DEngine->renderToFrameBuffer(
-			*theWorldMap, g_sceneSprites.all(), innerWidth, innerHeight, g_activeViewWeapon.get());
+			*g_player,
+			*theWorldMap,
+			g_sceneSprites.all(),
+			innerWidth,
+			innerHeight,
+			g_activeViewWeapon.get());
 		emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
 
-		const int srcWidth = the3DEngine->player().getXProjRes();
-		const int srcHeight = the3DEngine->player().getYProjRes();
+		const int srcWidth = g_player->getXProjRes();
+		const int srcHeight = g_player->getYProjRes();
 
 		if (g_presenter.ready() && g_presenter.beginFrame()) {
 			// Hardware path: GPU-scaled 3D frame + GDI HUD via Direct2D interop.
@@ -7913,6 +7925,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		//delete theJoystick;
 		theWorldMap.reset();
 		the3DEngine.reset();
+		g_player.reset();
 		g_activeViewWeapon.reset();
 		g_sceneSprites.clear();
 		g_backgroundMusicPlayer.stop();

@@ -51,16 +51,16 @@ int main(int argc, char** argv)
 
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
-    RaycastEngine engine(player, bench::kScale);
+    RaycastEngine engine(bench::kScale);
 
-    const auto warmupPath = bench::cameraPath(engine.player(), warmupFrames);
-    const auto benchPath = bench::cameraPath(engine.player(), benchFrames);
+    const auto warmupPath = bench::cameraPath(player, warmupFrames);
+    const auto benchPath = bench::cameraPath(player, benchFrames);
 
     // Warmup (page in textures/buffers, let the CPU clock settle).
     for (const auto& sample : warmupPath) {
-        engine.player().setPos({ sample.x, sample.y });
-        engine.player().setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+        player.setPos({ sample.x, sample.y });
+        player.setAlpha(sample.alpha);
+        engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
     }
 
     PhaseAverages sum;
@@ -69,9 +69,9 @@ int main(int argc, char** argv)
 
     const auto wallStart = std::chrono::steady_clock::now();
     for (const auto& sample : benchPath) {
-        engine.player().setPos({ sample.x, sample.y });
-        engine.player().setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+        player.setPos({ sample.x, sample.y });
+        player.setAlpha(sample.alpha);
+        engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
 
         const auto& p = engine.lastRenderProfile();
         sum.sky += p.skyMs;
@@ -114,11 +114,11 @@ int main(int argc, char** argv)
         wallMs, wallMs / n);
 
     // Regression hash over the exact frames the regression test checks.
-    RaycastEngine hashEngine(player, bench::kScale);
+    RaycastEngine hashEngine(bench::kScale);
     const auto hashPath =
-        bench::cameraPath(hashEngine.player(), bench::kRegressionFrames);
+        bench::cameraPath(player, bench::kRegressionFrames);
     const uint64_t hash =
-        bench::renderPathAndHash(hashEngine, scene.map, scene.sprites, hashPath);
+        bench::renderPathAndHash(hashEngine, player, scene.map, scene.sprites, hashPath);
     std::printf("\nRegression frame hash (%d frames): 0x%016llxULL\n",
         bench::kRegressionFrames, static_cast<unsigned long long>(hash));
 

@@ -207,15 +207,16 @@ inline std::vector<CameraSample> cameraPath(const Player& player, int frames)
 // the regression test and reported by the benchmark.
 inline uint64_t renderPathAndHash(
     RaycastEngine& engine,
+    Player& camera,
     const WorldMap& map,
     std::span<const Sprite> sprites,
     const std::vector<CameraSample>& path)
 {
     uint64_t hash = 1469598103934665603ull; // FNV offset basis
     for (const auto& sample : path) {
-        engine.player().setPos({ sample.x, sample.y });
-        engine.player().setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(map, sprites, kProjResX, kProjResY);
+        camera.setPos({ sample.x, sample.y });
+        camera.setAlpha(sample.alpha);
+        engine.renderToFrameBuffer(camera, map, sprites, kProjResX, kProjResY);
 
         const auto& fb = engine.frameBuffer();
         const auto* pixels = fb.pixels();

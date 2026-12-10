@@ -30,10 +30,10 @@ uint64_t renderBenchmarkHash()
 {
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
-    RaycastEngine engine(player, bench::kScale);
+    RaycastEngine engine(bench::kScale);
 
-    const auto path = bench::cameraPath(engine.player(), bench::kRegressionFrames);
-    return bench::renderPathAndHash(engine, scene.map, scene.sprites, path);
+    const auto path = bench::cameraPath(player, bench::kRegressionFrames);
+    return bench::renderPathAndHash(engine, player, scene.map, scene.sprites, path);
 }
 
 } // namespace
@@ -56,9 +56,9 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
 {
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
-    RaycastEngine engine(player, bench::kScale);
+    RaycastEngine engine(bench::kScale);
 
-    engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+    engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
 
     // A correctly rendered frame is neither blank nor a single flat color.
     const auto& fb = engine.frameBuffer();
@@ -131,7 +131,7 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
     Player player(0, 0, 60, width, height);
     player.setPos({ 96.0, 96.0 });
     player.setAlpha(player.deg360() - player.degHalfVisual()); // Look east.
-    RaycastEngine engine(player, 4096);
+    RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
     Sprite sprite;
     sprite.x = 224.0;
@@ -140,13 +140,13 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
     sprite.frames = DirectionalSpriteFrames({ { spriteKey } });
     const std::array<Sprite, 1> sprites{ std::move(sprite) };
 
-    engine.renderToFrameBuffer(map, sprites, width, height);
+    engine.renderToFrameBuffer(player, map, sprites, width, height);
 
     const auto& frame = engine.frameBuffer();
     EXPECT_EQ(spriteColor, frame.pixel(width / 2, height / 2 - 8));
     EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
 
-    engine.renderToFrameBuffer(map, {}, width, height);
+    engine.renderToFrameBuffer(player, map, {}, width, height);
     EXPECT_EQ(wallColor, frame.pixel(width / 2, height / 2 - 8));
     EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
 

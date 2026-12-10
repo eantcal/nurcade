@@ -253,16 +253,17 @@ static bool rayExitsMapAtTransparentHit(
 /* -------------------------------------------------------------------------- */
 
 void RaycastEngine::horzint1st(
+	const Player& camera,
 	const WorldMap& wMap,
 	int ray,
 	const double& M1,
 	Point2d& point) const noexcept
 {
-	const double xp = m_player.getX();
-	const double yp = m_player.getY();
-	const double row = m_player.getRow(wMap.getCellDy());
+	const double xp = camera.getX();
+	const double yp = camera.getY();
+	const double row = camera.getRow(wMap.getCellDy());
 
-	double yi = ray >= m_player.deg180() && ray < m_player.deg360() ?
+	double yi = ray >= camera.deg180() && ray < camera.deg360() ?
 		row * wMap.getCellDy() :
 		(row + 1) * wMap.getCellDy();
 
@@ -276,16 +277,17 @@ void RaycastEngine::horzint1st(
 /* -------------------------------------------------------------------------- */
 
 void RaycastEngine::vertint1st(
+	const Player& camera,
 	const WorldMap& wMap,
 	int ray,
 	const double& M,
 	Point2d& point) const noexcept
 {
-	const double xp = m_player.getX();
-	const double yp = m_player.getY();
-	const double column = m_player.getCol(wMap.getCellDx());
+	const double xp = camera.getX();
+	const double yp = camera.getY();
+	const double column = camera.getCol(wMap.getCellDx());
 
-	const double xi = ray >= m_player.deg90() && ray < m_player.deg270() ?
+	const double xi = ray >= camera.deg90() && ray < camera.deg270() ?
 		column * wMap.getCellDx() :
 		(column + 1) * wMap.getCellDx();
 
@@ -300,7 +302,9 @@ void RaycastEngine::vertint1st(
 
 void
 RaycastEngine::
-vertint(const WorldMap& wMap,
+vertint(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& firstInt,
 	int ray,
 	const double& M,
@@ -308,7 +312,7 @@ vertint(const WorldMap& wMap,
 {
 	double xi, yi;
 
-	if (ray >= m_player.deg90() && ray < m_player.deg270()) {
+	if (ray >= camera.deg90() && ray < camera.deg270()) {
 		yi = firstInt.second - M * wMap.getCellDx();
 		xi = firstInt.first - wMap.getCellDx();
 	}
@@ -326,7 +330,9 @@ vertint(const WorldMap& wMap,
 
 void
 RaycastEngine::
-horzint(const WorldMap& wMap,
+horzint(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& firstInt,
 	int ray,
 	const double& M1,
@@ -334,7 +340,7 @@ horzint(const WorldMap& wMap,
 {
 	double xi, yi;
 
-	if (ray >= m_player.deg180() && ray < m_player.deg360()) {
+	if (ray >= camera.deg180() && ray < camera.deg360()) {
 		xi = firstInt.first - M1 * wMap.getCellDy();
 		yi = firstInt.second - wMap.getCellDy();
 	}
@@ -352,14 +358,16 @@ horzint(const WorldMap& wMap,
 
 Cell
 RaycastEngine::
-horzWall(const WorldMap& wMap,
+horzWall(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
 	int c = int(point.first / wMap.getCellDx());
 	int r = int(point.second / wMap.getCellDy());
 
-	if (ray >= m_player.deg180() && ray < m_player.deg360()) {
+	if (ray >= camera.deg180() && ray < camera.deg360()) {
 		--r;
 	}
 
@@ -385,14 +393,16 @@ horzWall(const WorldMap& wMap,
 
 Cell
 RaycastEngine::
-vertWall(const WorldMap& wMap,
+vertWall(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
 	int c = int(point.first / wMap.getCellDx());
 	int r = int(point.second / wMap.getCellDy());
 
-	if (ray >= m_player.deg90() && ray < m_player.deg270()) {
+	if (ray >= camera.deg90() && ray < camera.deg270()) {
 		--c;
 	}
 
@@ -418,14 +428,16 @@ vertWall(const WorldMap& wMap,
 
 Cell
 RaycastEngine::
-horzIntWall(const WorldMap& wMap,
+horzIntWall(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
 	int c = int(point.first / wMap.getCellDx());
 	int r = int(point.second / wMap.getCellDy());
 
-	if (!(ray >= m_player.deg180() && ray < m_player.deg360())) {
+	if (!(ray >= camera.deg180() && ray < camera.deg360())) {
 		--r;
 	}
 
@@ -451,14 +463,16 @@ horzIntWall(const WorldMap& wMap,
 
 Cell
 RaycastEngine::
-vertIntWall(const WorldMap& wMap,
+vertIntWall(
+	const Player& camera,
+	const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
 	int c = int(point.first / wMap.getCellDx());
 	int r = int(point.second / wMap.getCellDy());
 
-	if (!(ray >= m_player.deg90() && ray < m_player.deg270())) {
+	if (!(ray >= camera.deg90() && ray < camera.deg270())) {
 		--c;
 	}
 
@@ -523,7 +537,7 @@ shadingStretchBtl(
 			xSrc,
 			int(ys) % height_source);
 		const auto depthIndex = static_cast<size_t>(yd)
-			* static_cast<size_t>(m_player.getXProjRes())
+			* static_cast<size_t>(m_columnDepthBuffer.width())
 			+ static_cast<size_t>(xDest);
 		if (depthIndex < m_opaquePixelDepthBuffer.size()) {
 			m_opaquePixelDepthBuffer[depthIndex] = std::min(
@@ -596,7 +610,7 @@ transpShadingStretchBtl(
 
 		if (!baseIsTransparent || becameOpaque) {
 			const auto depthIndex = static_cast<size_t>(yd)
-				* static_cast<size_t>(m_player.getXProjRes())
+				* static_cast<size_t>(m_columnDepthBuffer.width())
 				+ static_cast<size_t>(xDest);
 			if (depthIndex < m_spritePixelDepthBuffer.size()
 				&& wallDepth >= m_spritePixelDepthBuffer[depthIndex]) {
@@ -637,17 +651,17 @@ transpShadingStretchBtl(
 
 /* -------------------------------------------------------------------------- */
 
-double RaycastEngine::rayToRadians(int ray) const noexcept
+double RaycastEngine::rayToRadians(const Player& camera, int ray) noexcept
 {
 	while (ray < 0) {
-		ray += m_player.deg360();
+		ray += camera.deg360();
 	}
 
-	while (ray >= m_player.deg360()) {
-		ray -= m_player.deg360();
+	while (ray >= camera.deg360()) {
+		ray -= camera.deg360();
 	}
 
-	return (static_cast<double>(ray) / static_cast<double>(m_player.deg360()))
+	return (static_cast<double>(ray) / static_cast<double>(camera.deg360()))
 		* PI
 		* 2.0;
 }
@@ -656,6 +670,7 @@ double RaycastEngine::rayToRadians(int ray) const noexcept
 /* -------------------------------------------------------------------------- */
 
 void RaycastEngine::renderSprites(
+	const Player& camera,
 	const WorldMap& wMap,
 	std::span<const Sprite> sprites)
 {
@@ -672,22 +687,22 @@ void RaycastEngine::renderSprites(
 
 	std::vector<VisibleSprite> visibleSprites;
 
-	int cameraFacingRay = m_player.getAlpha() + m_player.degHalfVisual();
-	if (cameraFacingRay >= m_player.deg360()) {
-		cameraFacingRay -= m_player.deg360();
+	int cameraFacingRay = camera.getAlpha() + camera.degHalfVisual();
+	if (cameraFacingRay >= camera.deg360()) {
+		cameraFacingRay -= camera.deg360();
 	}
 
 	SpriteProjectionInput input;
-	input.cameraX = m_player.getX();
-	input.cameraY = m_player.getY();
-	input.cameraFacingRadians = rayToRadians(cameraFacingRay);
-	input.fieldOfViewRadians = rayToRadians(m_player.degHalfVisual() * 2);
-	input.screenWidth = static_cast<uint32_t>(m_player.getXProjRes());
-	input.screenHeight = static_cast<uint32_t>(m_player.getYProjRes());
-	input.verticalCenterOffsetRows = static_cast<double>(m_player.getSlope()) * 0.5;
+	input.cameraX = camera.getX();
+	input.cameraY = camera.getY();
+	input.cameraFacingRadians = rayToRadians(camera, cameraFacingRay);
+	input.fieldOfViewRadians = rayToRadians(camera, camera.degHalfVisual() * 2);
+	input.screenWidth = static_cast<uint32_t>(camera.getXProjRes());
+	input.screenHeight = static_cast<uint32_t>(camera.getYProjRes());
+	input.verticalCenterOffsetRows = static_cast<double>(camera.getSlope()) * 0.5;
 	input.projectionScaleRows = m_scale;
 	input.worldCellHeight = static_cast<double>(wMap.getCellDy());
-	input.projectionCenter = m_player.getCenterProj();
+	input.projectionCenter = camera.getCenterProj();
 
 	for (const auto& sprite : sprites) {
 		const auto projection = SpriteProjector::project(sprite, input);
@@ -740,7 +755,7 @@ void RaycastEngine::renderSprites(
 
 		const int firstColumn = std::max(0, projection.leftColumn);
 		const int lastColumn = std::min(
-			m_player.getXProjRes() - 1,
+			camera.getXProjRes() - 1,
 			projection.rightColumn);
 
 		for (int column = firstColumn; column <= lastColumn; ++column) {
@@ -755,7 +770,7 @@ void RaycastEngine::renderSprites(
 
 			const int firstRow = std::max(0, projection.topRow);
 			const int lastRow = std::min(
-				m_player.getYProjRes() - 1,
+				camera.getYProjRes() - 1,
 				projection.bottomRow);
 
 			for (int row = firstRow; row <= lastRow; ++row) {
@@ -780,7 +795,7 @@ void RaycastEngine::renderSprites(
 					drawPixel32(column, row, color);
 				}
 				const auto depthIndex = static_cast<size_t>(row)
-					* static_cast<size_t>(m_player.getXProjRes())
+					* static_cast<size_t>(camera.getXProjRes())
 					+ static_cast<size_t>(column);
 				if (depthIndex < m_spritePixelDepthBuffer.size()) {
 					m_spritePixelDepthBuffer[depthIndex] = std::min(
@@ -795,7 +810,7 @@ void RaycastEngine::renderSprites(
 
 /* -------------------------------------------------------------------------- */
 
-void RaycastEngine::renderViewWeapon(const ViewWeapon& weapon)
+void RaycastEngine::renderViewWeapon(const Player& camera, const ViewWeapon& weapon)
 {
 	if (m_frameBuffer.empty()) {
 		return;
@@ -808,10 +823,10 @@ void RaycastEngine::renderViewWeapon(const ViewWeapon& weapon)
 
 	const auto screenWidth = std::min(
 		static_cast<int>(m_frameBuffer.width()),
-		m_player.getXProjRes());
+		camera.getXProjRes());
 	const auto screenHeight = std::min(
 		static_cast<int>(m_frameBuffer.height()),
-		m_player.getYProjRes());
+		camera.getYProjRes());
 	if (screenWidth <= 0 || screenHeight <= 0) {
 		return;
 	}
@@ -868,6 +883,7 @@ void RaycastEngine::renderViewWeapon(const ViewWeapon& weapon)
 void
 RaycastEngine::
 renderTranspWall(
+	const Player& camera,
 	const WorldMap& wMap,
 	bool render_internal_wall)
 {
@@ -879,30 +895,30 @@ renderTranspWall(
 		std::pair<int, int> cell{ 0, 0 };
 	};
 
-	int cameraRayOffset = m_player.getAlpha();
+	int cameraRayOffset = camera.getAlpha();
 	const auto cameraCell = std::pair<int, int>{
-		m_player.getRow(wMap.getCellDy()),
-		m_player.getCol(wMap.getCellDx())
+		camera.getRow(wMap.getCellDy()),
+		camera.getCol(wMap.getCellDx())
 	};
 
 	// main casting loop (for each pixel of projection x coord...). Kept serial:
 	// the transparent pass is cheap (few hits) and parallel-dispatch overhead
 	// would outweigh the work; the heavy lifting is the opaque pass above.
-	for (int ray = 0; ray < m_player.getXProjRes(); ++ray) {
+	for (int ray = 0; ray < camera.getXProjRes(); ++ray) {
 		int relRay = ray + cameraRayOffset;
 
-		if (relRay < 0) relRay += m_player.deg360();
-		else if (relRay >= m_player.deg360()) relRay -= m_player.deg360();
+		if (relRay < 0) relRay += camera.deg360();
+		else if (relRay >= camera.deg360()) relRay -= camera.deg360();
 
-		double M = getM(relRay);
-		double M1 = getM1(relRay);
+		double M = camera.tan(relRay);
+		double M1 = camera.invtan(relRay);
 
 		//Search first intersection with the grid (WorldMap)
 		Point2d pv;
 		Point2d ph;
 
-		horzint1st(wMap, relRay, M1, ph);
-		vertint1st(wMap, relRay, M, pv);
+		horzint1st(camera, wMap, relRay, M1, ph);
+		vertint1st(camera, wMap, relRay, M, pv);
 
 		Cell hCellVal = 0;
 		Cell vCellVal = 0;
@@ -919,8 +935,8 @@ renderTranspWall(
 		while ((!v_not_found || !h_not_found) && hitCount < hits.size()) {
 			if (render_internal_wall) {
 				while (!v_not_found
-					&& (vCellVal = vertIntWall(wMap, pv, relRay), !MapCell::hasAnyWall(vCellVal))) {
-					vertint(wMap, pv, relRay, M, pv);
+					&& (vCellVal = vertIntWall(camera, wMap, pv, relRay), !MapCell::hasAnyWall(vCellVal))) {
+					vertint(camera, wMap, pv, relRay, M, pv);
 					if (!isInClientRect(wMap, pv)) {
 						v_not_found = true;
 						break;
@@ -928,8 +944,8 @@ renderTranspWall(
 				}
 
 				while (!h_not_found
-					&& (hCellVal = horzIntWall(wMap, ph, relRay), !MapCell::hasAnyWall(hCellVal))) {
-					horzint(wMap, ph, relRay, M1, ph);
+					&& (hCellVal = horzIntWall(camera, wMap, ph, relRay), !MapCell::hasAnyWall(hCellVal))) {
+					horzint(camera, wMap, ph, relRay, M1, ph);
 					if (!isInClientRect(wMap, ph)) {
 						h_not_found = true;
 						break;
@@ -938,8 +954,8 @@ renderTranspWall(
 			}
 			else {
 				while (!v_not_found
-					&& (vCellVal = vertWall(wMap, pv, relRay), !MapCell::hasAnyWall(vCellVal))) {
-					vertint(wMap, pv, relRay, M, pv);
+					&& (vCellVal = vertWall(camera, wMap, pv, relRay), !MapCell::hasAnyWall(vCellVal))) {
+					vertint(camera, wMap, pv, relRay, M, pv);
 					if (!isInClientRect(wMap, pv)) {
 						v_not_found = true;
 						break;
@@ -947,8 +963,8 @@ renderTranspWall(
 				}
 
 				while (!h_not_found
-					&& (hCellVal = horzWall(wMap, ph, relRay), !MapCell::hasAnyWall(hCellVal))) {
-					horzint(wMap, ph, relRay, M1, ph);
+					&& (hCellVal = horzWall(camera, wMap, ph, relRay), !MapCell::hasAnyWall(hCellVal))) {
+					horzint(camera, wMap, ph, relRay, M1, ph);
 					if (!isInClientRect(wMap, ph)) {
 						h_not_found = true;
 						break;
@@ -961,8 +977,8 @@ renderTranspWall(
 			}
 
 			//Compute the distance with intersections
-			const double dh = h_not_found ? POSITIVE_INFINITY : horzDist(ph, relRay);
-			const double dv = v_not_found ? POSITIVE_INFINITY : vertDist(pv, relRay);
+			const double dh = h_not_found ? POSITIVE_INFINITY : horzDist(camera, ph, relRay);
+			const double dv = v_not_found ? POSITIVE_INFINITY : vertDist(camera, pv, relRay);
 
 			bool vert = true;
 
@@ -982,7 +998,7 @@ renderTranspWall(
 			const auto hitPoint = vert ? pv : ph;
 			if (rayExitsMapAtTransparentHit(
 				wMap,
-				m_player,
+				camera,
 				relRay,
 				vert,
 				hitPoint)) {
@@ -1001,21 +1017,21 @@ renderTranspWall(
 
 				if (render_internal_wall) {
 					if (vert) {
-						if (!(relRay >= m_player.deg90() && relRay < m_player.deg270())) {
+						if (!(relRay >= camera.deg90() && relRay < camera.deg270())) {
 							--c;
 						}
 					}
-					else if (!(relRay >= m_player.deg180() && relRay < m_player.deg360())) {
+					else if (!(relRay >= camera.deg180() && relRay < camera.deg360())) {
 						--r;
 					}
 				}
 				else {
 					if (vert) {
-						if (relRay >= m_player.deg90() && relRay < m_player.deg270()) {
+						if (relRay >= camera.deg90() && relRay < camera.deg270()) {
 							--c;
 						}
 					}
-					else if (relRay >= m_player.deg180() && relRay < m_player.deg360()) {
+					else if (relRay >= camera.deg180() && relRay < camera.deg360()) {
 						--r;
 					}
 				}
@@ -1040,11 +1056,11 @@ renderTranspWall(
 			hits[hitCount++] = { mapKey, hitPoint, vert ? dv : dh, vert, hitCell };
 
 			if (vert) {
-				vertint(wMap, pv, relRay, M, pv);
+				vertint(camera, wMap, pv, relRay, M, pv);
 				v_not_found = !isInClientRect(wMap, pv);
 			}
 			else {
-				horzint(wMap, ph, relRay, M1, ph);
+				horzint(camera, wMap, ph, relRay, M1, ph);
 				h_not_found = !isInClientRect(wMap, ph);
 			}
 		}
@@ -1058,7 +1074,7 @@ renderTranspWall(
 			const bool hitOnPlayerCell = (hitIt->cell == cameraCell);
 			const bool effectiveInternalWall = render_internal_wall || hitOnPlayerCell;
 			const auto face = wallFaceForHit(
-				m_player,
+				camera,
 				relRay,
 				vert,
 				effectiveInternalWall);
@@ -1073,16 +1089,16 @@ renderTranspWall(
 			const bool hitCameraCell = hitIt->cell == cameraCell;
 
 			//Compute the view distort LTU
-			int distortDeg = ray - m_player.degHalfVisual();
+			int distortDeg = ray - camera.degHalfVisual();
 
-			if (distortDeg >= m_player.deg360()) {
-				distortDeg -= m_player.deg360();
+			if (distortDeg >= camera.deg360()) {
+				distortDeg -= camera.deg360();
 			}
 			else if (distortDeg < 0) {
-				distortDeg += m_player.deg360();
+				distortDeg += camera.deg360();
 			}
 
-			double viewDistortLut = m_player.cos(distortDeg);
+			double viewDistortLut = camera.cos(distortDeg);
 			double scaledDistortLut = m_scale / viewDistortLut;
 			const double correctedDepth = d * viewDistortLut;
 
@@ -1093,7 +1109,7 @@ renderTranspWall(
 			//Prevent division by zero
 			if (d > double(0.0)) {
 				k = int(scaledDistortLut / d);
-				centerProj = int(k * m_player.getCenterProj());
+				centerProj = int(k * camera.getCenterProj());
 				ceilingProj = k - centerProj;
 			}
 
@@ -1113,7 +1129,7 @@ renderTranspWall(
 					currentCellRay = int(hitPoint.first) % cellBound;
 				}
 
-				if (shouldMirrorWallColumn(m_player, relRay, vert)) {
+				if (shouldMirrorWallColumn(camera, relRay, vert)) {
 					currentCellRay = (cellBound - 1) - currentCellRay;
 				}
 
@@ -1125,13 +1141,13 @@ renderTranspWall(
 					if (wallHeight && !hitCameraCell) {
 						transpShadingStretchBtl(
 							ray,
-							((m_player.getSlope() + m_player.getYProjRes()) >> 1) - ceilingProj - k,
+							((camera.getSlope() + camera.getYProjRes()) >> 1) - ceilingProj - k,
 							k,
 							x_coord_source,
 							0,
 							wMap.getCellDy(), //height
 							wMap.getCellDx(), //width (do not invert it)
-							m_player.getYProjRes(),
+							camera.getYProjRes(),
 							shadingAttr,
 							wMap.getTexture(wallHeight),
 							TRANSP_COLOR,
@@ -1141,13 +1157,13 @@ renderTranspWall(
 
 					transpShadingStretchBtl(
 						ray,
-						((m_player.getSlope() + m_player.getYProjRes()) >> 1) - ceilingProj,
+						((camera.getSlope() + camera.getYProjRes()) >> 1) - ceilingProj,
 						k,
 						x_coord_source,
 						0,
 						wMap.getCellDy(), //height
 						wMap.getCellDx(), //width (do not invert it)
-						m_player.getYProjRes(),
+						camera.getYProjRes(),
 						shadingAttr,
 						wMap.getTexture(wallKey),
 						TRANSP_COLOR,
@@ -1168,6 +1184,7 @@ renderTranspWall(
 void
 RaycastEngine::
 renderToFrameBuffer(
+	const Player& camera,
 	const WorldMap& wMap,
 	std::span<const Sprite> sprites,
 	uint32_t width,
@@ -1181,25 +1198,25 @@ renderToFrameBuffer(
 		m_frameBuffer.resize(width, height);
 	}
 
-	if (m_columnDepthBuffer.width() != static_cast<uint32_t>(m_player.getXProjRes())) {
-		m_columnDepthBuffer.resize(m_player.getXProjRes());
+	if (m_columnDepthBuffer.width() != static_cast<uint32_t>(camera.getXProjRes())) {
+		m_columnDepthBuffer.resize(camera.getXProjRes());
 	}
 	else {
 		m_columnDepthBuffer.clear();
 	}
 
-	const auto spriteDepthSize = static_cast<size_t>(m_player.getXProjRes())
-		* static_cast<size_t>(m_player.getYProjRes());
+	const auto spriteDepthSize = static_cast<size_t>(camera.getXProjRes())
+		* static_cast<size_t>(camera.getYProjRes());
 	m_spritePixelDepthBuffer.assign(spriteDepthSize, ColumnDepthBuffer::farDepth());
 	m_opaquePixelDepthBuffer.assign(spriteDepthSize, ColumnDepthBuffer::farDepth());
 
 	const auto skyTexture = wMap.getTexture(MapCell::TRANSPARENT_TEXTURE_KEY);
 
-	const int cameraRayOffset = m_player.getAlpha();
-	const int cameraXPos = m_player.getX();
-	const int cameraYPos = m_player.getY();
+	const int cameraRayOffset = camera.getAlpha();
+	const int cameraXPos = camera.getX();
+	const int cameraYPos = camera.getY();
 
-	const int org_x_res = m_player.getXProjRes();
+	const int org_x_res = camera.getXProjRes();
 
 	const auto profileSky0 = std::chrono::steady_clock::now();
 
@@ -1215,7 +1232,7 @@ renderToFrameBuffer(
 	const auto profileSky1 = std::chrono::steady_clock::now();
 
 	// One caster for the whole frame; it only holds a reference to the player.
-	const RayCaster caster(m_player);
+	const RayCaster caster(camera);
 
 	// main casting loop (for each pixel of projection x coord...). Columns are
 	// independent, so the range is split across hardware threads; each column
@@ -1224,8 +1241,8 @@ renderToFrameBuffer(
 	for (int ray = rayBegin; ray < rayEnd; ++ray) {
 		int relRay = ray + cameraRayOffset;
 
-		if (relRay < 0) relRay += m_player.deg360();
-		else if (relRay >= m_player.deg360()) relRay -= m_player.deg360();
+		if (relRay < 0) relRay += camera.deg360();
+		else if (relRay >= camera.deg360()) relRay -= camera.deg360();
 
 		const auto hit = caster.castSolidWallRay(wMap, relRay);
 
@@ -1237,18 +1254,18 @@ renderToFrameBuffer(
 		const auto wallHeight = MapCell::upperWallTexture(hit.cell);
 
 		//Compute the view distort LTU
-		int distortDeg = ray - m_player.degHalfVisual();
+		int distortDeg = ray - camera.degHalfVisual();
 
-		if (distortDeg >= m_player.deg360()) {
-			distortDeg -= m_player.deg360();
+		if (distortDeg >= camera.deg360()) {
+			distortDeg -= camera.deg360();
 		}
 		else if (distortDeg < 0) {
-			distortDeg += m_player.deg360();
+			distortDeg += camera.deg360();
 		}
 
-		const double viewDistortLut = m_player.cos(distortDeg);
+		const double viewDistortLut = camera.cos(distortDeg);
 		const double scaledDistortLut = m_scale / viewDistortLut;
-		const double playerHeightRatio = m_player.getCenterProj();
+		const double playerHeightRatio = camera.getCenterProj();
 		const double floorScaledDistortLut = scaledDistortLut * playerHeightRatio;
 		const double ceilScaledDistortLut =
 			scaledDistortLut * (1.0 - playerHeightRatio);
@@ -1269,13 +1286,13 @@ renderToFrameBuffer(
 		//Prevent division by zero
 		if (renderDistance > 0.0) {
 			k = int(scaledDistortLut / renderDistance);
-			centerProj = int(k * m_player.getCenterProj());
+			centerProj = int(k * camera.getCenterProj());
 			ceilingProj = k - centerProj;
 		}
 
 		if (unsigned(k) < POSITIVE_INFINITY) {
 			// Ceil rendering 
-			int ceilBottom = ((m_player.getYProjRes() + m_player.getSlope()) >> 1);
+			int ceilBottom = ((camera.getYProjRes() + camera.getSlope()) >> 1);
 
 			//For each visible y-coord of screen
 			for (int ceilRay = 0; ceilRay < (ceilBottom - ceilingProj); ++ceilRay) {
@@ -1285,8 +1302,8 @@ renderToFrameBuffer(
 
 				const double distToPtOnCeiling = ceilScaledDistortLut / deltaC;
 
-				const int xPicture = int(m_player.cos(relRay) * distToPtOnCeiling) + cameraXPos;
-				const int yPicture = int(m_player.sin(relRay) * distToPtOnCeiling) + cameraYPos;
+				const int xPicture = int(camera.cos(relRay) * distToPtOnCeiling) + cameraXPos;
+				const int yPicture = int(camera.sin(relRay) * distToPtOnCeiling) + cameraYPos;
 
 				const int cellDx = wMap.getCellDx();
 				const int cellDy = wMap.getCellDy();
@@ -1321,7 +1338,7 @@ renderToFrameBuffer(
 
 				const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
 				const auto depthIndex = static_cast<size_t>(ceilRay)
-					* static_cast<size_t>(m_player.getXProjRes())
+					* static_cast<size_t>(camera.getXProjRes())
 					+ static_cast<size_t>(ray);
 				if (depthIndex < m_opaquePixelDepthBuffer.size()) {
 					m_opaquePixelDepthBuffer[depthIndex] = std::min(
@@ -1336,7 +1353,7 @@ renderToFrameBuffer(
 			}
 
 			// Floor rendering
-			for (int floorRay = m_player.getSlope();
+			for (int floorRay = camera.getSlope();
 				floorRay < (ceilBottom + centerProj);
 				++floorRay)
 			{
@@ -1345,8 +1362,8 @@ renderToFrameBuffer(
 
 				const double distToPtOnCeiling = floorScaledDistortLut / deltaC;
 
-				const int xPicture = int(m_player.cos(relRay) * distToPtOnCeiling) + cameraXPos;
-				const int yPicture = int(m_player.sin(relRay) * distToPtOnCeiling) + cameraYPos;
+				const int xPicture = int(camera.cos(relRay) * distToPtOnCeiling) + cameraXPos;
+				const int yPicture = int(camera.sin(relRay) * distToPtOnCeiling) + cameraYPos;
 
 				const int cellDx = wMap.getCellDx();
 				const int cellDy = wMap.getCellDy();
@@ -1377,9 +1394,9 @@ renderToFrameBuffer(
 				const double shadingAttr = m_ceilFloorShadingPar / double(distToPtOnCeiling);
 				const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
 
-				const int y = m_player.getSlope() + m_player.getYProjRes() - floorRay;
+				const int y = camera.getSlope() + camera.getYProjRes() - floorRay;
 				const auto depthIndex = static_cast<size_t>(y)
-					* static_cast<size_t>(m_player.getXProjRes())
+					* static_cast<size_t>(camera.getXProjRes())
 					+ static_cast<size_t>(ray);
 				if (depthIndex < m_opaquePixelDepthBuffer.size()) {
 					m_opaquePixelDepthBuffer[depthIndex] = std::min(
@@ -1410,12 +1427,12 @@ renderToFrameBuffer(
 					currentCellRay = int(hit.point.first) % cellBound;
 				}
 
-				if (shouldMirrorWallColumn(m_player, relRay, hit.vertical)) {
+				if (shouldMirrorWallColumn(camera, relRay, hit.vertical)) {
 					currentCellRay = (cellBound - 1) - currentCellRay;
 				}
 
 				const double shadingAttr = double(k) / double(m_depthShadingPar);
-				const int horizonY = ((m_player.getSlope() + m_player.getYProjRes()) >> 1);
+				const int horizonY = ((camera.getSlope() + camera.getYProjRes()) >> 1);
 				const int cellDy = wMap.getCellDy();
 
 				bool renderedAnyExtraSpan = false;
@@ -1452,7 +1469,7 @@ renderToFrameBuffer(
 							0,
 							cellDy,
 							wMap.getCellDx(),
-							m_player.getYProjRes(),
+							camera.getYProjRes(),
 							shadingAttr,
 							wMap.getTexture(spanTextureKey),
 							correctedDepth,
@@ -1468,8 +1485,8 @@ renderToFrameBuffer(
 								const double deltaC = ceilBottom - ceilRay;
 								if (deltaC <= 0.0) continue;
 								const double distToPtOnCeiling = ceilScaledDistortLut / deltaC;
-								const int xPicture = int(m_player.cos(relRay) * distToPtOnCeiling) + cameraXPos;
-								const int yPicture = int(m_player.sin(relRay) * distToPtOnCeiling) + cameraYPos;
+								const int xPicture = int(camera.cos(relRay) * distToPtOnCeiling) + cameraXPos;
+								const int yPicture = int(camera.sin(relRay) * distToPtOnCeiling) + cameraYPos;
 								const int cellDx = wMap.getCellDx();
 								const int row = yPicture / cellDy;
 								const int col = xPicture / cellDx;
@@ -1497,7 +1514,7 @@ renderToFrameBuffer(
 								const double shadingC = m_ceilFloorShadingPar / double(distToPtOnCeiling);
 								const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
 								const auto depthIndex = static_cast<size_t>(ceilRay)
-									* static_cast<size_t>(m_player.getXProjRes())
+									* static_cast<size_t>(camera.getXProjRes())
 									+ static_cast<size_t>(ray);
 								if (depthIndex < m_opaquePixelDepthBuffer.size()) {
 									m_opaquePixelDepthBuffer[depthIndex] = std::min(
@@ -1527,7 +1544,7 @@ renderToFrameBuffer(
 							0,
 							cellDy,
 							wMap.getCellDx(),
-							m_player.getYProjRes(),
+							camera.getYProjRes(),
 							shadingAttr,
 							wMap.getTexture(wallHeight),
 							correctedDepth);
@@ -1541,8 +1558,8 @@ renderToFrameBuffer(
 							const double deltaC = ceilBottom - ceilRay;
 							if (deltaC <= 0.0) continue;
 							const double distToPtOnCeiling = ceilScaledDistortLut / deltaC;
-							const int xPicture = int(m_player.cos(relRay) * distToPtOnCeiling) + cameraXPos;
-							const int yPicture = int(m_player.sin(relRay) * distToPtOnCeiling) + cameraYPos;
+							const int xPicture = int(camera.cos(relRay) * distToPtOnCeiling) + cameraXPos;
+							const int yPicture = int(camera.sin(relRay) * distToPtOnCeiling) + cameraYPos;
 							const int cellDx = wMap.getCellDx();
 							const int row = yPicture / cellDy;
 							const int col = xPicture / cellDx;
@@ -1562,7 +1579,7 @@ renderToFrameBuffer(
 							const double shadingC = m_ceilFloorShadingPar / double(distToPtOnCeiling);
 							const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
 							const auto depthIndex = static_cast<size_t>(ceilRay)
-								* static_cast<size_t>(m_player.getXProjRes())
+								* static_cast<size_t>(camera.getXProjRes())
 								+ static_cast<size_t>(ray);
 							if (depthIndex < m_opaquePixelDepthBuffer.size()) {
 								m_opaquePixelDepthBuffer[depthIndex] = std::min(
@@ -1585,7 +1602,7 @@ renderToFrameBuffer(
 						0,
 						cellDy,
 						wMap.getCellDx(),
-						m_player.getYProjRes(),
+						camera.getYProjRes(),
 						shadingAttr,
 						currentTexture,
 						correctedDepth);
@@ -1599,17 +1616,17 @@ renderToFrameBuffer(
 
 	const auto profileWalls1 = std::chrono::steady_clock::now();
 
-	renderSprites(wMap, sprites);
+	renderSprites(camera, wMap, sprites);
 
 	const auto profileSprites1 = std::chrono::steady_clock::now();
 
-	renderTranspWall(wMap, true);  //internal
-	renderTranspWall(wMap, false); //external
+	renderTranspWall(camera, wMap, true);  //internal
+	renderTranspWall(camera, wMap, false); //external
 
 	const auto profileTransp1 = std::chrono::steady_clock::now();
 
 	if (viewWeapon) {
-		renderViewWeapon(*viewWeapon);
+		renderViewWeapon(camera, *viewWeapon);
 	}
 
 	const auto profileWeapon1 = std::chrono::steady_clock::now();
