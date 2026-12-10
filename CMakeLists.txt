@@ -672,6 +672,12 @@ if(BUILD_TESTING)
     target_link_libraries(nuRCADEBenchmark PRIVATE nuRCADEEngine)
     set_target_properties(nuRCADEBenchmark PROPERTIES FOLDER "Engine/Tests")
 
+    # Driver-dependent OpenGL rendering probe. Run it explicitly to capture a PNG.
+    add_executable(nuRCADEOpenGLPreview tests/OpenGLRoomPreview.cpp tests/OpaqueRoom.h)
+    target_compile_definitions(nuRCADEOpenGLPreview PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(nuRCADEOpenGLPreview PRIVATE nuRCADEEngine opengl32 gdi32 user32 windowscodecs ole32)
+    set_target_properties(nuRCADEOpenGLPreview PROPERTIES FOLDER "Engine/Tests")
+
     source_group("Tests" FILES
         tests/ActorSystemTests.cpp
         tests/ColumnDepthBufferTests.cpp

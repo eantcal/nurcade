@@ -1,3 +1,4 @@
+#include "OpaqueRoom.h"
 #include "WorldJsonLoader.h"
 #include "WorldMeshBuilder.h"
 
@@ -33,33 +34,8 @@ void expectVertex(
 
 TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
 {
-    constexpr auto room = R"({
-        "format": "nurcade.world",
-        "version": 2,
-        "grid": { "columns": 3, "rows": 3, "cellWidth": 64, "cellDepth": 96, "defaultWallHeight": 96 },
-        "textures": {
-            "01": { "file": "wall.png" },
-            "02": { "file": "floor.png" },
-            "03": { "file": "ceiling.png" },
-            "04": { "file": "west_face.png" }
-        },
-        "blocks": {
-            "00": {
-                "floor": { "texture": "02", "height": 0 },
-                "ceiling": { "texture": "03", "height": 96 }
-            },
-            "01": { "walls": [{ "texture": "01" }] },
-            "02": { "walls": [{ "texture": "01", "faceTextures": { "west": "04" } }] }
-        },
-        "cells": [
-            ["01", "01", "01"],
-            ["01", "00", "02"],
-            ["01", "01", "01"]
-        ]
-    })";
-
     WorldMap map;
-    const auto loaded = WorldJsonLoader{}.loadFromString(room, map);
+    const auto loaded = WorldJsonLoader{}.loadFromString(opaqueRoom::kWorld, map);
     ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
