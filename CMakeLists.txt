@@ -54,6 +54,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/SpriteSet.cpp
     src/engine/ViewWeapon.cpp
     src/engine/WorldJsonLoader.cpp
+    src/engine/WorldMeshBuilder.cpp
     src/engine/WorldMap.cpp)
 
 set(NURCADE_ENGINE_HEADERS
@@ -77,6 +78,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/ViewWeapon.h
     src/engine/WorldBlock.h
     src/engine/WorldJsonLoader.h
+    src/engine/WorldMeshBuilder.h
     src/engine/WorldMap.h)
 
 set(NURCADE_WIN_SUPPORT_SOURCES
@@ -638,6 +640,7 @@ if(BUILD_TESTING)
         tests/TextureTests.cpp
         tests/ViewWeaponTests.cpp
         tests/WorldJsonLoaderTests.cpp
+        tests/WorldMeshBuilderTests.cpp
         tests/BenchmarkScene.h)
 
     target_include_directories(nuRCADETests PRIVATE
@@ -685,6 +688,7 @@ if(BUILD_TESTING)
         tests/TextureTests.cpp
         tests/ViewWeaponTests.cpp
         tests/WorldJsonLoaderTests.cpp
+        tests/WorldMeshBuilderTests.cpp
         tests/BenchmarkScene.h
         tests/RenderBenchmarkMain.cpp)
 endif()
