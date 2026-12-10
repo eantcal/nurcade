@@ -44,22 +44,50 @@ inline const Color kPanelColor = makeColor(191, 103, 47);
 inline const Color kSpriteColor = makeColor(56, 103, 225);
 inline const Color kSpriteColorKey = makeColor(255, 0, 255);
 inline constexpr MapCell::TextureResourceKey kSpriteKey = 0x105;
+inline const Color kGlassColor = makeColor(199, 180, 89);
+inline constexpr int kHalfAlpha = 128;
 
-inline void installTextures(WorldMap& map)
+enum class Panel { ColorKey, Glass };
+enum class SpriteTexture { ColorKey, Translucent };
+
+inline Color withAlpha(Color color, int alpha)
+{
+    return color | (static_cast<Color>(alpha) << 24);
+}
+
+inline void installTextures(
+    WorldMap& map, Panel panelMode = Panel::ColorKey, SpriteTexture spriteMode = SpriteTexture::ColorKey)
 {
     auto wall = std::make_shared<Texture>(64, 64);
     auto panel = std::make_shared<Texture>(64, 64);
     auto sprite = std::make_shared<Texture>(64, 64);
+    const bool glass = panelMode == Panel::Glass;
+    const bool translucentSprite = spriteMode == SpriteTexture::Translucent;
+    panel->setHasAlpha(glass);
+    sprite->setHasAlpha(translucentSprite);
+    const Color solidPanel = glass ? withAlpha(kPanelColor, 255) : kPanelColor;
+    // Color-key openings have opaque alpha to verify that the RGB key cuts them out.
+    const Color centerOpening = glass ? withAlpha(kGlassColor, kHalfAlpha) : 0xff000000u;
+    const Color sideOpening = glass ? 0u : 0xff000000u;
+    const Color spriteColor = translucentSprite ? withAlpha(kSpriteColor, kHalfAlpha) : kSpriteColor;
+    const Color spriteBackground = translucentSprite ? 0u : kSpriteColorKey;
+
     for (std::uint32_t y = 0; y < 64; ++y) {
         for (std::uint32_t x = 0; x < 64; ++x) {
             wall->setPixel(x, y, kWallColor);
-            const bool hole = y >= 14 && y < 31
-                && ((x >= 4 && x < 16) || (x >= 23 && x < 42) || (x >= 49 && x < 61));
-            // An opaque alpha byte ensures this hole depends on the RGB key.
-            panel->setPixel(x, y, hole ? 0xff000000u : kPanelColor);
+            Color panelColor = solidPanel;
+            if (y >= 14 && y < 31) {
+                if (x >= 23 && x < 42) {
+                    panelColor = centerOpening;
+                }
+                else if ((x >= 4 && x < 16) || (x >= 49 && x < 61)) {
+                    panelColor = sideOpening;
+                }
+            }
+            panel->setPixel(x, y, panelColor);
 
             const bool inShape = x >= 12 && x < 52 && y >= 8 && y < 56;
-            sprite->setPixel(x, y, inShape ? kSpriteColor : kSpriteColorKey);
+            sprite->setPixel(x, y, inShape ? spriteColor : spriteBackground);
         }
     }
 

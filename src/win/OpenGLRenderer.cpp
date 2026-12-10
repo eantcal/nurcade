@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -208,6 +209,28 @@ struct OpenGLFunctions {
 struct GpuTexture {
     GLuint name = 0;
     bool hasAlpha = false;
+    bool hasPartialAlpha = false;
+};
+
+struct WorldDraw {
+    WorldMeshQuad quad;
+    float centerX;
+    float centerZ;
+};
+
+using Billboard = std::array<WorldMeshVertex, 4>;
+
+struct BlendedDraw {
+    float depth;
+    GLuint texture;
+    std::variant<std::size_t, Billboard> geometry;
+};
+
+enum class AlphaMode : GLint {
+    Opaque,
+    ColorKey,
+    OpaqueTexels,
+    TranslucentTexels,
 };
 
 struct DrawResources {
@@ -250,11 +273,12 @@ std::pair<float, float> cameraHeading(const Player& camera)
     return { static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)) };
 }
 
-std::array<GLfloat, 16> worldToClip(const RenderSceneView& view, int width, int height)
+std::array<GLfloat, 16> worldToClip(
+    const RenderSceneView& view, std::pair<float, float> heading, int width, int height)
 {
     const auto& camera = view.camera;
     const auto angleUnit = 2.0 * std::numbers::pi / camera.deg360();
-    const auto [forwardX, forwardZ] = cameraHeading(camera);
+    const auto [forwardX, forwardZ] = heading;
     const auto focalX = static_cast<float>(1.0 / std::tan(camera.degHalfVisual() * angleUnit));
     const auto focalY = focalX * width / height;
     const auto horizon = -static_cast<float>(camera.getSlope()) / height;
@@ -305,18 +329,21 @@ void main() {
     constexpr auto fragmentSource = R"(#version 330 core
 in vec2 texcoord;
 uniform sampler2D albedo;
-uniform int cutoutMode;
+uniform int alphaMode;
 uniform vec3 colorKey;
 out vec4 color;
 void main() {
     vec4 texel = texture(albedo, texcoord);
-    if (cutoutMode == 1 && all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)))) {
+    if (alphaMode == 1 && all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)))) {
         discard;
     }
-    if (cutoutMode == 2 && texel.a == 0.0) {
+    if (alphaMode == 2 && texel.a < 1.0) {
         discard;
     }
-    color = vec4(texel.rgb, 1.0);
+    if (alphaMode == 3 && (texel.a == 0.0 || texel.a == 1.0)) {
+        discard;
+    }
+    color = vec4(texel.rgb, alphaMode == 3 ? texel.a : 1.0);
 })";
 
     const auto& gl = resources.gl;
@@ -353,6 +380,14 @@ const GpuTexture* bindWorldTexture(
 
     auto& cached = resources.textures[key];
     cached.hasAlpha = texture->hasAlpha();
+    if (cached.hasAlpha) {
+        const auto* pixels = texture->pixels();
+        const auto count = static_cast<std::size_t>(texture->width()) * texture->height();
+        cached.hasPartialAlpha = std::any_of(pixels, pixels + count, [](Color pixel) {
+            const auto alpha = colorAlpha(pixel);
+            return alpha > 0 && alpha < 255;
+        });
+    }
     glGenTextures(1, &cached.name);
     glBindTexture(GL_TEXTURE_2D, cached.name);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -379,18 +414,18 @@ struct OpenGLRenderer::Impl {
     DrawResources resources{ gl };
     FrameBuffer frame;
     const WorldMap* world = nullptr;
-    std::vector<WorldMeshQuad> quads;
+    std::vector<WorldDraw> worldDraws;
     GLint matrixLocation = -1;
-    GLint cutoutModeLocation = -1;
+    GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
 
     Impl()
     {
         linkRoomProgram(resources);
         matrixLocation = gl.getUniformLocation(resources.program, "worldToClip");
-        cutoutModeLocation = gl.getUniformLocation(resources.program, "cutoutMode");
+        alphaModeLocation = gl.getUniformLocation(resources.program, "alphaMode");
         colorKeyLocation = gl.getUniformLocation(resources.program, "colorKey");
-        if (matrixLocation < 0 || cutoutModeLocation < 0 || colorKeyLocation < 0) {
+        if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL room shader uniforms.");
         }
 
@@ -424,36 +459,64 @@ struct OpenGLRenderer::Impl {
         gl.bindBuffer(kElementArrayBuffer, resources.buffers[1]);
         gl.bufferData(kElementArrayBuffer,
             mesh.indices.size() * sizeof(std::uint32_t), mesh.indices.data(), kStaticDraw);
-        quads = std::move(mesh.quads);
+        worldDraws.clear();
+        worldDraws.reserve(mesh.quads.size());
+        for (const auto& quad : mesh.quads) {
+            const auto& first = mesh.vertices[mesh.indices[quad.firstIndex]];
+            const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
+            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f });
+        }
         world = &map;
     }
 
-    void setCutout(const GpuTexture& texture, bool cutout, Color key = 0)
+    void setAlphaMode(AlphaMode mode)
+    {
+        gl.uniform1i(alphaModeLocation, static_cast<GLint>(mode));
+    }
+
+    void setOpaqueAlphaMode(const GpuTexture& texture, bool cutout, Color key = 0)
     {
         if (!cutout) {
-            gl.uniform1i(cutoutModeLocation, 0);
+            setAlphaMode(AlphaMode::Opaque);
         }
         else if (texture.hasAlpha) {
-            // Alpha-zero texels are holes. Blending partial alpha is a separate pass.
-            gl.uniform1i(cutoutModeLocation, 2);
+            setAlphaMode(AlphaMode::OpaqueTexels);
         }
         else {
-            gl.uniform1i(cutoutModeLocation, 1);
+            setAlphaMode(AlphaMode::ColorKey);
             // Match the software renderer's packed RGB comparison on BGRA textures.
             gl.uniform3f(colorKeyLocation, colorBlue(key) / 255.0f,
                 colorGreen(key) / 255.0f, colorRed(key) / 255.0f);
         }
     }
 
-    void drawSprites(const RenderSceneView& scene)
+    void drawWall(std::size_t firstIndex)
+    {
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(WorldMeshQuad::kIndexCount), GL_UNSIGNED_INT,
+            reinterpret_cast<const void*>(firstIndex * sizeof(std::uint32_t)));
+    }
+
+    void bindSpriteBuffers()
+    {
+        gl.bindVertexArray(resources.spriteVertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+    }
+
+    void drawBillboard(const Billboard& corners)
+    {
+        gl.bufferData(kArrayBuffer, sizeof(corners), corners.data(), kStreamDraw);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(corners.size()));
+    }
+
+    void drawSprites(
+        const RenderSceneView& scene, std::pair<float, float> heading, std::vector<BlendedDraw>& blended)
     {
         if (scene.sprites.empty()) {
             return;
         }
-        gl.bindVertexArray(resources.spriteVertexArray);
-        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+        bindSpriteBuffers();
         const auto [cameraX, cameraZ] = scene.camera.getPosition();
-        const auto [forwardX, forwardZ] = cameraHeading(scene.camera);
+        const auto [forwardX, forwardZ] = heading;
 
         for (const auto& sprite : scene.sprites) {
             if (!sprite.visible || sprite.scale <= 0.0) {
@@ -478,16 +541,47 @@ struct OpenGLRenderer::Impl {
             const auto size = static_cast<float>(sprite.scale);
             const auto rightX = -forwardZ * size * 0.5f;
             const auto rightZ = forwardX * size * 0.5f;
-            const std::array<WorldMeshVertex, 4> corners{{
+            const Billboard corners{{
                 { x - rightX, bottom,        z - rightZ, 0, 1 },
                 { x + rightX, bottom,        z + rightZ, 1, 1 },
                 { x - rightX, bottom + size, z - rightZ, 0, 0 },
                 { x + rightX, bottom + size, z + rightZ, 1, 0 },
             }};
-            gl.bufferData(kArrayBuffer, sizeof(corners), corners.data(), kStreamDraw);
-            setCutout(*texture, true, sprite.transparentColor);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(corners.size()));
+            setOpaqueAlphaMode(*texture, true, sprite.transparentColor);
+            drawBillboard(corners);
+            if (texture->hasPartialAlpha) {
+                blended.push_back({ x * forwardX + z * forwardZ, texture->name, corners });
+            }
         }
+    }
+
+    void drawBlended(std::vector<BlendedDraw>& blended)
+    {
+        if (blended.empty()) {
+            return;
+        }
+        // Sort by projected center depth. The camera position subtracts the same offset for every draw.
+        std::stable_sort(blended.begin(), blended.end(), [](const auto& left, const auto& right) {
+            return left.depth > right.depth;
+        });
+
+        setAlphaMode(AlphaMode::TranslucentTexels);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const auto& draw : blended) {
+            glBindTexture(GL_TEXTURE_2D, draw.texture);
+            if (const auto* corners = std::get_if<Billboard>(&draw.geometry)) {
+                bindSpriteBuffers();
+                drawBillboard(*corners);
+            }
+            else {
+                gl.bindVertexArray(resources.vertexArray);
+                drawWall(std::get<std::size_t>(draw.geometry));
+            }
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
 
     const FrameBuffer& render(const RenderSceneView& scene, int width, int height)
@@ -507,21 +601,27 @@ struct OpenGLRenderer::Impl {
 
         gl.useProgram(resources.program);
         gl.bindVertexArray(resources.vertexArray);
-        const auto matrix = worldToClip(scene, width, height);
+        const auto heading = cameraHeading(scene.camera);
+        const auto [forwardX, forwardZ] = heading;
+        const auto matrix = worldToClip(scene, heading, width, height);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         glViewport(0, 0, width, height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        for (const auto& quad : quads) {
+        std::vector<BlendedDraw> blended;
+        for (const auto& [quad, centerX, centerZ] : worldDraws) {
             const auto* texture = bindWorldTexture(resources, scene.map, quad.textureKey);
             if (!texture) {
                 throw std::runtime_error("Missing OpenGL texture key " + std::to_string(quad.textureKey));
             }
-            setCutout(*texture, quad.cutout);
-            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(WorldMeshQuad::kIndexCount), GL_UNSIGNED_INT,
-                reinterpret_cast<const void*>(quad.firstIndex * sizeof(std::uint32_t)));
+            setOpaqueAlphaMode(*texture, quad.cutout);
+            drawWall(quad.firstIndex);
+            if (quad.cutout && texture->hasPartialAlpha) {
+                blended.push_back({ centerX * forwardX + centerZ * forwardZ, texture->name, quad.firstIndex });
+            }
         }
 
-        drawSprites(scene);
+        drawSprites(scene, heading, blended);
+        drawBlended(blended);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);

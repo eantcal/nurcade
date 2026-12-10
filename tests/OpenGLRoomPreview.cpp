@@ -154,41 +154,100 @@ void exportRoom(const WorldMap& map, const std::filesystem::path& directory)
     }
 }
 
-void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const char* description)
+void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const char* description, int tolerance = 0)
 {
-    if ((frame.pixel(x, y) & 0x00ffffffu) != expected) {
+    const auto actual = frame.pixel(x, y);
+    if (std::abs(colorRed(actual) - colorRed(expected)) > tolerance
+        || std::abs(colorGreen(actual) - colorGreen(expected)) > tolerance
+        || std::abs(colorBlue(actual) - colorBlue(expected)) > tolerance) {
         throw std::runtime_error(std::string("Wrong color for ") + description
             + ": expected " + std::to_string(expected)
-            + ", got " + std::to_string(frame.pixel(x, y) & 0x00ffffffu));
+            + ", got " + std::to_string(actual & 0x00ffffffu));
+    }
+}
+
+Color blendColor(Color source, Color background, int alpha)
+{
+    const auto channel = [alpha](int src, int dst) {
+        return (src * alpha + dst * (255 - alpha) + 127) / 255;
+    };
+    return makeColor(channel(colorRed(source), colorRed(background)),
+        channel(colorGreen(source), colorGreen(background)),
+        channel(colorBlue(source), colorBlue(background)));
+}
+
+constexpr int kCenter = kWidth / 2;
+constexpr int kOpening = kHeight / 2 - kHeight / 9;
+constexpr int kPanel = kHeight / 2 + kHeight / 9;
+constexpr int kSpriteBorder = kCenter - kWidth / 6;
+constexpr int kSideOpening = kWidth / 32;
+
+void loadTransparencyRoom(WorldMap& map)
+{
+    const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.empty() ? "Could not load the transparency room." : loaded.errors.front());
     }
 }
 
 void renderCutoutRoom(const std::filesystem::path& output)
 {
     WorldMap map;
-    const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
-    if (!loaded.success) {
-        throw std::runtime_error(loaded.errors.empty() ? "Could not load the cutout room." : loaded.errors.front());
-    }
+    loadTransparencyRoom(map);
     colorKeyRoom::installTextures(map);
     const auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
     const std::array sprites{ colorKeyRoom::makeSprite() };
 
     OpenGLRenderer renderer;
     std::cout << "OpenGL " << renderer.driverDescription() << '\n';
-    constexpr int center = kWidth / 2;
-    constexpr int throughHole = kHeight / 2 - kHeight / 9;
-    constexpr int behindPanel = kHeight / 2 + kHeight / 9;
     const auto& emptyRoom = renderer.render({ camera, map }, kWidth, kHeight);
-    expectPixel(emptyRoom, center, throughHole, colorKeyRoom::kWallColor, "wall through the hole");
-    expectPixel(emptyRoom, center, behindPanel, colorKeyRoom::kPanelColor, "opaque panel without sprite");
+    expectPixel(emptyRoom, kCenter, kOpening, colorKeyRoom::kWallColor, "wall through the hole");
+    expectPixel(emptyRoom, kCenter, kPanel, colorKeyRoom::kPanelColor, "opaque panel without sprite");
 
     const auto& populatedRoom = renderer.render({ camera, map, sprites }, kWidth, kHeight);
-    expectPixel(populatedRoom, center, throughHole, colorKeyRoom::kSpriteColor, "sprite through the hole");
-    expectPixel(populatedRoom, center, behindPanel, colorKeyRoom::kPanelColor, "panel in front of sprite");
-    expectPixel(populatedRoom, center - kWidth / 6, throughHole, colorKeyRoom::kWallColor, "sprite color-key border");
+    expectPixel(populatedRoom, kCenter, kOpening, colorKeyRoom::kSpriteColor, "sprite through the hole");
+    expectPixel(populatedRoom, kCenter, kPanel, colorKeyRoom::kPanelColor, "panel in front of sprite");
+    expectPixel(populatedRoom, kSpriteBorder, kOpening, colorKeyRoom::kWallColor, "sprite color-key border");
     writePng(output, populatedRoom.width(), populatedRoom.height(), populatedRoom.pixels());
     std::cout << "Verified wall and sprite color keys and sprite occlusion. Wrote " << output.string() << '\n';
+}
+
+void renderGlassRoom(const std::filesystem::path& output)
+{
+    using namespace colorKeyRoom;
+    // Allow one byte of rounding per blend when reading back the GPU's color buffer.
+    constexpr int tolerance = 1;
+    WorldMap map;
+    loadTransparencyRoom(map);
+    installTextures(map, Panel::Glass, SpriteTexture::Translucent);
+    const auto camera = makeCamera(kWidth, kHeight);
+    std::array sprites{ makeSprite() };
+    OpenGLRenderer renderer;
+    std::cout << "OpenGL " << renderer.driverDescription() << '\n';
+
+    const auto& emptyRoom = renderer.render({ camera, map }, kWidth, kHeight);
+    expectPixel(emptyRoom, kCenter, kOpening, blendColor(kGlassColor, kWallColor, kHalfAlpha),
+        "glass blending with the back wall", tolerance);
+    expectPixel(emptyRoom, kSideOpening, kOpening, kWallColor, "back wall through alpha-zero opening");
+    const auto& layered = renderer.render({ camera, map, sprites }, kWidth, kHeight);
+    const auto overWall = blendColor(kSpriteColor, kWallColor, kHalfAlpha);
+    expectPixel(layered, kCenter, kOpening, blendColor(kGlassColor, overWall, kHalfAlpha),
+        "back-to-front glass and translucent sprite", 2 * tolerance);
+
+    installTextures(map, Panel::Glass);
+    renderer.invalidateWorld();
+
+    sprites.front().x = 112.0;
+    const auto& foreground = renderer.render({ camera, map, sprites }, kWidth, kHeight);
+    expectPixel(foreground, kCenter, kOpening, kSpriteColor, "opaque sprite in front of the glass");
+
+    sprites.front() = makeSprite();
+    const auto& populatedRoom = renderer.render({ camera, map, sprites }, kWidth, kHeight);
+    expectPixel(populatedRoom, kCenter, kOpening, blendColor(kGlassColor, kSpriteColor, kHalfAlpha),
+        "glass blending with the sprite behind it", tolerance);
+    expectPixel(populatedRoom, kCenter, kPanel, kPanelColor, "opaque panel occluding the sprite");
+    writePng(output, populatedRoom.width(), populatedRoom.height(), populatedRoom.pixels());
+    std::cout << "Verified alpha cutout, wall and sprite blending, and occlusion. Wrote " << output.string() << '\n';
 }
 
 } // namespace
@@ -198,6 +257,10 @@ int wmain(int argc, wchar_t* argv[])
     try {
         if (argc == 3 && std::wstring_view(argv[1]) == L"--cutout") {
             renderCutoutRoom(argv[2]);
+            return 0;
+        }
+        if (argc == 3 && std::wstring_view(argv[1]) == L"--glass") {
+            renderGlassRoom(argv[2]);
             return 0;
         }
         WorldMap map;
@@ -212,7 +275,8 @@ int wmain(int argc, wchar_t* argv[])
             return 0;
         }
         if (argc > 2 || (argc == 2 && std::wstring_view(argv[1]).starts_with(L"--"))) {
-            throw std::invalid_argument("Usage: nuRCADEOpenGLPreview [output.png | --cutout output.png | --export-room directory]");
+            throw std::invalid_argument("Usage: nuRCADEOpenGLPreview "
+                "[output.png | --cutout output.png | --glass output.png | --export-room directory]");
         }
 
         OpenGLRenderer renderer;
