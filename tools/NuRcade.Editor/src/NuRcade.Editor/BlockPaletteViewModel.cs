@@ -11,6 +11,7 @@ namespace NuRcade.Editor;
 public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
 {
     private readonly WorldBlockDefinition m_block;
+    private readonly int m_defaultRampRise;
     private readonly IReadOnlyDictionary<string, ImageSource?> m_texturePreviews;
     private BlockWallSpanViewModel? m_selectedWallSpan;
     private BlockWallSegmentViewModel? m_selectedWallSegment;
@@ -20,10 +21,12 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
     public BlockPaletteEntryViewModel(
         string id,
         WorldBlockDefinition block,
-        IReadOnlyDictionary<string, ImageSource?>? texturePreviews = null)
+        IReadOnlyDictionary<string, ImageSource?>? texturePreviews = null,
+        int defaultRampRise = 128)
     {
         Id = id;
         m_block = block;
+        m_defaultRampRise = defaultRampRise;
         m_texturePreviews = texturePreviews
             ?? new Dictionary<string, ImageSource?>(StringComparer.OrdinalIgnoreCase);
         foreach (var wall in block.Walls) {
@@ -218,6 +221,51 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         {
             EnsureFloor().Height = value;
             NotifyBlockChanged();
+        }
+    }
+
+    public bool HasRamp
+    {
+        get => m_block.Ramp is not null;
+        set
+        {
+            if (value == HasRamp) {
+                return;
+            }
+
+            m_block.Ramp = value ? new WorldRamp { Uphill = "east", Rise = m_defaultRampRise } : null;
+            OnPropertyChanged(nameof(HasRamp));
+            OnPropertyChanged(nameof(RampUphill));
+            OnPropertyChanged(nameof(RampRise));
+            NotifyBlockChanged();
+        }
+    }
+
+    public IReadOnlyList<string> RampDirections { get; } = ["north", "east", "south", "west"];
+
+    public string? RampUphill
+    {
+        get => m_block.Ramp?.Uphill?.ToLowerInvariant();
+        set
+        {
+            if (m_block.Ramp is { } ramp && value is not null && value != RampUphill) {
+                ramp.Uphill = value;
+                OnPropertyChanged();
+                NotifyBlockChanged();
+            }
+        }
+    }
+
+    public int? RampRise
+    {
+        get => m_block.Ramp?.Rise;
+        set
+        {
+            if (m_block.Ramp is { } ramp && value is int rise && rise != ramp.Rise) {
+                ramp.Rise = rise;
+                OnPropertyChanged();
+                NotifyBlockChanged();
+            }
         }
     }
 

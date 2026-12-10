@@ -420,7 +420,8 @@ public static class WorldPreview3DBuilder
         int defaultWallHeight,
         PreviewMaterialLibrary materials)
     {
-        var height = NormalizeHeight(block.Floor?.Height ?? 0, defaultWallHeight);
+        double HeightAt(double x, double z) => NormalizeHeight(
+            (block.Floor?.Height ?? 0) + (block.Ramp?.HeightOffset(x, z) ?? 0), defaultWallHeight);
         var material = materials.Surface(
             block.Floor?.Texture,
             cell.Fields.FloorTexture,
@@ -429,10 +430,10 @@ public static class WorldPreview3DBuilder
 
         return AddQuad(
             model,
-            new Point3D(x0, height, z0),
-            new Point3D(x0, height, z1),
-            new Point3D(x1, height, z1),
-            new Point3D(x1, height, z0),
+            new Point3D(x0, HeightAt(0, 0), z0),
+            new Point3D(x0, HeightAt(0, 1), z1),
+            new Point3D(x1, HeightAt(1, 1), z1),
+            new Point3D(x1, HeightAt(1, 0), z0),
             material);
     }
 
@@ -912,7 +913,7 @@ public static class WorldPreview3DBuilder
             ?? string.Empty;
     }
 
-    private static double NormalizeHeight(int height, int defaultWallHeight)
+    private static double NormalizeHeight(double height, int defaultWallHeight)
     {
         return height / (double)Math.Max(1, defaultWallHeight);
     }

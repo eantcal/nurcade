@@ -73,6 +73,54 @@ void appendHorizontalSurface(
     appendQuad(mesh, surface.textureKey, corners);
 }
 
+void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
+    const CellBounds& bounds, const BlockSurface& floor)
+{
+    if (!floor.present) {
+        return;
+    }
+
+    const auto [west, east, north, south] = bounds;
+    const auto heights = map.floorCornerHeights(row, col);
+    const std::array<WorldMeshVertex, 4> corners{{
+        { west, static_cast<float>(heights[0]), north, 0, 0 },
+        { west, static_cast<float>(heights[1]), south, 0, 1 },
+        { east, static_cast<float>(heights[2]), south, 1, 1 },
+        { east, static_cast<float>(heights[3]), north, 1, 0 },
+    }};
+    appendQuad(mesh, floor.textureKey, corners);
+
+    // Close the vertical gap where this floor is higher than its neighbor.
+    constexpr std::array<int, 4> neighborRows{ 0, 1, 0, -1 };
+    constexpr std::array<int, 4> neighborCols{ -1, 0, 1, 0 };
+    for (std::size_t edge = 0; edge < corners.size(); ++edge) {
+        const auto next = (edge + 1) % corners.size();
+        const auto neighbor = map.floorCornerHeights(row + neighborRows[edge], col + neighborCols[edge]);
+        const auto lowerStart = neighbor[(edge + 3) % corners.size()];
+        const auto lowerEnd = neighbor[(edge + 2) % corners.size()];
+        const auto gapStart = heights[edge] - lowerStart;
+        const auto gapEnd = heights[next] - lowerEnd;
+        if (gapStart <= 0 && gapEnd <= 0) {
+            continue;
+        }
+
+        const auto start = gapStart < 0 ? gapStart / (gapStart - gapEnd) : 0.0;
+        const auto end = gapEnd < 0 ? gapStart / (gapStart - gapEnd) : 1.0;
+        const auto vertex = [&](double t, double from, double to, float v) -> WorldMeshVertex {
+            return {
+                static_cast<float>(std::lerp(corners[edge].x, corners[next].x, t)),
+                static_cast<float>(std::lerp(from, to, t)),
+                static_cast<float>(std::lerp(corners[edge].z, corners[next].z, t)),
+                static_cast<float>(t), v,
+            };
+        };
+        appendQuad(mesh, floor.textureKey, {{
+            vertex(start, lowerStart, lowerEnd, 1), vertex(end, lowerStart, lowerEnd, 1),
+            vertex(end, heights[edge], heights[next], 0), vertex(start, heights[edge], heights[next], 0),
+        }});
+    }
+}
+
 void appendWallFace(
     WorldMesh& mesh,
     const WallSpan& span,
@@ -208,7 +256,12 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                 static_cast<float>(row + 1) * cellDepth,
             };
 
-            appendHorizontalSurface(mesh, bounds, block->floor, false);
+            if (map.hasRampTerrain()) {
+                appendTerrainFloor(mesh, map, row, column, bounds, block->floor);
+            }
+            else {
+                appendHorizontalSurface(mesh, bounds, block->floor, false);
+            }
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
             for (const auto& segment : block->wallSegments) {
                 appendWallSegment(mesh, bounds, segment);

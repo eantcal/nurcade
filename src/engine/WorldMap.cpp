@@ -85,6 +85,48 @@ namespace {
 			|| dot(secondTip, secondTip) <= radiusSquared;
 	}
 
+	double floorHeight(const nu::rcade::BlockDefinition* block, double u, double v) noexcept
+	{
+		if (!block || !block->floor.present) {
+			return 0.0;
+		}
+		const double base = block->floor.height;
+		if (!block->ramp) {
+			return base;
+		}
+		const auto& ramp = *block->ramp;
+		switch (ramp.uphill) {
+		case nu::rcade::WallFace::North: return base + ramp.rise * (1.0 - v);
+		case nu::rcade::WallFace::East: return base + ramp.rise * u;
+		case nu::rcade::WallFace::South: return base + ramp.rise * v;
+		case nu::rcade::WallFace::West: return base + ramp.rise * (1.0 - u);
+		}
+		return base;
+	}
+
+	struct CellRange {
+		int firstCol;
+		int lastCol;
+		int firstRow;
+		int lastRow;
+	};
+
+	CellRange sweptCellRange(const WorldMap& map, Point2d from, Point2d to, double radius) noexcept
+	{
+		const auto cellIndex = [](double coordinate, double size, int count) {
+			return static_cast<int>(std::clamp(coordinate / size, 0.0, static_cast<double>(count - 1)));
+		};
+		const auto width = static_cast<double>(map.getCellDx());
+		const auto depth = static_cast<double>(map.getCellDy());
+		// Include the cells that end on the leading boundary as segments can have endpoints on cell edges.
+		return {
+			std::max(0, cellIndex(std::min(from.first, to.first) - radius, width, map.getColCount()) - 1),
+			cellIndex(std::max(from.first, to.first) + radius, width, map.getColCount()),
+			std::max(0, cellIndex(std::min(from.second, to.second) - radius, depth, map.getRowCount()) - 1),
+			cellIndex(std::max(from.second, to.second) + radius, depth, map.getRowCount())
+		};
+	}
+
 	std::string normalizeDoorKey(std::string key)
 	{
 		std::string normalized;
@@ -237,16 +279,9 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 		return false;
 	}
 
-	const auto cellIndex = [](double coordinate, double size, int count) {
-		return static_cast<int>(std::clamp(coordinate / size, 0.0, static_cast<double>(count - 1)));
-	};
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	const auto width = static_cast<double>(getCellDx());
 	const auto depth = static_cast<double>(getCellDy());
-	// Include the cells that end on the leading boundary as segments can have endpoints on cell edges.
-	const auto firstCol = std::max(0, cellIndex(std::min(from.first, to.first) - radius, width, getColCount()) - 1);
-	const auto lastCol = cellIndex(std::max(from.first, to.first) + radius, width, getColCount());
-	const auto firstRow = std::max(0, cellIndex(std::min(from.second, to.second) - radius, depth, getRowCount()) - 1);
-	const auto lastRow = cellIndex(std::max(from.second, to.second) + radius, depth, getRowCount());
 
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
@@ -262,6 +297,55 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 					&& wallBlocksPath(from, to, toWorld(segment.from), toWorld(segment.to), radius)) {
 					return true;
 				}
+			}
+		}
+	}
+	return false;
+}
+
+double WorldMap::groundHeightAt(double x, double y) const noexcept
+{
+	if (!m_hasRampTerrain || x < 0.0 || y < 0.0 || x >= getMaxX() || y >= getMaxY()) {
+		return 0.0;
+	}
+	const auto u = x / getCellDx();
+	const auto v = y / getCellDy();
+	const auto column = static_cast<int>(u);
+	const auto row = static_cast<int>(v);
+	return floorHeight(blockAtCell(row, column), u - column, v - row);
+}
+
+std::array<double, 4> WorldMap::floorCornerHeights(int row, int column) const noexcept
+{
+	if (row < 0 || column < 0 || row >= getRowCount() || column >= getColCount()) {
+		return {};
+	}
+	const auto* block = blockAtCell(row, column);
+	return { floorHeight(block, 0, 0), floorHeight(block, 0, 1),
+		floorHeight(block, 1, 1), floorHeight(block, 1, 0) };
+}
+
+bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
+{
+	if (!m_hasRampTerrain || getRowCount() == 0 || getColCount() == 0) {
+		return false;
+	}
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
+	const auto width = static_cast<double>(getCellDx());
+	const auto depth = static_cast<double>(getCellDy());
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto current = floorCornerHeights(row, col);
+			const auto east = floorCornerHeights(row, col + 1);
+			const auto south = floorCornerHeights(row + 1, col);
+			const Point2d corner{ (col + 1) * width, (row + 1) * depth };
+			if (col + 1 < getColCount() && (current[3] != east[0] || current[2] != east[1])
+				&& wallBlocksPath(from, to, { corner.first, row * depth }, corner, radius)) {
+				return true;
+			}
+			if (row + 1 < getRowCount() && (current[1] != south[0] || current[2] != south[3])
+				&& wallBlocksPath(from, to, { col * width, corner.second }, corner, radius)) {
+				return true;
 			}
 		}
 	}

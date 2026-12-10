@@ -2023,6 +2023,19 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="4" DataContext="{Binding SelectedBlock}">
                                 <TextBlock FontWeight="SemiBold" FontSize="15" Text="Block Inspector" Margin="0,0,0,10" />
+                                <GroupBox Header="Ramp" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <CheckBox Content="Sloped floor" IsChecked="{Binding HasRamp}" Margin="0,0,0,4"
+                                                  ToolTip="Uses the block's floor texture and low-edge height." />
+                                        <WrapPanel IsEnabled="{Binding HasRamp}">
+                                            <Label Content="Uphill" Target="{Binding ElementName=RampDirection}" />
+                                            <ComboBox x:Name="RampDirection" ItemsSource="{Binding RampDirections}"
+                                                      SelectedItem="{Binding RampUphill}" Width="78" Margin="0,0,6,0" />
+                                            <Label Content="Rise" Target="{Binding ElementName=RampRise}" />
+                                            <TextBox x:Name="RampRise" Text="{Binding RampRise}" Width="64" VerticalContentAlignment="Center" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </GroupBox>
                                 <GroupBox Header="Wall segments" Margin="0,0,0,8">
                                     <StackPanel>
                                         <WrapPanel Margin="0,0,0,4">

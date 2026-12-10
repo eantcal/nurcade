@@ -203,6 +203,19 @@ omitted segments by block and identifies which omissions remove a collision
 barrier. Save the export beside the
 source world to use the same relative asset paths.
 
+### Ramps
+
+In the editor, select a block with a floor texture and enable **Block → Ramp →
+Sloped floor**. Choose the uphill direction and enter the rise in world units.
+The ramp occupies one cell and starts at that block's floor height. Match the
+neighboring floor to the low end, then set the floor at the high end to the
+base height plus the rise. The player can cross edges where the floor heights
+match. For a wider ramp, place the same block in parallel cells.
+
+Save the ramp world as version 3 and play it with `--renderer=opengl`. **File →
+Export world as version 2** lists each ramp it removes. The exported cell keeps
+its floor texture and low-edge height as a flat floor.
+
 ### Compare the demo elevator
 
 From the repository root, use PowerShell 7 to create a checkpoint at the

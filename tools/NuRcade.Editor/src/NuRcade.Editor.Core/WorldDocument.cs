@@ -144,12 +144,27 @@ public sealed class WorldBlockDefinition
 {
     public string Name { get; set; } = string.Empty;
     public WorldSurface? Floor { get; set; }
+    public WorldRamp? Ramp { get; set; }
     public WorldSurface? Ceiling { get; set; }
     public List<WorldWallSpan> Walls { get; set; } = [];
     public List<WorldWallSegment>? WallSegments { get; set; }
     public WorldDoorDefinition? Door { get; set; }
     public List<WorldBlockAnimationDefinition>? Animations { get; set; }
     public string? HorizonImage { get; set; }
+}
+
+public sealed record WorldRamp
+{
+    public required string Uphill { get; set; }
+    public required int Rise { get; set; }
+
+    public double HeightOffset(double x, double y) => Uphill?.ToLowerInvariant() switch {
+        "north" => Rise * (1 - y),
+        "east" => Rise * x,
+        "south" => Rise * y,
+        "west" => Rise * (1 - x),
+        _ => 0
+    };
 }
 
 public sealed class WorldWallSegment

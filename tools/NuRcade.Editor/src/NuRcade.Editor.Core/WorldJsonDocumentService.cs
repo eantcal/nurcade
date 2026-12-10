@@ -86,7 +86,7 @@ public static class WorldJsonDocumentService
 
     public static void Save(WorldDocument document, string path)
     {
-        if (document.Version == 3 || document.Blocks.Values.Any(block => block.WallSegments is not null)) {
+        if (document.Version == 3 || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
             var errors = new List<string>();
             Validate(document, errors);
             if (errors.Count != 0) {
@@ -310,6 +310,18 @@ public static class WorldJsonDocumentService
     {
         ValidateSurface(document, block.Floor, blockId, "floor", errors);
         ValidateSurface(document, block.Ceiling, blockId, "ceiling", errors);
+        if (block.Ramp is { } ramp) {
+            if (document.Version != 3) {
+                errors.Add($"Block '{blockId}' ramp requires world version 3.");
+            }
+            if (!IsKnownFace(ramp.Uphill) || ramp.Rise <= 0 || block.Floor is not { } floor
+                || floor.Height > int.MaxValue - ramp.Rise || floor.Texture?.Length != 2
+                || !byte.TryParse(floor.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+                || key is 0 or 0xff || !document.Textures.TryGetValue(floor.Texture, out var texture)
+                || (string.IsNullOrWhiteSpace(texture.File) && string.IsNullOrWhiteSpace(texture.Name))) {
+                errors.Add($"Block '{blockId}' ramp requires a textured floor, a cardinal uphill direction and a valid positive rise.");
+            }
+        }
         ValidateDoor(document, block.Door, blockId, errors);
         ValidateBlockAnimations(document, block, blockId, errors);
 

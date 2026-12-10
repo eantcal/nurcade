@@ -25,6 +25,7 @@ namespace {
 	using nu::rcade::BlockId;
 	using nu::rcade::BlockSurface;
 	using nu::rcade::DoorDefinition;
+	using nu::rcade::FloorRamp;
 	using nu::rcade::WallFace;
 	using nu::rcade::WallSpan;
 	using nu::rcade::WallSegment;
@@ -69,7 +70,7 @@ namespace {
 		return true;
 	}
 
-	bool readSegmentHeight(const nlohmann::json& node, const char* key, int32_t& height)
+	bool readWorldHeight(const nlohmann::json& node, const char* key, int32_t& height)
 	{
 		const auto field = node.find(key);
 		if (field == node.end() || !field->is_number_integer()) {
@@ -798,6 +799,14 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		return result;
 	}
 
+	const auto isMappedOpaqueTexture = [&textureList](MapCell::TextureKey texture) {
+		return texture && !MapCell::isTransparentTexture(texture)
+			&& std::any_of(textureList.begin(), textureList.end(), [texture](const auto& item) {
+				MapCell::TextureKey key{};
+				return !item.second.empty() && tryParseHexByte(item.first, key) && key == texture;
+			});
+	};
+
 	BlockDefinition parsedBlocks[256]{};
 	bool parsedPresent[256]{};
 	Cell packedCellOverrides[256]{};
@@ -835,6 +844,24 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		block.floor = buildSurface(entry.value(), "floor");
 		block.ceiling = buildSurface(entry.value(), "ceiling");
 
+		if (const auto node = entry.value().find("ramp"); node != entry.value().end()) {
+			FloorRamp ramp;
+			const auto floor = entry.value().find("floor");
+			int32_t baseHeight = 0;
+			if (version != 3 || !node->is_object()
+				|| !tryParseWallFace(readString(*node, "uphill", {}), ramp.uphill)
+				|| !readWorldHeight(*node, "rise", ramp.rise) || ramp.rise <= 0
+				|| !block.floor.present || !isMappedOpaqueTexture(block.floor.textureKey)
+				|| (floor->contains("height") && !readWorldHeight(*floor, "height", baseHeight))
+				|| baseHeight > (std::numeric_limits<int32_t>::max)() - ramp.rise) {
+				result.errors.push_back("Block '" + entry.key()
+					+ "' ramp requires world version 3, a textured floor, a cardinal uphill direction and a valid positive rise.");
+			}
+			else {
+				block.ramp = ramp;
+			}
+		}
+
 		if (const auto segments = entry.value().find("wallSegments"); segments != entry.value().end()) {
 			const auto label = "Block '" + entry.key() + "' wallSegments";
 			if (version != 3 || !segments->is_array()) {
@@ -847,16 +874,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 						|| !readSegmentPoint(node, "from", segment.from)
 						|| !readSegmentPoint(node, "to", segment.to)
 						|| segment.from == segment.to
-						|| !readSegmentHeight(node, "bottom", segment.bottom)
-						|| !readSegmentHeight(node, "top", segment.top)
+						|| !readWorldHeight(node, "bottom", segment.bottom)
+						|| !readWorldHeight(node, "top", segment.top)
 						|| segment.top <= segment.bottom
 						|| (node.contains("collision") && !node["collision"].is_boolean())
 						|| !tryParseHexByte(readString(node, "texture", {}), segment.textureKey)
-						|| !segment.textureKey || MapCell::isTransparentTexture(segment.textureKey)
-						|| std::none_of(textureList.begin(), textureList.end(), [&segment](const auto& item) {
-							MapCell::TextureKey key{};
-							return !item.second.empty() && tryParseHexByte(item.first, key) && key == segment.textureKey;
-						})) {
+						|| !isMappedOpaqueTexture(segment.textureKey)) {
 						result.errors.push_back(label + " has an invalid segment.");
 						continue;
 					}
@@ -917,6 +940,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		return result;
 	}
 
+	bool hasRampTerrain = false;
 	std::vector<Cell> packedCells;
 	packedCells.reserve(static_cast<size_t>(rows) * static_cast<size_t>(columns));
 	std::vector<std::vector<BlockId>> blockIds(rows, std::vector<BlockId>(columns, 0));
@@ -952,6 +976,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				return result;
 			}
 
+			hasRampTerrain |= parsedBlocks[blockId].ramp.has_value();
 			blockIds[row][column] = blockId;
 			packedCells.push_back(hasPackedCellOverride[blockId]
 				? packedCellOverrides[blockId]
@@ -965,6 +990,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 	}
 
 	target.resizeCell(cellWidth, cellDepth);
+	target.setRampTerrain(hasRampTerrain);
 
 	for (int blockId = 0; blockId < 256; ++blockId) {
 		if (parsedPresent[blockId]) {

@@ -64,6 +64,7 @@ public static class LegacyWorldConverter
             var clone = CloneBlock(block.Value);
             if (exportVersion2) {
                 clone.WallSegments = null;
+                clone.Ramp = null;
             }
             world.Blocks[block.Key] = clone;
         }
@@ -135,7 +136,8 @@ public static class LegacyWorldConverter
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Blocks.Values.Any(block => block.WallSegments is { Count: > 0 }) ? 3 : map.WorldVersion;
+        map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 })
+            ? 3 : map.WorldVersion;
 
     public static EditorMapDocument ToEditorMap(WorldDocument world, string? sourcePath = null)
     {
@@ -335,6 +337,7 @@ public static class LegacyWorldConverter
         var clone = new WorldBlockDefinition {
             Name = block.Name,
             HorizonImage = block.HorizonImage,
+            Ramp = block.Ramp is { } ramp ? ramp with { } : null,
             WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
         };
 
@@ -724,6 +727,10 @@ public static class LegacyWorldConverter
                         .Select(entry => $"{entry.Key}:{(entry.Value ? 1 : 0)}"));
             parts.Add(
                 $"w:{wall.Kind}:{wall.Texture}:{faceParts}:{faceEnabledParts}:{wall.InteriorTexture ?? string.Empty}:{wall.Bottom}:{wall.Top}:{(wall.Collision ? 1 : 0)}");
+        }
+
+        if (block.Ramp is { } ramp) {
+            parts.Add($"r:{ramp.Uphill}:{ramp.Rise}");
         }
 
         foreach (var segment in block.WallSegments ?? []) {

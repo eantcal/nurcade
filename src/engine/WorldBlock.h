@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -115,9 +116,15 @@ namespace nu::rcade {
 		bool collision = false;
 	};
 
+	struct FloorRamp {
+		WallFace uphill = WallFace::East;
+		int32_t rise = 0;
+	};
+
 	struct BlockDefinition {
 		std::string name;
 		BlockSurface floor;
+		std::optional<FloorRamp> ramp;
 		BlockSurface ceiling;
 		std::vector<WallSpan> walls;
 		std::vector<WallSegment> wallSegments;

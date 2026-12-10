@@ -2509,12 +2509,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         foreach (var (id, block) in document.Blocks) {
+            var blockLabel = $"Block {id} ({block.Name})";
+            if (block.Ramp is not null) {
+                yield return $"{blockLabel}: ramp removed. Its floor will be flat at the low end height.";
+            }
             if (block.WallSegments is not { Count: > 0 } segments) {
                 continue;
             }
             var barriers = segments.Count(segment => segment.Collision);
             var decorations = segments.Count - barriers;
-            var blockLabel = $"Block {id} ({block.Name})";
             if (barriers > 0) {
                 yield return $"{blockLabel}: {barriers} collision barrier(s) removed (movement and line of sight).";
             }
@@ -5321,7 +5324,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         foreach (var entry in Document.Blocks.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
-            Blocks.Add(new BlockPaletteEntryViewModel(entry.Key, entry.Value, texturePreviews));
+            Blocks.Add(new BlockPaletteEntryViewModel(
+                entry.Key, entry.Value, texturePreviews, Math.Max(1, Document.CellHeight / 4)));
         }
     }
 
@@ -6576,6 +6580,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var clone = new WorldBlockDefinition {
             Name = block.Name,
             HorizonImage = block.HorizonImage,
+            Ramp = block.Ramp is { } ramp ? ramp with { } : null,
             WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
         };
 

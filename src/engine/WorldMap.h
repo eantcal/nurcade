@@ -222,6 +222,13 @@ public:
 
 	bool isSolidCellHit(int row, int column, Cell cell) const noexcept;
 
+	void setRampTerrain(bool enabled) noexcept { m_hasRampTerrain = enabled; }
+	bool hasRampTerrain() const noexcept { return m_hasRampTerrain; }
+	double groundHeightAt(double x, double y) const noexcept;
+	// Floor corner order is northwest, southwest, southeast, northeast.
+	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
+	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
+
 	// Tests the path in the map plane. A positive radius sweeps the mover's footprint.
 	bool solidWallSegmentBlocks(Point2d from, Point2d to, double radius = 0.0) const noexcept;
 
@@ -444,6 +451,7 @@ private:
 	std::vector<std::vector<DoorRuntimeState>> m_doorStates;
 	std::vector<std::string> m_doorKeyring;
 	bool m_hasBlockIds = false;
+	bool m_hasRampTerrain = false;
 	int m_solidSegmentBlockCount = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;

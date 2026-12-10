@@ -445,7 +445,7 @@ std::array<GLfloat, 16> worldToClip(
     const auto focalY = projection.focalY;
     const auto horizon = projection.horizon;
     const auto [x, z] = camera.getPosition();
-    const auto y = view.map.getCellDy() * camera.getCenterProj();
+    const auto y = view.map.getCellDy() * camera.getCenterProj() + view.map.groundHeightAt(x, z);
     const auto along = static_cast<float>(forwardX * x + forwardZ * z);
     const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
     constexpr float nearPlane = 0.5f;
