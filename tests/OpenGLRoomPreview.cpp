@@ -288,18 +288,26 @@ constexpr int kPanel = kHeight / 2 + kHeight / 9;
 constexpr int kSpriteBorder = kCenter - kWidth / 6;
 constexpr int kSideOpening = kWidth / 32;
 
-void loadTransparencyRoom(WorldMap& map)
+void loadSinglePanelRoom(WorldMap& map)
 {
     const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
     if (!loaded.success) {
         throw std::runtime_error(loaded.errors.empty() ? "Could not load the transparency room." : loaded.errors.front());
     }
+    // These previews use a single sheet. The layered room exercises both sides of full cells.
+    constexpr int row = 1;
+    constexpr int column = 2;
+    auto panel = *map.blockAtCell(row, column);
+    auto& faces = panel.walls.front().facesEnabled;
+    faces.fill(false);
+    faces[static_cast<std::size_t>(nu::rcade::WallFace::West)] = true;
+    map.setBlockDefinition(map.blockIdAt(row, column), std::move(panel));
 }
 
 void renderCutoutRoom(const std::filesystem::path& output)
 {
     WorldMap map;
-    loadTransparencyRoom(map);
+    loadSinglePanelRoom(map);
     colorKeyRoom::installTextures(map);
     const auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
     const std::array sprites{ colorKeyRoom::makeSprite() };
@@ -324,7 +332,7 @@ void renderGlassRoom(const std::filesystem::path& output)
     // Allow one byte of rounding per blend when reading back the GPU's color buffer.
     constexpr int tolerance = 1;
     WorldMap map;
-    loadTransparencyRoom(map);
+    loadSinglePanelRoom(map);
     installTextures(map, Panel::Glass, SpriteTexture::Translucent);
     const auto camera = makeCamera(kWidth, kHeight);
     std::array sprites{ makeSprite() };
@@ -359,6 +367,127 @@ void renderGlassRoom(const std::filesystem::path& output)
     std::cout << "Verified alpha cutout, wall and sprite blending, and occlusion. Wrote " << output.string() << '\n';
 }
 
+void renderLayeredWalls(const std::filesystem::path& directory)
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 2,
+        "grid": { "columns": 9, "rows": 5, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
+        "textures": {
+            "01": { "file": "backdrop.png" }, "02": { "file": "near-glass.png" },
+            "03": { "file": "far-glass.png" }, "04": { "file": "near-interior.png" },
+            "05": { "file": "low-wall.png" }, "06": { "file": "upper-wall.png" },
+            "07": { "file": "floor.png" }
+        },
+        "blocks": {
+            "00": { "floor": { "texture": "07" } },
+            "01": { "walls": [{ "texture": "01", "top": 128 }] },
+            "02": { "walls": [{ "kind": "transparent", "texture": "02", "interiorTexture": "04" }] },
+            "03": { "walls": [{ "kind": "transparent", "texture": "03" }] },
+            "04": { "walls": [{ "texture": "05", "top": 40 }] },
+            "05": { "floor": { "texture": "07" }, "walls": [{ "texture": "06", "bottom": 64, "top": 128 }] }
+        },
+        "cells": [
+            ["01", "01", "01", "01", "01", "01", "01", "01", "01"],
+            ["01", "00", "00", "02", "00", "03", "00", "00", "01"],
+            ["01", "01", "01", "01", "01", "01", "01", "01", "01"],
+            ["01", "00", "00", "04", "00", "05", "00", "00", "01"],
+            ["01", "01", "01", "01", "01", "01", "01", "01", "01"]
+        ]
+    })";
+    WorldMap map;
+    if (!WorldJsonLoader{}.loadFromString(world, map).success) {
+        throw std::runtime_error("Could not load the layered wall test map.");
+    }
+    const Color skyColor = makeColor(237, 199, 157);
+    const Color backdrop = makeColor(91, 139, 63);
+    const Color nearGlass = makeColor(172, 162, 37);
+    const Color nearInterior = makeColor(219, 70, 126);
+    const Color farGlass = makeColor(44, 190, 67);
+    const Color lowWall = makeColor(185, 90, 43);
+    const Color upperWall = makeColor(42, 114, 238);
+    constexpr int alpha = 128;
+    auto install = [&](MapCell::TextureResourceKey key, Color color, int opacity = 255) {
+        auto texture = std::make_shared<Texture>(64, 64);
+        texture->setHasAlpha(opacity != 255);
+        std::fill_n(texture->pixels(), 64 * 64, colorKeyRoom::withAlpha(color, opacity));
+        map.applyTexture(key, std::move(texture));
+    };
+    install(MapCell::TRANSPARENT_TEXTURE_KEY, skyColor);
+    install(0x01, backdrop);
+    install(0x02, nearGlass, alpha);
+    install(0x03, farGlass, alpha);
+    install(0x04, nearInterior, alpha);
+    install(0x05, lowWall);
+    install(0x06, upperWall);
+    install(0x07, makeColor(97, 104, 119));
+    install(colorKeyRoom::kSpriteKey, colorKeyRoom::kSpriteColor);
+
+    constexpr double scale = 24'576.0;
+    auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
+    auto sprites = std::array{ colorKeyRoom::makeSprite() };
+    OpenGLRenderer opengl(scale);
+    RaycastEngine software(scale);
+    software.setDepthShadingLevel(1.0);
+    std::filesystem::create_directories(directory);
+
+    const auto nearOver = [&](Color background) {
+        return blendColor(nearGlass, blendColor(nearInterior, background, alpha), alpha);
+    };
+    const auto bothOver = [&](Color background) {
+        return nearOver(blendColor(farGlass, blendColor(farGlass, background, alpha), alpha));
+    };
+    const auto save = [&](const std::filesystem::path& name, const FrameBuffer& frame) {
+        writePng(directory / name, frame.width(), frame.height(), frame.pixels());
+    };
+    constexpr int middle = kHeight / 2;
+    sprites.front().x = 416.0;
+    const RenderSceneView glassView{ camera, map, sprites };
+    const auto& glass = opengl.render(glassView, kWidth, kHeight);
+    software.renderToFrameBuffer(glassView, kWidth, kHeight);
+    const auto legacyGlassPixel = software.frameBuffer().pixel(kCenter, middle) & 0x00ffffffu;
+    std::cout << "Center through both glass cells (software, OpenGL, expected): "
+        << legacyGlassPixel << ", " << (glass.pixel(kCenter, middle) & 0x00ffffffu)
+        << ", " << bothOver(colorKeyRoom::kSpriteColor) << '\n';
+    expectPixel(glass, kCenter, middle, bothOver(colorKeyRoom::kSpriteColor),
+        "both sides of both transparent cells over the sprite", 3);
+    save("layered-glass-opengl.png", glass);
+    save("layered-glass-software.png", software.frameBuffer());
+
+    camera.rotate(6.0 * camera.deg360() / 360.0);
+    expectPixel(opengl.render({ camera, map }, kWidth, kHeight), kCenter, middle, bothOver(backdrop),
+        "four glass faces viewed at an angle", 3);
+    camera.setAlpha(-camera.degHalfVisual());
+
+    sprites.front().x = 288.0;
+    const auto nearTint = nearOver(colorKeyRoom::kSpriteColor);
+    expectPixel(opengl.render(glassView, kWidth, kHeight), kCenter, middle, nearTint,
+        "sprite between transparent cells in OpenGL", 2);
+    software.renderToFrameBuffer(glassView, kWidth, kHeight);
+    expectPixel(software.frameBuffer(), kCenter, middle, nearTint,
+        "sprite between transparent cells in software", 2);
+
+    sprites.front().x = 160.0;
+    expectPixel(opengl.render(glassView, kWidth, kHeight), kCenter, middle, colorKeyRoom::kSpriteColor,
+        "sprite in front of both transparent cells");
+
+    camera.setPos({ 96.0, 224.0 });
+    const RenderSceneView raisedView{ camera, map };
+    const auto& raised = opengl.render(raisedView, kWidth, kHeight);
+    software.renderToFrameBuffer(raisedView, kWidth, kHeight);
+    expectPixel(raised, kCenter, 215, upperWall, "raised wall visible over the low wall");
+    expectPixel(raised, kCenter, 240, upperWall, "underside of the raised wall");
+    expectPixel(raised, kCenter, 249, backdrop, "back wall through the gap under the raised span");
+    expectPixel(raised, kCenter, middle, lowWall, "near low wall occludes the back wall");
+    expectPixel(software.frameBuffer(), kCenter, middle, lowWall, "low wall in software");
+    std::cout << "Raised wall probe (software, OpenGL): "
+        << (software.frameBuffer().pixel(kCenter, 215) & 0x00ffffffu)
+        << ", " << (raised.pixel(kCenter, 215) & 0x00ffffffu) << '\n';
+    save("upper-wall-opengl.png", raised);
+    save("upper-wall-software.png", software.frameBuffer());
+    std::cout << "Verified layered glass, sprite occlusion, and raised walls.\n";
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t* argv[])
@@ -370,6 +499,10 @@ int wmain(int argc, wchar_t* argv[])
         }
         if (argc == 3 && std::wstring_view(argv[1]) == L"--glass") {
             renderGlassRoom(argv[2]);
+            return 0;
+        }
+        if (argc == 3 && std::wstring_view(argv[1]) == L"--layers") {
+            renderLayeredWalls(argv[2]);
             return 0;
         }
         WorldMap map;
@@ -385,7 +518,7 @@ int wmain(int argc, wchar_t* argv[])
         }
         if (argc > 2 || (argc == 2 && std::wstring_view(argv[1]).starts_with(L"--"))) {
             throw std::invalid_argument("Usage: nuRCADEOpenGLPreview "
-                "[output.png | --cutout output.png | --glass output.png | --export-room directory]");
+                "[output.png | --cutout output.png | --glass output.png | --layers directory | --export-room directory]");
         }
 
         verifyWallProjection();

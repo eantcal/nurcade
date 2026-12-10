@@ -36,7 +36,7 @@ struct WorldMesh {
 
 class WorldMeshBuilder {
 public:
-    // Builds the static geometry of structured blocks and marks transparent wall spans as cutouts.
+    // Builds static geometry for structured blocks, including the two sides of transparent wall faces.
     // Animated materials and the packed-cell fallback are deferred.
     WorldMesh build(const WorldMap& map) const;
 };

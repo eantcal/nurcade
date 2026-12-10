@@ -90,15 +90,24 @@ TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)
     WallSpan perforated{ 0x03, 0, 96, WallSpanKind::Transparent, false };
     perforated.facesEnabled.fill(false);
     perforated.facesEnabled[static_cast<std::size_t>(WallFace::North)] = true;
+    perforated.interiorTextureKey = 0x04;
     block.walls.push_back(perforated);
     map.setBlockDefinition(1, block);
     map.setBlockId(0, 0, 1);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(3u, mesh.quads.size());
+    ASSERT_EQ(5u, mesh.quads.size());
     const auto* cutoutQuad = findQuad(mesh, 0x03);
     ASSERT_NE(nullptr, cutoutQuad);
     EXPECT_TRUE(cutoutQuad->cutout);
+    expectVertex(mesh, *cutoutQuad, 0, { 64, 0, 0, 0, 1 });
+    expectVertex(mesh, *cutoutQuad, 1, { 0, 0, 0, 1, 1 });
+    const auto* interior = findQuad(mesh, 0x04);
+    ASSERT_NE(nullptr, interior);
+    EXPECT_TRUE(interior->cutout);
+    expectVertex(mesh, *interior, 0, { 64, 0, 0, 1, 1 });
+    expectVertex(mesh, *interior, 1, { 64, 96, 0, 1, 0 });
+    expectVertex(mesh, *interior, 2, { 0, 96, 0, 0, 0 });
     EXPECT_EQ(nullptr, findQuad(mesh, MapCell::TRANSPARENT_TEXTURE_KEY));
 
     const auto* southFace = findQuad(mesh, 0x02);
@@ -112,4 +121,43 @@ TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)
     ASSERT_NE(nullptr, westFace);
     expectVertex(mesh, *westFace, 0, { 0, 12, 0, 0, 1 });
     expectVertex(mesh, *westFace, 2, { 0, 72, 96, 1, 0 });
+}
+
+TEST(WorldMeshBuilderTests, CapsOnlyExposedSolidUndersides)
+{
+    using namespace nu::rcade;
+
+    WorldMap map;
+    const Cell cells[]{ 0, 0, 0 };
+    ASSERT_TRUE(map.setCells(cells, 1, 3));
+    map.resizeCell(64, 64);
+
+    BlockDefinition raised;
+    raised.walls.emplace_back(0x01, 64, 128, WallSpanKind::Solid, true);
+    map.setBlockDefinition(1, raised);
+
+    auto stacked = raised;
+    stacked.walls.emplace_back(0x02, 0, 64, WallSpanKind::Solid, true);
+    map.setBlockDefinition(2, stacked);
+
+    auto withCeiling = raised;
+    withCeiling.ceiling = { 0x03, 64, true };
+    map.setBlockDefinition(3, withCeiling);
+
+    map.setBlockId(0, 0, 1);
+    map.setBlockId(0, 1, 2);
+    map.setBlockId(0, 2, 3);
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    const auto isUnderside = [&](const WorldMeshQuad& quad) {
+        return quad.textureKey == 0x01
+            && mesh.vertices[mesh.indices[quad.firstIndex]].y == 64
+            && mesh.vertices[mesh.indices[quad.firstIndex + 2]].y == 64;
+    };
+    ASSERT_EQ(1, std::count_if(mesh.quads.begin(), mesh.quads.end(), isUnderside));
+    const auto underside = std::find_if(mesh.quads.begin(), mesh.quads.end(), isUnderside);
+    expectVertex(mesh, *underside, 0, { 0, 64, 0, 0, 0 });
+    expectVertex(mesh, *underside, 1, { 64, 64, 0, 1, 0 });
+    expectVertex(mesh, *underside, 2, { 64, 64, 64, 1, 1 });
+    ASSERT_NE(nullptr, findQuad(mesh, 0x03));
 }

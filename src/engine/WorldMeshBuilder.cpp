@@ -5,6 +5,7 @@
 #include "WorldBlock.h"
 #include "WorldMap.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 
 namespace {
 
+using nu::rcade::BlockDefinition;
 using nu::rcade::BlockSurface;
 using nu::rcade::WallFace;
 using nu::rcade::WallSpan;
@@ -69,6 +71,25 @@ void appendHorizontalSurface(
     appendQuad(mesh, surface.textureKey, corners);
 }
 
+void appendWallFace(
+    WorldMesh& mesh, const WallSpan& span, WallFace face, std::array<WorldMeshVertex, 4> corners)
+{
+    const auto texture = span.textureForFace(face);
+    const bool cutout = span.kind == WallSpanKind::Transparent;
+    appendQuad(mesh, texture, corners, cutout);
+    if (!cutout || !span.isFaceEnabled(face)) {
+        return;
+    }
+
+    // A ray can also exit the span through this face. Mirror U for the view from inside.
+    std::swap(corners[1], corners[3]);
+    for (auto& vertex : corners) {
+        vertex.u = 1.0f - vertex.u;
+    }
+    const auto interior = span.interiorTextureKey ? span.interiorTextureKey : texture;
+    appendQuad(mesh, interior, corners, true);
+}
+
 void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& span)
 {
     if (span.top <= span.bottom) {
@@ -78,33 +99,53 @@ void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& s
     const auto [west, east, north, south] = bounds;
     const auto bottom = static_cast<float>(span.bottom);
     const auto top = static_cast<float>(span.top);
-    const bool cutout = span.kind == WallSpanKind::Transparent;
 
     // Counterclockwise viewed from outside, with U increasing from left to right.
-    appendQuad(mesh, span.textureForFace(WallFace::North), {{
+    appendWallFace(mesh, span, WallFace::North, {{
         { east, bottom, north, 0, 1 },
         { west, bottom, north, 1, 1 },
         { west, top, north, 1, 0 },
         { east, top, north, 0, 0 },
-    }}, cutout);
-    appendQuad(mesh, span.textureForFace(WallFace::East), {{
+    }});
+    appendWallFace(mesh, span, WallFace::East, {{
         { east, bottom, south, 0, 1 },
         { east, bottom, north, 1, 1 },
         { east, top, north, 1, 0 },
         { east, top, south, 0, 0 },
-    }}, cutout);
-    appendQuad(mesh, span.textureForFace(WallFace::South), {{
+    }});
+    appendWallFace(mesh, span, WallFace::South, {{
         { west, bottom, south, 0, 1 },
         { east, bottom, south, 1, 1 },
         { east, top, south, 1, 0 },
         { west, top, south, 0, 0 },
-    }}, cutout);
-    appendQuad(mesh, span.textureForFace(WallFace::West), {{
+    }});
+    appendWallFace(mesh, span, WallFace::West, {{
         { west, bottom, north, 0, 1 },
         { west, bottom, south, 1, 1 },
         { west, top, south, 1, 0 },
         { west, top, north, 0, 0 },
-    }}, cutout);
+    }});
+}
+
+void appendWallUnderside(
+    WorldMesh& mesh, const CellBounds& bounds, const BlockDefinition& block, const WallSpan& span)
+{
+    if (span.kind != WallSpanKind::Solid || span.bottom <= 0 || span.top <= span.bottom) {
+        return;
+    }
+
+    const auto& ceiling = block.ceiling;
+    if (ceiling.present && ceiling.height == span.bottom && ceiling.textureKey != 0
+        && !MapCell::isTransparentTexture(ceiling.textureKey)) {
+        return;
+    }
+
+    const auto coveredBelow = std::any_of(block.walls.begin(), block.walls.end(), [&](const WallSpan& below) {
+        return below.kind == WallSpanKind::Solid && below.bottom < span.bottom && below.top >= span.bottom;
+    });
+    if (!coveredBelow) {
+        appendHorizontalSurface(mesh, bounds, { span.textureKey, span.bottom, true }, true);
+    }
 }
 
 } // namespace
@@ -133,6 +174,7 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
             for (const auto& span : block->walls) {
                 appendWallSpan(mesh, bounds, span);
+                appendWallUnderside(mesh, bounds, *block, span);
             }
         }
     }

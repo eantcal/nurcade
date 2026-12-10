@@ -157,6 +157,7 @@ You can also pass a world package directly:
 The player defaults to the software ray caster. Pass `--renderer=opengl` to
 try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
 transparent walls, and billboard sprites with color-key cutouts or texture alpha.
+Transparent wall faces show their interior material when viewed from behind.
 Open areas show the level's horizon texture, which scrolls as the camera turns.
 The OpenGL renderer uses the ray caster's wall height scale and horizontal angle
 mapping to align the two views.
@@ -170,10 +171,13 @@ mesh tests. From a build's executable directory:
 .\nuRCADEPlayer.exe --renderer=opengl .\room-preview\room.world.json
 .\nuRCADEOpenGLPreview.exe --cutout .\cutout-room.png
 .\nuRCADEOpenGLPreview.exe --glass .\glass-room.png
+.\nuRCADEOpenGLPreview.exe --layers .\layered-room
 ```
 
 The glass preview uses the cutout room with a semitransparent pane in its
 center opening. It checks blending and occlusion with the sprite on either side.
+The layered room compares both renderers with two transparent cells in sequence
+and with a raised wall behind a lower wall.
 
 ### Optional neural text-to-speech
 
