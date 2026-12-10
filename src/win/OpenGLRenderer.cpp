@@ -5,6 +5,7 @@
 #include "FrameBuffer.h"
 #include "Player.h"
 #include "RenderSceneView.h"
+#include "ViewWeapon.h"
 #include "WorldMap.h"
 #include "WorldMeshBuilder.h"
 
@@ -48,6 +49,7 @@ constexpr GLenum kDepthComponent24 = 0x81A6;
 constexpr GLenum kFramebufferComplete = 0x8CD5;
 constexpr GLenum kTexture0 = 0x84C0;
 constexpr GLenum kTexture1 = 0x84C1;
+constexpr GLenum kTexture2 = 0x84C2;
 
 template<class Proc>
 Proc loadGlProc(const char* name)
@@ -196,6 +198,8 @@ struct OpenGLFunctions {
     GlProc<GLint, GLuint, const char*> getUniformLocation =
         loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
     GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
+    GlProc<void, GLint, GLint, GLint> uniform2i = loadGlProc<decltype(uniform2i)>("glUniform2i");
+    GlProc<void, GLint, GLint, GLint, GLint, GLint> uniform4i = loadGlProc<decltype(uniform4i)>("glUniform4i");
     GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
     GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
@@ -327,6 +331,8 @@ struct DrawResources {
     std::array<GLuint, 2> buffers{};
     GLuint spriteVertexArray = 0;
     GLuint spriteBuffer = 0;
+    GLuint weaponTexture = 0;
+    std::shared_ptr<const Texture> weaponFrame;
     std::unordered_map<MapCell::TextureResourceKey, GpuTexture> textures;
 
     void clearTextures() noexcept
@@ -354,10 +360,37 @@ struct DrawResources {
         targetHeight = height;
     }
 
+    void bindWeaponTexture(const std::shared_ptr<const Texture>& texture)
+    {
+        if (!weaponTexture) {
+            glGenTextures(1, &weaponTexture);
+            glBindTexture(GL_TEXTURE_2D, weaponTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        }
+        else {
+            glBindTexture(GL_TEXTURE_2D, weaponTexture);
+        }
+        if (weaponFrame == texture) {
+            return;
+        }
+
+        if (weaponFrame && weaponFrame->width() == texture->width() && weaponFrame->height() == texture->height()) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, texture->width(), texture->height(),
+                kBgra, GL_UNSIGNED_BYTE, texture->pixels());
+        }
+        else {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
+                kBgra, GL_UNSIGNED_BYTE, texture->pixels());
+        }
+        weaponFrame = texture;
+    }
+
     ~DrawResources()
     {
         gl.useProgram(0);
         clearTextures();
+        glDeleteTextures(1, &weaponTexture);
         gl.deleteFramebuffers(1, &worldFramebuffer);
         gl.deleteRenderbuffers(1, &worldDepth);
         glDeleteTextures(1, &worldColor);
@@ -557,6 +590,10 @@ void main() {
     constexpr auto fragmentSource = R"(#version 330 core
 uniform sampler2D worldColor;
 uniform sampler2D panorama;
+uniform sampler2D weaponFrame;
+uniform ivec4 weaponRect;
+uniform ivec2 weaponViewport;
+uniform bool weaponHasAlpha;
 uniform int hasPanorama;
 uniform int rayOffset;
 uniform int projectionWidth;
@@ -567,6 +604,7 @@ out vec4 color;
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 frameSize = textureSize(worldColor, 0);
+    ivec2 screenPixel = ivec2(pixel.x, frameSize.y - 1 - pixel.y);
 
     // The ray caster advances by a constant angle for every column.
     float angle = firstRayAngle + rayAngleStep * float(pixel.x);
@@ -579,10 +617,24 @@ void main() {
         // The panorama follows Texture::fillBuffer in the final viewport.
         ivec2 skySize = textureSize(panorama, 0);
         int x = (pixel.x + rayOffset) % min(projectionWidth, skySize.x);
-        int y = (frameSize.y - 1 - pixel.y) % skySize.y;
+        int y = screenPixel.y % skySize.y;
         background = texelFetch(panorama, ivec2(x, y), 0).rgb;
     }
-    color = vec4(world.rgb + (1.0 - world.a) * background, 1.0);
+
+    vec3 surface = world.rgb + (1.0 - world.a) * background;
+    ivec2 local = screenPixel - weaponRect.xy;
+    if (all(lessThan(screenPixel, weaponViewport)) && all(greaterThanEqual(local, ivec2(0)))
+        && all(lessThan(local, weaponRect.zw))) {
+        // Match the software renderer's integer texel selection and alpha blend.
+        ivec2 source = local * textureSize(weaponFrame, 0) / weaponRect.zw;
+        ivec4 texel = ivec4(round(texelFetch(weaponFrame, source, 0) * 255.0));
+        int alpha = weaponHasAlpha ? texel.a : (any(notEqual(texel, ivec4(0))) ? 255 : 0);
+        if (alpha > 0) {
+            ivec3 under = ivec3(round(clamp(surface, 0.0, 1.0) * 255.0));
+            surface = vec3((texel.rgb * alpha + under * (255 - alpha)) / 255) / 255.0;
+        }
+    }
+    color = vec4(surface, 1.0);
 }
 )";
     linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
@@ -672,6 +724,9 @@ struct OpenGLRenderer::Impl {
     GLint focalXLocation = -1;
     GLint firstRayAngleLocation = -1;
     GLint rayAngleStepLocation = -1;
+    GLint weaponRectLocation = -1;
+    GLint weaponViewportLocation = -1;
+    GLint weaponHasAlphaLocation = -1;
 
     explicit Impl(double projectionScale) : wallProjectionScale(projectionScale)
     {
@@ -708,13 +763,19 @@ struct OpenGLRenderer::Impl {
         firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
         rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
         const auto panoramaLocation = gl.getUniformLocation(program, "panorama");
+        const auto weaponFrameLocation = gl.getUniformLocation(program, "weaponFrame");
+        weaponRectLocation = gl.getUniformLocation(program, "weaponRect");
+        weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
+        weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
         if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || hasPanoramaLocation < 0
             || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
-            || panoramaLocation < 0) {
+            || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
+            || weaponViewportLocation < 0 || weaponHasAlphaLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL composite shader uniforms.");
         }
         gl.useProgram(program);
         gl.uniform1i(panoramaLocation, 1);
+        gl.uniform1i(weaponFrameLocation, 2);
 
         gl.genFramebuffers(1, &resources.worldFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.worldFramebuffer);
@@ -773,7 +834,27 @@ struct OpenGLRenderer::Impl {
         world = &map;
     }
 
-    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection)
+    void setViewWeapon(const RenderSceneView& scene, int width, int height)
+    {
+        const auto viewportWidth = std::min(width, scene.camera.getXProjRes());
+        const auto viewportHeight = std::min(height, scene.camera.getYProjRes());
+        const auto placement = scene.viewWeapon
+            ? scene.viewWeapon->framePlacement(viewportWidth, viewportHeight)
+            : std::nullopt;
+        if (!placement) {
+            gl.uniform4i(weaponRectLocation, 0, 0, 0, 0);
+            return;
+        }
+        const auto& [texture, x, y, weaponWidth, weaponHeight] = *placement;
+        gl.activeTexture(kTexture2);
+        resources.bindWeaponTexture(texture);
+        gl.activeTexture(kTexture0);
+        gl.uniform4i(weaponRectLocation, x, y, weaponWidth, weaponHeight);
+        gl.uniform2i(weaponViewportLocation, viewportWidth, viewportHeight);
+        gl.uniform1i(weaponHasAlphaLocation, texture->hasAlpha());
+    }
+
+    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection, int width, int height)
     {
         gl.bindFramebuffer(kFramebuffer, 0);
         gl.useProgram(resources.compositeProgram.name);
@@ -790,6 +871,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(focalXLocation, projection.focalX);
         gl.uniform1f(firstRayAngleLocation, projection.firstRayAngle);
         gl.uniform1f(rayAngleStepLocation, projection.rayAngleStep);
+        setViewWeapon(scene, width, height);
         glDisable(GL_DEPTH_TEST);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glEnable(GL_DEPTH_TEST);
@@ -971,7 +1053,7 @@ struct OpenGLRenderer::Impl {
 
         drawSprites(scene, heading, blended);
         drawBlended(blended);
-        compositeFrame(scene, projection);
+        compositeFrame(scene, projection, width, height);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);

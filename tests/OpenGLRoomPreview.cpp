@@ -8,6 +8,7 @@
 #include "Player.h"
 #include "RaycastEngine.h"
 #include "RenderSceneView.h"
+#include "ViewWeapon.h"
 #include "WorldJsonLoader.h"
 
 #include <windows.h>
@@ -655,6 +656,78 @@ void verifyDirectionalSprites()
     std::cout << "Verified eight directions and a sector boundary in both renderers.\n";
 }
 
+void verifyViewWeapon()
+{
+    const std::array<Cell, 9> cells{};
+    WorldMap map;
+    if (!map.setCells(cells.data(), 3, 3)) {
+        throw std::runtime_error("Could not create the view weapon test map.");
+    }
+    map.resizeCell(64, 64);
+    const Color skyColor = makeColor(34, 33, 22);
+    auto background = std::make_shared<Texture>(1, 1);
+    background->setPixel(0, 0, skyColor);
+    map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, std::move(background));
+
+    const auto makeFrame = [](Color color, bool hasAlpha) {
+        auto frame = std::make_shared<Texture>(13, 9);
+        frame->setHasAlpha(hasAlpha);
+        for (std::uint32_t y = 1; y < frame->height(); ++y) {
+            for (std::uint32_t x = 1; x < frame->width(); ++x) {
+                const auto alpha = (x + y) % 3 == 0 ? 128 : 255;
+                frame->setPixel(x, y, colorKeyRoom::withAlpha(color, alpha));
+            }
+        }
+        if (!hasAlpha) {
+            frame->setPixel(4, 3, 0xff000000u);
+        }
+        return frame;
+    };
+    ViewWeapon weapon;
+    weapon.setScreenHeightFraction(0.58);
+    weapon.setAnchor(0.65, 1.0);
+    weapon.setBaseOffset(6.0, 7.0);
+    weapon.setBob(true, 1.0, 12.0, 8.0, 2.0);
+    weapon.addAnimation({ "idle", { makeFrame(makeColor(220, 100, 40), true) }, 100.0, true });
+    weapon.addAnimation({ "fire", { makeFrame(makeColor(48, 71, 225), true),
+        makeFrame(makeColor(221, 193, 47), false) }, 80.0, false });
+    if (!weapon.setAnimation("idle")) {
+        throw std::runtime_error("Could not select the idle view weapon frame.");
+    }
+
+    Player camera(96, 96, 60, 101, 83);
+    OpenGLRenderer opengl(24'576.0);
+    RaycastEngine software(24'576.0);
+    const auto compare = [&](int width, int height, const ViewWeapon* viewWeapon, const char* phase) {
+        const RenderSceneView view{ camera, map, {}, viewWeapon };
+        const auto& gl = opengl.render(view, width, height, { 0.8, 200.0 });
+        software.renderToFrameBuffer(view, width, height);
+        const auto& sw = software.frameBuffer();
+        int weaponPixels = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                expectPixel(gl, x, y, sw.pixel(x, y), phase);
+                weaponPixels += (sw.pixel(x, y) & 0x00ffffffu) != skyColor;
+            }
+        }
+        if ((weaponPixels != 0) != (viewWeapon != nullptr)) {
+            throw std::runtime_error("Unexpected view weapon visibility.");
+        }
+    };
+
+    compare(144, 117, &weapon, "idle weapon in the projection viewport");
+    if (!weapon.restartAnimation("fire")) {
+        throw std::runtime_error("Could not select the fire view weapon frame.");
+    }
+    compare(144, 117, &weapon, "first fire frame");
+    weapon.advance(0.1, true);
+    compare(80, 57, &weapon, "second fire frame with bob and clipping");
+    weapon.advance(0.1, false);
+    compare(144, 117, &weapon, "return to idle after firing");
+    compare(144, 117, nullptr, "frame with no view weapon");
+    std::cout << "Verified view weapon placement, animation, and alpha blending in both renderers.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -814,6 +887,7 @@ int wmain(int argc, wchar_t* argv[])
         verifyLockedDoorOverlay();
         verifyDistanceShading();
         verifyDirectionalSprites();
+        verifyViewWeapon();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);

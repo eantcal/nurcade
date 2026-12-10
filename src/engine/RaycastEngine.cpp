@@ -808,43 +808,13 @@ void RaycastEngine::renderViewWeapon(const Player& camera, const ViewWeapon& wea
 		return;
 	}
 
-	const auto* texture = weapon.currentFrame();
-	if (texture == nullptr || texture->empty()) {
+	const auto screenWidth = std::min(static_cast<int>(m_frameBuffer.width()), camera.getXProjRes());
+	const auto screenHeight = std::min(static_cast<int>(m_frameBuffer.height()), camera.getYProjRes());
+	const auto placement = weapon.framePlacement(screenWidth, screenHeight);
+	if (!placement) {
 		return;
 	}
-
-	const auto screenWidth = std::min(
-		static_cast<int>(m_frameBuffer.width()),
-		camera.getXProjRes());
-	const auto screenHeight = std::min(
-		static_cast<int>(m_frameBuffer.height()),
-		camera.getYProjRes());
-	if (screenWidth <= 0 || screenHeight <= 0) {
-		return;
-	}
-
-	const auto destHeight = std::max(
-		1,
-		static_cast<int>(std::round(
-			static_cast<double>(screenHeight)
-			* weapon.screenHeightFraction())));
-	const auto destWidth = std::max(
-		1,
-		static_cast<int>(std::round(
-			static_cast<double>(destHeight)
-			* static_cast<double>(texture->width())
-			/ static_cast<double>(std::max<uint32_t>(1, texture->height())))));
-
-	const auto originX = static_cast<int>(std::round(
-		static_cast<double>(screenWidth) * weapon.anchorX()
-		- static_cast<double>(destWidth) * weapon.anchorX()
-		+ weapon.baseOffsetX()
-		+ weapon.bobOffsetX()));
-	const auto originY = static_cast<int>(std::round(
-		static_cast<double>(screenHeight) * weapon.anchorY()
-		- static_cast<double>(destHeight)
-		+ weapon.baseOffsetY()
-		+ weapon.bobOffsetY()));
+	const auto& [texture, originX, originY, destWidth, destHeight] = *placement;
 
 	const auto firstX = std::max(0, originX);
 	const auto lastX = std::min(screenWidth - 1, originX + destWidth - 1);

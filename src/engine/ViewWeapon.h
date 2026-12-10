@@ -10,6 +10,7 @@
 #include "Texture.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,14 @@ public:
         std::vector<std::shared_ptr<Texture>> frames;
         double frameDurationMs = 0.0;
         bool loop = true;
+    };
+
+    struct FramePlacement {
+        std::shared_ptr<const Texture> texture;
+        int x;
+        int y;
+        int width;
+        int height;
     };
 
     void setName(std::string name);
@@ -95,8 +104,10 @@ public:
 
     void advance(double deltaSeconds, bool playerIsMoving) noexcept;
     const Texture* currentFrame() const noexcept;
+    std::optional<FramePlacement> framePlacement(int viewportWidth, int viewportHeight) const noexcept;
 
 private:
+    std::shared_ptr<const Texture> currentFrameTexture() const noexcept;
     const Animation* activeAnimation() const noexcept;
 
     std::string m_name;

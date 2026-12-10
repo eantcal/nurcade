@@ -450,14 +450,36 @@ void ViewWeapon::advance(double deltaSeconds, bool playerIsMoving) noexcept
 
 const Texture* ViewWeapon::currentFrame() const noexcept
 {
+    return currentFrameTexture().get();
+}
+
+std::shared_ptr<const Texture> ViewWeapon::currentFrameTexture() const noexcept
+{
     const auto* animation = activeAnimation();
     if (animation == nullptr || animation->frames.empty()) {
-        return nullptr;
+        return {};
+    }
+    return animation->frames[std::min(m_frameIndex, animation->frames.size() - 1)];
+}
+
+std::optional<ViewWeapon::FramePlacement> ViewWeapon::framePlacement(int viewportWidth, int viewportHeight) const noexcept
+{
+    if (viewportWidth <= 0 || viewportHeight <= 0) {
+        return std::nullopt;
+    }
+    auto texture = currentFrameTexture();
+    if (!texture || texture->empty()) {
+        return std::nullopt;
     }
 
-    const auto frame = animation->frames[
-        std::min(m_frameIndex, animation->frames.size() - 1)];
-    return frame.get();
+    const auto height = std::max(1, static_cast<int>(std::round(viewportHeight * m_screenHeightFraction)));
+    const auto width = std::max(1, static_cast<int>(std::round(
+        static_cast<double>(height) * texture->width() / texture->height())));
+    const auto x = static_cast<int>(std::round(
+        viewportWidth * m_anchorX - width * m_anchorX + m_baseOffsetX + m_bobOffsetX));
+    const auto y = static_cast<int>(std::round(
+        viewportHeight * m_anchorY - height + m_baseOffsetY + m_bobOffsetY));
+    return FramePlacement{ std::move(texture), x, y, width, height };
 }
 
 const ViewWeapon::Animation* ViewWeapon::activeAnimation() const noexcept
