@@ -41,6 +41,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
@@ -59,6 +60,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "SpriteSet.h"
 #include "TextToSpeechPlayer.h"
 #include "D2dPresenter.h"
+#include "OpenGLRenderer.h"
 #include "WinFramePresenter.h"
 #include "WinTextureLoader.h"
 #include "ViewWeapon.h"
@@ -473,6 +475,7 @@ bool g_showPerfHud = true;
 // DirectDraw + GDI StretchDIBits present path; otherwise the legacy path is
 // used. Only enabled in windowed mode (fullscreen uses DirectDraw exclusive).
 D2dPresenter g_presenter;
+std::unique_ptr<OpenGLRenderer> g_openGLRenderer;
 
 inline void emaUpdate(double& accumulator, double sample) noexcept {
 	constexpr double alpha = 0.1; // smoothing factor
@@ -744,8 +747,12 @@ namespace {
 		return args;
 	}
 
+	enum class RendererBackend { Software, OpenGL };
+
 	struct CommandLineOptions {
 		std::string projectPath;
+		RendererBackend renderer = RendererBackend::Software;
+		std::string rendererError;
 		bool backgroundMusicEnabled = true;
 		bool soundEffectsEnabled = true;
 		bool playerImmortal = false;
@@ -759,6 +766,19 @@ namespace {
 		for (const auto& arg : splitCommandLine(lpCmdLine)) {
 			const auto trimmed = trimQuotesAndWhitespace(arg);
 			if (trimmed.empty()) {
+				continue;
+			}
+
+			if (trimmed == "--renderer=opengl") {
+				options.renderer = RendererBackend::OpenGL;
+				continue;
+			}
+			if (trimmed == "--renderer=software") {
+				options.renderer = RendererBackend::Software;
+				continue;
+			}
+			if (trimmed == "--renderer" || trimmed.starts_with("--renderer=")) {
+				options.rendererError = "Use --renderer=software or --renderer=opengl.";
 				continue;
 			}
 
@@ -6373,6 +6393,9 @@ bool Setup3DEngine(const std::string& worldPath,
 
 	theWorldMap = std::move(worldMap);
 	g_sceneSprites = std::move(sceneSprites);
+	if (g_openGLRenderer) {
+		g_openGLRenderer->invalidateWorld();
+	}
 	syncWorldDoorKeyring();
 	g_lastActorUpdateMs = GetTickCount64();
 	g_playerMovingThisFrame = false;
@@ -6751,6 +6774,10 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 {
 	MSG msg = { 0 };
 	const auto options = parseCommandLineOptions(lpCmdLine);
+	if (!options.rendererError.empty()) {
+		MessageBoxA(nullptr, options.rendererError.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		return 1;
+	}
 	g_developerMode = options.developerMode;
 
 	if (InitInstance(hInstance, nCmdShow) != S_OK) {
@@ -6758,6 +6785,20 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	}
 
 	g_hInstance = hInstance;
+
+	if (options.renderer == RendererBackend::OpenGL) {
+		try {
+			g_openGLRenderer = std::make_unique<OpenGLRenderer>();
+			const auto driver = "nuRCADE OpenGL " + g_openGLRenderer->driverDescription() + "\n";
+			OutputDebugStringA(driver.c_str());
+			SetWindowTextA(g_hWnd, "nuRCADE Player [OpenGL]");
+		}
+		catch (const std::exception& error) {
+			MessageBoxA(g_hWnd, error.what(), "nuRCADE OpenGL startup failed", MB_OK | MB_ICONERROR);
+			DestroyWindow(g_hWnd);
+			return 1;
+		}
+	}
 
 	g_backgroundMusicEnabled = options.backgroundMusicEnabled;
 	g_soundEffectsEnabled = options.soundEffectsEnabled;
@@ -6821,7 +6862,14 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			UpdateActors();
 			emaUpdate(g_frameStats.updateMs, Ms(Clock::now() - updateBegin).count());
 
-			Render3DEnvironment();
+			try {
+				Render3DEnvironment();
+			}
+			catch (const std::exception& error) {
+				MessageBoxA(g_hWnd, error.what(), "nuRCADE renderer failed", MB_OK | MB_ICONERROR);
+				DestroyWindow(g_hWnd);
+				return 1;
+			}
 		}
 	}
 
@@ -7605,11 +7653,21 @@ void Render3DEnvironment() {
 			g_sceneSprites.all(),
 			g_activeViewWeapon.get()
 		};
-		the3DEngine->renderToFrameBuffer(scene, innerWidth, innerHeight);
-		emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
-
-		const int srcWidth = g_player->getXProjRes();
-		const int srcHeight = g_player->getYProjRes();
+		const FrameBuffer* frame = nullptr;
+		int srcWidth = g_player->getXProjRes();
+		int srcHeight = g_player->getYProjRes();
+		if (g_openGLRenderer) {
+			const auto renderBegin = Clock::now();
+			frame = &g_openGLRenderer->render(scene, innerWidth, innerHeight);
+			srcWidth = innerWidth;
+			srcHeight = innerHeight;
+			emaUpdate(g_frameStats.renderMs, Ms(Clock::now() - renderBegin).count());
+		}
+		else {
+			the3DEngine->renderToFrameBuffer(scene, innerWidth, innerHeight);
+			frame = &the3DEngine->frameBuffer();
+			emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
+		}
 
 		if (g_presenter.ready() && g_presenter.beginFrame()) {
 			// Hardware path: GPU-scaled 3D frame + GDI HUD via Direct2D interop.
@@ -7621,7 +7679,7 @@ void Render3DEnvironment() {
 				clientVideoPosY + insetTop + innerHeight
 			};
 			g_presenter.draw3D(
-				the3DEngine->frameBuffer(), viewportRect, srcWidth, srcHeight);
+				*frame, viewportRect, srcWidth, srcHeight);
 			emaUpdate(g_frameStats.presentMs, Ms(Clock::now() - presentBegin).count());
 
 			const auto hudBegin = Clock::now();
@@ -7652,7 +7710,7 @@ void Render3DEnvironment() {
 			presentFrameBuffer(
 				screenVideoPosX + insetLeft,
 				screenVideoPosY + insetTop,
-				the3DEngine->frameBuffer(),
+				*frame,
 				srcWidth,
 				srcHeight);
 			emaUpdate(g_frameStats.presentMs, Ms(Clock::now() - presentBegin).count());
@@ -7926,6 +7984,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		//delete theJoystick;
 		theWorldMap.reset();
 		the3DEngine.reset();
+		g_openGLRenderer.reset();
 		g_player.reset();
 		g_activeViewWeapon.reset();
 		g_sceneSprites.clear();

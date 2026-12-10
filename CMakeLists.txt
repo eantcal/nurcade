@@ -86,6 +86,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
     src/win/OggVorbisDecoder.cpp
+    src/win/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
     src/win/TextToSpeechPlayer.cpp
     src/win/WinFramePresenter.cpp
@@ -96,6 +97,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
     src/win/OggVorbisDecoder.h
+    src/win/OpenGLRenderer.h
     src/win/SoundEffectPlayer.h
     src/win/TextToSpeechPlayer.h
     src/win/WinFramePresenter.h
@@ -246,6 +248,7 @@ target_link_libraries(nuRCADEWinSupport PUBLIC
     ddraw
     dxguid
     d2d1
+    opengl32
     ole32
     mfplat
     mfreadwrite
@@ -675,7 +678,7 @@ if(BUILD_TESTING)
     # Driver-dependent OpenGL rendering probe. Run it explicitly to capture a PNG.
     add_executable(nuRCADEOpenGLPreview tests/OpenGLRoomPreview.cpp tests/OpaqueRoom.h)
     target_compile_definitions(nuRCADEOpenGLPreview PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(nuRCADEOpenGLPreview PRIVATE nuRCADEEngine opengl32 gdi32 user32 windowscodecs ole32)
+    target_link_libraries(nuRCADEOpenGLPreview PRIVATE nuRCADEWinSupport)
     set_target_properties(nuRCADEOpenGLPreview PROPERTIES FOLDER "Engine/Tests")
 
     source_group("Tests" FILES

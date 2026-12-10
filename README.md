@@ -8,7 +8,7 @@ The project was originally published as **WinRayCast**; that name is retained
 only when discussing its history. Current code, tools, packages, and file
 formats use the nuRCADE identity.
 
-Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, eschewing reliance on external 3D libraries such as OpenGL or DirectX. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
+Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, with a software ray caster as its default renderer. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
 
 ## Project Background
 
@@ -150,6 +150,20 @@ You can also pass a world package directly:
 
 ```powershell
 .\out\build\vs2026-x64\Release\nuRCADEPlayer.exe .\res\worlds\demo_embedded\demo.world.json
+```
+
+### Experimental OpenGL renderer
+
+The player defaults to the software ray caster. Pass `--renderer=opengl` to
+try the Windows OpenGL 3.3 core renderer. It currently draws static opaque
+world geometry. Use `--renderer=software` to select the classic renderer explicitly.
+
+The `nuRCADEOpenGLPreview` target can export the same test room used by the
+mesh tests. From a build's executable directory:
+
+```powershell
+.\nuRCADEOpenGLPreview.exe --export-room .\room-preview
+.\nuRCADEPlayer.exe --renderer=opengl .\room-preview\room.world.json
 ```
 
 ### Optional neural text-to-speech
