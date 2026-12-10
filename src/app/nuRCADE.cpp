@@ -45,6 +45,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
+#include <utility>
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
 #include "ActorSystem.h"
@@ -748,6 +750,32 @@ namespace {
 	}
 
 	enum class RendererBackend { Software, OpenGL };
+
+	std::optional<RendererBackend> g_requestedRenderer;
+
+	RendererBackend activeRendererBackend() noexcept
+	{
+		return g_openGLRenderer ? RendererBackend::OpenGL : RendererBackend::Software;
+	}
+
+	std::unique_ptr<OpenGLRenderer> makeOpenGLRenderer()
+	{
+		auto renderer = std::make_unique<OpenGLRenderer>(SCALE);
+		const auto driver = "nuRCADE OpenGL " + renderer->driverDescription() + "\n";
+		OutputDebugStringA(driver.c_str());
+		return renderer;
+	}
+
+	void updateRendererMenuAndTitle() noexcept
+	{
+		const bool openGL = activeRendererBackend() == RendererBackend::OpenGL;
+		SetWindowTextA(g_hWnd, openGL ? "nuRCADE Player [OpenGL]" : g_szAppTitle);
+		if (const auto menu = GetMenu(g_hWnd)) {
+			CheckMenuItem(menu, ID_VIEW_RENDERER_SOFTWARE, MF_BYCOMMAND | (openGL ? MF_UNCHECKED : MF_CHECKED));
+			CheckMenuItem(menu, ID_VIEW_RENDERER_OPENGL, MF_BYCOMMAND | (openGL ? MF_CHECKED : MF_UNCHECKED));
+			DrawMenuBar(g_hWnd);
+		}
+	}
 
 	struct CommandLineOptions {
 		std::string projectPath;
@@ -6788,10 +6816,8 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	if (options.renderer == RendererBackend::OpenGL) {
 		try {
-			g_openGLRenderer = std::make_unique<OpenGLRenderer>(SCALE);
-			const auto driver = "nuRCADE OpenGL " + g_openGLRenderer->driverDescription() + "\n";
-			OutputDebugStringA(driver.c_str());
-			SetWindowTextA(g_hWnd, "nuRCADE Player [OpenGL]");
+			g_openGLRenderer = makeOpenGLRenderer();
+			updateRendererMenuAndTitle();
 		}
 		catch (const std::exception& error) {
 			MessageBoxA(g_hWnd, error.what(), "nuRCADE OpenGL startup failed", MB_OK | MB_ICONERROR);
@@ -7598,6 +7624,41 @@ void MovePlayer()
 
 /* -------------------------------------------------------------------------- */
 
+static const FrameBuffer& renderSoftwareFrame(const RenderSceneView& scene, int width, int height)
+{
+	the3DEngine->renderToFrameBuffer(scene, width, height);
+	return the3DEngine->frameBuffer();
+}
+
+static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int width, int height)
+{
+	const OpenGLLighting lighting{ the3DEngine->brightness(), the3DEngine->getDepthShadingLevel() };
+	const auto requested = std::exchange(g_requestedRenderer, std::nullopt);
+	if (requested && *requested != activeRendererBackend()) {
+		try {
+			// Validate the first frame before changing the active renderer or its menu selection.
+			if (*requested == RendererBackend::OpenGL) {
+				auto candidate = makeOpenGLRenderer();
+				const auto& frame = candidate->render(scene, width, height, lighting);
+				g_openGLRenderer = std::move(candidate);
+				updateRendererMenuAndTitle();
+				return frame;
+			}
+			const auto& frame = renderSoftwareFrame(scene, width, height);
+			g_openGLRenderer.reset();
+			updateRendererMenuAndTitle();
+			return frame;
+		}
+		catch (const std::exception& error) {
+			MessageBoxA(g_hWnd, error.what(), "nuRCADE renderer switch failed", MB_OK | MB_ICONERROR);
+		}
+	}
+
+	return g_openGLRenderer
+		? g_openGLRenderer->render(scene, width, height, lighting)
+		: renderSoftwareFrame(scene, width, height);
+}
+
 static
 void Render3DEnvironment() {
 	RECT rt{};
@@ -7653,22 +7714,14 @@ void Render3DEnvironment() {
 			g_sceneSprites.all(),
 			g_activeViewWeapon.get()
 		};
-		const FrameBuffer* frame = nullptr;
-		int srcWidth = g_player->getXProjRes();
-		int srcHeight = g_player->getYProjRes();
-		if (g_openGLRenderer) {
-			const auto renderBegin = Clock::now();
-			const OpenGLLighting lighting{ the3DEngine->brightness(), the3DEngine->getDepthShadingLevel() };
-			frame = &g_openGLRenderer->render(scene, innerWidth, innerHeight, lighting);
-			srcWidth = innerWidth;
-			srcHeight = innerHeight;
-			emaUpdate(g_frameStats.renderMs, Ms(Clock::now() - renderBegin).count());
-		}
-		else {
-			the3DEngine->renderToFrameBuffer(scene, innerWidth, innerHeight);
-			frame = &the3DEngine->frameBuffer();
-			emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
-		}
+		const auto renderBegin = Clock::now();
+		const auto* frame = &renderActiveFrame(scene, innerWidth, innerHeight);
+		const auto srcWidth = g_openGLRenderer ? innerWidth : g_player->getXProjRes();
+		const auto srcHeight = g_openGLRenderer ? innerHeight : g_player->getYProjRes();
+		const auto renderMs = g_openGLRenderer
+			? Ms(Clock::now() - renderBegin).count()
+			: the3DEngine->lastRenderProfile().totalMs;
+		emaUpdate(g_frameStats.renderMs, renderMs);
 
 		if (g_presenter.ready() && g_presenter.beginFrame()) {
 			// Hardware path: GPU-scaled 3D frame + GDI HUD via Direct2D interop.
@@ -7804,6 +7857,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case ID_AUDIO_VOLUME_RESET:
 			ResetBackgroundMusicVolume();
 			break;
+
+		case ID_VIEW_RENDERER_SOFTWARE:
+		case ID_VIEW_RENDERER_OPENGL:
+			g_requestedRenderer = wmId == ID_VIEW_RENDERER_OPENGL ? RendererBackend::OpenGL : RendererBackend::Software;
+			return 0L;
 
 		case ID_VIEW_PROJECTION_75:
 			SetProjectionWindowScale(0.75, false);

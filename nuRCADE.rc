@@ -63,6 +63,11 @@ BEGIN
     END
     POPUP "&View"
     BEGIN
+        POPUP "&Renderer"
+        BEGIN
+            MENUITEM "&Ray caster",              ID_VIEW_RENDERER_SOFTWARE, CHECKED
+            MENUITEM "&OpenGL",                  ID_VIEW_RENDERER_OPENGL
+        END
         POPUP "&Projection window"
         BEGIN
             MENUITEM "&75%",                     ID_VIEW_PROJECTION_75

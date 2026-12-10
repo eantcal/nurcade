@@ -167,6 +167,8 @@ Open areas show the level's horizon texture, which scrolls as the camera turns.
 The OpenGL renderer uses the ray caster's wall height scale and horizontal angle
 mapping to align the two views.
 Use `--renderer=software` to select the classic renderer explicitly.
+During play, use **View → Renderer** to switch between the ray caster and
+OpenGL in the current session.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
 mesh tests. From a build's executable directory:
