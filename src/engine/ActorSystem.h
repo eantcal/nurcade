@@ -7,12 +7,13 @@
 
 #pragma once
 
-#include "RaycastEngine.h"
-#include "WorldMap.h"
-
 #include <cstddef>
 #include <string>
 #include <vector>
+
+class Player;
+class SpriteCollection;
+class WorldMap;
 
 enum class ActorState {
     Idle,
@@ -59,26 +60,28 @@ struct SpriteActor {
 class ActorSystem {
 public:
     void update(
-        RaycastEngine& engine,
+        const Player& player,
+        SpriteCollection& sprites,
         const WorldMap& map,
         std::vector<SpriteActor>& actors,
         double deltaSeconds) const noexcept;
 
 private:
     void updateChasingActor(
-        RaycastEngine& engine,
+        const Player& player,
+        SpriteCollection& sprites,
         const WorldMap& map,
         SpriteActor& actor,
         double deltaSeconds) const noexcept;
 
     bool updatePatrolActor(
-        RaycastEngine& engine,
+        SpriteCollection& sprites,
         const WorldMap& map,
         SpriteActor& actor,
         double deltaSeconds) const noexcept;
 
     bool moveActorToward(
-        RaycastEngine& engine,
+        SpriteCollection& sprites,
         const WorldMap& map,
         SpriteActor& actor,
         double targetX,

@@ -52,12 +52,14 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "RaycastEngine.h"
 #include "SceneLoader.h"
 #include "SoundEffectPlayer.h"
+#include "SpriteCollection.h"
 #include "SpriteMetadataLoader.h"
 #include "SpriteSet.h"
 #include "TextToSpeechPlayer.h"
 #include "D2dPresenter.h"
 #include "WinFramePresenter.h"
 #include "WinTextureLoader.h"
+#include "ViewWeapon.h"
 #include "WorldJsonLoader.h"
 
 /* -------------------------------------------------------------------------- */
@@ -155,6 +157,7 @@ static Cell g_current_cell_of_player = 0;
 
 std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<RaycastEngine> the3DEngine;
+SpriteCollection g_sceneSprites;
 ActorSystem g_actorSystem;
 std::vector<SpriteActor> g_spriteActors;
 ULONGLONG g_lastActorUpdateMs = 0;
@@ -173,6 +176,7 @@ struct RuntimePlayerWeapon {
 };
 
 std::vector<RuntimePlayerWeapon> g_playerWeapons;
+std::unique_ptr<ViewWeapon> g_activeViewWeapon;
 size_t g_activePlayerWeaponIndex = 0;
 bool g_weaponSwitchWasPressed[9] = {};
 
@@ -1566,11 +1570,11 @@ namespace {
 
 	void updatePendingViewWeaponReload() noexcept
 	{
-		if (!g_weaponAutoReloadPending || !the3DEngine || !the3DEngine->viewWeapon()) {
+		if (!g_weaponAutoReloadPending || !g_activeViewWeapon) {
 			return;
 		}
 
-		auto* weapon = the3DEngine->viewWeapon();
+		auto* weapon = g_activeViewWeapon.get();
 		if (weapon->activeAnimationName() != "idle") {
 			return;
 		}
@@ -1776,10 +1780,6 @@ namespace {
 			return false;
 		}
 
-		theWorldMap->setPlayerPos(
-			the3DEngine->player().getX(),
-			the3DEngine->player().getY());
-
 		const auto hit = RayCaster(the3DEngine->player())
 			.castSolidWallRay(*theWorldMap, targetRay);
 		return hit.found && hit.distance + 1.0 < targetDistance;
@@ -1890,7 +1890,7 @@ namespace {
 			return;
 		}
 
-		const auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+		const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 		if (sprite == nullptr) {
 			return;
 		}
@@ -2010,7 +2010,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2085,7 +2085,7 @@ namespace {
 				continue;
 			}
 
-			const auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible || sprite->collisionRadius <= 0.0) {
 				continue;
 			}
@@ -2100,7 +2100,7 @@ namespace {
 				continue;
 			}
 
-			const auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2209,11 +2209,11 @@ namespace {
 
 	void applyViewWeaponDamage() noexcept
 	{
-		if (!the3DEngine || !theWorldMap || !the3DEngine->viewWeapon()) {
+		if (!the3DEngine || !theWorldMap || !g_activeViewWeapon) {
 			return;
 		}
 
-		const auto* weapon = the3DEngine->viewWeapon();
+		const auto* weapon = g_activeViewWeapon.get();
 		if (weapon->damage() <= 0.0 || weapon->rangeCells() <= 0.0) {
 			return;
 		}
@@ -2241,7 +2241,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2288,7 +2288,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2510,7 +2510,7 @@ namespace {
 	{
 		return spriteIndex != kInvalidSpriteIndex
 			&& the3DEngine
-			&& spriteIndex < the3DEngine->sprites().size();
+			&& spriteIndex < g_sceneSprites.all().size();
 	}
 
 	double animationDurationSeconds(
@@ -2568,7 +2568,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2625,7 +2625,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(candidate.spriteIndex);
+			auto* sprite = g_sceneSprites.get(candidate.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2657,7 +2657,7 @@ namespace {
 			return;
 		}
 
-		auto* sourceSprite = the3DEngine->sprite(info.spriteIndex);
+		auto* sourceSprite = g_sceneSprites.get(info.spriteIndex);
 		if (sourceSprite == nullptr || !sourceSprite->visible) {
 			return;
 		}
@@ -2683,13 +2683,13 @@ namespace {
 			break;
 		}
 
-		if (auto* destroyed = the3DEngine->sprite(info.destroyedSpriteIndex)) {
+		if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 			destroyed->x = originX;
 			destroyed->y = originY;
 			destroyed->visible = false;
 		}
 
-		if (auto* explosion = the3DEngine->sprite(info.explosionSpriteIndex)) {
+		if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
 			const auto effectAnimation = runtimeDamageEffectAnimation(info);
 			explosion->x = originX;
 			explosion->y = originY;
@@ -2705,7 +2705,7 @@ namespace {
 		}
 
 		if (!info.explosionActive) {
-			if (auto* destroyed = the3DEngine->sprite(info.destroyedSpriteIndex)) {
+			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 				destroyed->visible = true;
 			}
 		}
@@ -2737,11 +2737,11 @@ namespace {
 				continue;
 			}
 
-			if (auto* explosion = the3DEngine->sprite(info.explosionSpriteIndex)) {
+			if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
 				explosion->visible = false;
 			}
 
-			if (auto* destroyed = the3DEngine->sprite(info.destroyedSpriteIndex)) {
+			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 				destroyed->visible = true;
 			}
 
@@ -2770,7 +2770,7 @@ namespace {
 				continue;
 			}
 
-			const auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -2813,7 +2813,7 @@ namespace {
 	bool unlockPlayerWeaponByFile(
 		const std::string& weaponFile,
 		size_t* unlockedIndex);
-	void syncActivePlayerWeaponFromEngine() noexcept;
+	void syncEquippedWeaponToInventory() noexcept;
 
 	COLORREF colorForKeyId(
 		const std::string& keyId,
@@ -3037,7 +3037,7 @@ namespace {
 
 		syncRuntimeActorStates();
 		syncRuntimeSpriteStates();
-		syncActivePlayerWeaponFromEngine();
+		syncEquippedWeaponToInventory();
 
 		const auto& player = the3DEngine->player();
 		GameCheckpoint checkpoint;
@@ -3324,13 +3324,13 @@ namespace {
 			}
 			info.explosionActive = false;
 
-			if (auto* sprite = the3DEngine->sprite(info.spriteIndex)) {
+			if (auto* sprite = g_sceneSprites.get(info.spriteIndex)) {
 				sprite->visible = !info.consumed;
 			}
-			if (auto* explosion = the3DEngine->sprite(info.explosionSpriteIndex)) {
+			if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
 				explosion->visible = false;
 			}
-			if (auto* destroyed = the3DEngine->sprite(info.destroyedSpriteIndex)) {
+			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 				destroyed->visible =
 					exploded != g_runtimeSpriteExplodedByKey.end()
 					&& exploded->second;
@@ -3339,7 +3339,7 @@ namespace {
 
 		for (auto& actor : g_spriteActors) {
 			const auto state = g_runtimeActorStateByKey.find(actor.persistenceKey);
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (state != g_runtimeActorStateByKey.end() && sprite != nullptr) {
 				applyRuntimeActorState(actor, *sprite, state->second);
 			}
@@ -3557,7 +3557,7 @@ namespace {
 				continue;
 			}
 
-			const auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -3616,7 +3616,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -3649,7 +3649,7 @@ namespace {
 			}
 
 			if (!info.pickupWeapon.empty()) {
-				syncActivePlayerWeaponFromEngine();
+				syncEquippedWeaponToInventory();
 				size_t weaponIndex = g_playerWeapons.size();
 				const auto wasNewlyUnlocked =
 					unlockPlayerWeaponByFile(info.pickupWeapon, &weaponIndex);
@@ -3665,7 +3665,7 @@ namespace {
 					if (!wasNewlyUnlocked
 						&& weaponIndex == g_activePlayerWeaponIndex
 						&& the3DEngine != nullptr) {
-						the3DEngine->setViewWeapon(pickedWeapon.weapon);
+						g_activeViewWeapon = std::make_unique<ViewWeapon>(pickedWeapon.weapon);
 						g_weaponAutoReloadPending = false;
 					}
 
@@ -3707,7 +3707,7 @@ namespace {
 			}
 
 			if (isAmmoPickup(info)) {
-				auto* weapon = the3DEngine->viewWeapon();
+				auto* weapon = g_activeViewWeapon.get();
 				if (weapon != nullptr
 					&& weapon->usesAmmo()
 					&& weapon->totalAmmo() < weapon->maxAmmo()) {
@@ -3813,7 +3813,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -3842,7 +3842,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(info.spriteIndex);
+			auto* sprite = g_sceneSprites.get(info.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -3907,7 +3907,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -3948,7 +3948,7 @@ namespace {
 				continue;
 			}
 
-			auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (sprite == nullptr || !sprite->visible) {
 				continue;
 			}
@@ -4277,7 +4277,7 @@ namespace {
 						continue;
 					}
 
-					const auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+					const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 					if (sprite == nullptr || !sprite->visible) {
 						continue;
 					}
@@ -4293,7 +4293,7 @@ namespace {
 					continue;
 				}
 
-				const auto* sprite = the3DEngine->sprite(info.spriteIndex);
+				const auto* sprite = g_sceneSprites.get(info.spriteIndex);
 				if (sprite == nullptr || !sprite->visible) {
 					continue;
 				}
@@ -5014,7 +5014,7 @@ namespace {
 		const auto yCell = static_cast<double>(player.getY())
 			/ maxDouble(1.0, static_cast<double>(theWorldMap->getCellDy()));
 		const auto facing = cameraFacingDegrees(player);
-		const auto* weapon = the3DEngine->viewWeapon();
+		const auto* weapon = g_activeViewWeapon.get();
 		const auto weaponName =
 			weapon != nullptr && !weapon->name().empty() ? weapon->name() : "none";
 
@@ -5707,16 +5707,15 @@ namespace {
 		return weapon;
 	}
 
-	void syncActivePlayerWeaponFromEngine() noexcept
+	void syncEquippedWeaponToInventory() noexcept
 	{
-		if (!the3DEngine
-			|| !the3DEngine->viewWeapon()
+		if (!g_activeViewWeapon
 			|| g_activePlayerWeaponIndex >= g_playerWeapons.size()) {
 			return;
 		}
 
 		g_playerWeapons[g_activePlayerWeaponIndex].weapon =
-			*the3DEngine->viewWeapon();
+			*g_activeViewWeapon;
 	}
 
 	bool playerWeaponFileMatches(
@@ -5744,7 +5743,7 @@ namespace {
 
 	bool hasEquippedPlayerWeapon() noexcept
 	{
-		return the3DEngine != nullptr && the3DEngine->viewWeapon() != nullptr;
+		return g_activeViewWeapon != nullptr;
 	}
 
 	bool activatePlayerWeapon(size_t weaponIndex, bool syncCurrent = true)
@@ -5758,10 +5757,10 @@ namespace {
 		}
 
 		if (syncCurrent) {
-			syncActivePlayerWeaponFromEngine();
+			syncEquippedWeaponToInventory();
 		}
 		g_activePlayerWeaponIndex = weaponIndex;
-		the3DEngine->setViewWeapon(g_playerWeapons[weaponIndex].weapon);
+		g_activeViewWeapon = std::make_unique<ViewWeapon>(g_playerWeapons[weaponIndex].weapon);
 		g_weaponFireWasPressed = false;
 		g_weaponReloadWasPressed = false;
 		g_weaponAutoReloadPending = false;
@@ -5776,9 +5775,7 @@ namespace {
 			}
 		}
 
-		if (the3DEngine) {
-			the3DEngine->clearViewWeapon();
-		}
+		g_activeViewWeapon.reset();
 
 		return false;
 	}
@@ -5834,9 +5831,6 @@ namespace {
 	{
 		g_playerWeapons.clear();
 		g_activePlayerWeaponIndex = 0;
-		if (the3DEngine) {
-			the3DEngine->clearViewWeapon();
-		}
 
 		auto weaponConfigs = scene.playerWeapons;
 		if (weaponConfigs.empty() && !scene.playerWeapon.file.empty()) {
@@ -6037,7 +6031,9 @@ bool Setup3DEngine(const std::string& worldPath,
 		);
 	}
 
+	SpriteCollection sceneSprites;
 	the3DEngine = std::make_unique<RaycastEngine>(aCamera, SCALE);
+	g_activeViewWeapon.reset();
 	if (scene != nullptr) {
 		the3DEngine->setBrightness(scene->brightness);
 		the3DEngine->setDepthShadingLevel(scene->depthShading);
@@ -6061,7 +6057,7 @@ bool Setup3DEngine(const std::string& worldPath,
 		testSprite.transparentColor = makeColor(0, 0, 0);
 		testSprite.frames = DirectionalSpriteFrames(std::move(spriteViews));
 
-		the3DEngine->addSprite(testSprite);
+		sceneSprites.add(std::move(testSprite));
 	}
 	else {
 		std::map<std::string, LoadedSpriteSet> spriteSetIndex;
@@ -6167,9 +6163,7 @@ bool Setup3DEngine(const std::string& worldPath,
 					sprite.animations = loadedSet.animations;
 					sprite.setAnimationOrFallback("idle", "");
 
-					const auto spriteIndex = the3DEngine->sprites().size();
-					the3DEngine->addSprite(sprite);
-					return spriteIndex;
+					return sceneSprites.add(std::move(sprite));
 			};
 
 		for (const auto& instance : scene->spriteInstances) {
@@ -6188,10 +6182,6 @@ bool Setup3DEngine(const std::string& worldPath,
 				instance.visible,
 				instance.scaleCells,
 				instance.collisionRadiusCells);
-			auto* sprite = the3DEngine->sprite(spriteIndex);
-			if (sprite == nullptr) {
-				continue;
-			}
 
 			RuntimeSpriteInfo runtimeInfo;
 			runtimeInfo.spriteIndex = spriteIndex;
@@ -6228,11 +6218,6 @@ bool Setup3DEngine(const std::string& worldPath,
 					instance.damageResponseType.empty()
 					? std::string("break")
 					: instance.damageResponseType;
-			}
-			if (!isActor
-				&& isRuntimeDamageReactive(runtimeInfo)
-				&& sprite->collisionRadius <= 0.0) {
-				sprite->collisionRadius = sprite->scale * 0.28;
 			}
 			runtimeInfo.blocksPlayer =
 				!isActor && isRuntimeDamageReactive(runtimeInfo);
@@ -6316,6 +6301,12 @@ bool Setup3DEngine(const std::string& worldPath,
 				}
 			}
 
+			// Appending the effect sprites above may reallocate the collection.
+			auto* sprite = sceneSprites.get(spriteIndex);
+			if (runtimeInfo.blocksPlayer && sprite->collisionRadius <= 0.0) {
+				sprite->collisionRadius = sprite->scale * 0.28;
+			}
+
 			const auto consumedState =
 				g_runtimeSpriteConsumedByKey.find(runtimeInfo.persistenceKey);
 			if (consumedState != g_runtimeSpriteConsumedByKey.end()
@@ -6327,7 +6318,7 @@ bool Setup3DEngine(const std::string& worldPath,
 				if (explodedState != g_runtimeSpriteExplodedByKey.end()
 					&& explodedState->second) {
 					if (auto* destroyed =
-						the3DEngine->sprite(runtimeInfo.destroyedSpriteIndex)) {
+						sceneSprites.get(runtimeInfo.destroyedSpriteIndex)) {
 						destroyed->visible = true;
 					}
 				}
@@ -6367,9 +6358,7 @@ bool Setup3DEngine(const std::string& worldPath,
 				const auto state =
 					g_runtimeActorStateByKey.find(actor.persistenceKey);
 				if (state != g_runtimeActorStateByKey.end()) {
-					if (auto* loadedSprite = the3DEngine->sprite(spriteIndex)) {
-						applyRuntimeActorState(actor, *loadedSprite, state->second);
-					}
+					applyRuntimeActorState(actor, *sprite, state->second);
 				}
 				g_spriteActors.push_back(actor);
 			}
@@ -6379,6 +6368,7 @@ bool Setup3DEngine(const std::string& worldPath,
 	}
 
 	theWorldMap = std::move(worldMap);
+	g_sceneSprites = std::move(sceneSprites);
 	syncWorldDoorKeyring();
 	g_lastActorUpdateMs = GetTickCount64();
 	g_playerMovingThisFrame = false;
@@ -6474,6 +6464,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousEngine = std::move(the3DEngine);
+	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!Setup3DEngine(
 		worldPath,
@@ -6483,6 +6474,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_activeLayerId)) {
 		theWorldMap = std::move(previousWorldMap);
 		the3DEngine = std::move(previousEngine);
+		g_activeViewWeapon = std::move(previousViewWeapon);
 		return false;
 	}
 
@@ -6607,7 +6599,7 @@ void GivePlayerAllWeapons()
 		return;
 	}
 
-	syncActivePlayerWeaponFromEngine();
+	syncEquippedWeaponToInventory();
 	auto changed = false;
 	for (auto& playerWeapon : g_playerWeapons) {
 		changed = !playerWeapon.unlocked || changed;
@@ -6630,7 +6622,7 @@ void RefillPlayerAmmo()
 		return;
 	}
 
-	syncActivePlayerWeaponFromEngine();
+	syncEquippedWeaponToInventory();
 
 	auto changed = false;
 	auto hadAmmoWeapon = false;
@@ -6646,7 +6638,7 @@ void RefillPlayerAmmo()
 	if (g_activePlayerWeaponIndex < g_playerWeapons.size()
 		&& g_playerWeapons[g_activePlayerWeaponIndex].unlocked
 		&& the3DEngine) {
-		the3DEngine->setViewWeapon(
+		g_activeViewWeapon = std::make_unique<ViewWeapon>(
 			g_playerWeapons[g_activePlayerWeaponIndex].weapon);
 	}
 
@@ -6887,7 +6879,7 @@ bool SwitchToActiveLayer(
 	const auto previousStats = g_playerCombatStats;
 	syncRuntimeActorStates();
 	syncRuntimeSpriteStates();
-	syncActivePlayerWeaponFromEngine();
+	syncEquippedWeaponToInventory();
 	std::map<std::string, std::pair<int, int>> previousWeaponAmmoByFile;
 	std::map<std::string, bool> previousWeaponUnlockedByFile;
 	std::string previousActiveWeaponFile;
@@ -6912,6 +6904,7 @@ bool SwitchToActiveLayer(
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousEngine = std::move(the3DEngine);
+	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!Setup3DEngine(
 		g_currentWorldPath,
@@ -6923,6 +6916,7 @@ bool SwitchToActiveLayer(
 		preservePlayerStats)) {
 		theWorldMap = std::move(previousWorldMap);
 		the3DEngine = std::move(previousEngine);
+		g_activeViewWeapon = std::move(previousViewWeapon);
 		g_playerCombatStats = previousStats;
 		g_playerWeapons = std::move(previousPlayerWeapons);
 		g_activePlayerWeaponIndex = previousActivePlayerWeaponIndex;
@@ -7295,7 +7289,7 @@ void UpdateActors()
 	actorPositions.reserve(g_spriteActors.size());
 	for (const auto& actor : g_spriteActors) {
 		actorSpriteIndices.push_back(actor.spriteIndex);
-		const auto* sprite = the3DEngine->sprite(actor.spriteIndex);
+		const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 		if (!actor.dead && sprite != nullptr && sprite->visible) {
 			actorPositions.emplace_back(sprite->x, sprite->y);
 		}
@@ -7328,7 +7322,8 @@ void UpdateActors()
 		&& !g_spriteActors.empty()) {
 		updateActorRangedAttacks(deltaSeconds);
 		g_actorSystem.update(
-			*the3DEngine,
+			the3DEngine->player(),
+			g_sceneSprites,
 			*theWorldMap,
 			g_spriteActors,
 			deltaSeconds);
@@ -7336,9 +7331,11 @@ void UpdateActors()
 		syncRuntimeActorStates();
 	}
 
-	the3DEngine->advanceSpriteAnimations(deltaSeconds, actorSpriteIndices);
+	g_sceneSprites.advanceAnimations(deltaSeconds, actorSpriteIndices);
 	updateRuntimeExplosions(deltaSeconds);
-	the3DEngine->advanceViewWeapon(deltaSeconds, g_playerMovingThisFrame);
+	if (g_activeViewWeapon) {
+		g_activeViewWeapon->advance(deltaSeconds, g_playerMovingThisFrame);
+	}
 	updatePendingViewWeaponReload();
 	updateGameCompletionState();
 	updateCompletionSummary(deltaSeconds);
@@ -7504,10 +7501,9 @@ void MovePlayer()
 		g_weaponSwitchWasPressed[weaponIndex] = switchPressed;
 	}
 
-	if (the3DEngine && the3DEngine->viewWeapon()) {
+	if (auto* weapon = g_activeViewWeapon.get()) {
 		const bool firePressed = pollKey(VK_SPACE) || pollKey(VK_LBUTTON);
 		const bool reloadPressed = pollKey('R');
-		auto* weapon = the3DEngine->viewWeapon();
 
 		const auto automaticFire = weapon->automaticFire();
 		const auto shouldFire = automaticFire
@@ -7595,7 +7591,8 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
-		the3DEngine->renderToFrameBuffer(*theWorldMap, innerWidth, innerHeight);
+		the3DEngine->renderToFrameBuffer(
+			*theWorldMap, g_sceneSprites.all(), innerWidth, innerHeight, g_activeViewWeapon.get());
 		emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
 
 		const int srcWidth = the3DEngine->player().getXProjRes();
@@ -7916,6 +7913,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		//delete theJoystick;
 		theWorldMap.reset();
 		the3DEngine.reset();
+		g_activeViewWeapon.reset();
+		g_sceneSprites.clear();
 		g_backgroundMusicPlayer.stop();
 		DdxDevice::getInstance().releaseObjects();
 		//ReleaseAllObjects();

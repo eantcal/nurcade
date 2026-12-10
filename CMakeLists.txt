@@ -48,6 +48,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/RayCaster.cpp
     src/engine/RaycastEngine.cpp
     src/engine/SceneLoader.cpp
+    src/engine/SpriteCollection.cpp
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
@@ -66,6 +67,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/RaycastEngine.h
     src/engine/SceneLoader.h
     src/engine/Sprite.h
+    src/engine/SpriteCollection.h
     src/engine/SpriteManager.h
     src/engine/SpriteMetadataLoader.h
     src/engine/SpriteSet.h

@@ -64,6 +64,7 @@ public:
 		return m_textures[static_cast<size_t>(key)].get();
 	}
 
+	// Spawn position loaded with the scene, in cell coordinates.
 	const Point2d& getPlayerCellPos() const noexcept {
 		return m_playerCellPos;
 	}
@@ -142,12 +143,6 @@ public:
 		m_cellDy = cellDy;
 		m_maxX = getCellDx() * getColCount();
 		m_maxY = getCellDy() * getRowCount();
-	}
-
-	void setPlayerPos(int x, int y) noexcept {
-		m_playerCellPos.first = /*player.getX()*/ x / getCellDx();
-		m_playerCellPos.second = /*player.getY()*/ y / getCellDy();
-		m_hasPlayerStart = true;
 	}
 
 	void setPlayerStartCell(double xCell, double yCell, double facingDegrees) noexcept {

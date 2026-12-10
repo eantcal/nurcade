@@ -10,6 +10,7 @@
 
 #include "RaycastEngine.h"
 #include "SpriteProjection.h"
+#include "ViewWeapon.h"
 
 #include <algorithm>
 #include <array>
@@ -249,82 +250,21 @@ static bool rayExitsMapAtTransparentHit(
 		: point.second >= static_cast<double>(map.getMaxY()) - epsilon;
 }
 
-void RaycastEngine::setViewWeapon(ViewWeapon weapon)
-{
-	m_viewWeapon.reset(new ViewWeapon(std::move(weapon)));
-}
-
-void RaycastEngine::clearViewWeapon() noexcept
-{
-	m_viewWeapon.reset();
-}
-
-ViewWeapon* RaycastEngine::viewWeapon() noexcept
-{
-	return m_viewWeapon.get();
-}
-
-const ViewWeapon* RaycastEngine::viewWeapon() const noexcept
-{
-	return m_viewWeapon.get();
-}
-
-void RaycastEngine::advanceViewWeapon(
-	double deltaSeconds,
-	bool playerIsMoving) noexcept
-{
-	if (m_viewWeapon) {
-		m_viewWeapon->advance(deltaSeconds, playerIsMoving);
-	}
-}
-
-
-/* -------------------------------------------------------------------------- */
-
-void RaycastEngine::advanceSpriteAnimations(double deltaSeconds) noexcept
-{
-	static const std::vector<size_t> noExcludedSpriteIndices;
-	advanceSpriteAnimations(deltaSeconds, noExcludedSpriteIndices);
-}
-
-
-/* -------------------------------------------------------------------------- */
-
-void RaycastEngine::advanceSpriteAnimations(
-	double deltaSeconds,
-	const std::vector<size_t>& excludedSpriteIndices) noexcept
-{
-	if (deltaSeconds <= 0.0) {
-		return;
-	}
-
-	for (size_t spriteIndex = 0; spriteIndex < m_sprites.size(); ++spriteIndex) {
-		if (std::find(
-			excludedSpriteIndices.begin(),
-			excludedSpriteIndices.end(),
-			spriteIndex) != excludedSpriteIndices.end()) {
-			continue;
-		}
-
-		m_sprites[spriteIndex].advanceAnimation(deltaSeconds);
-	}
-}
-
-
 /* -------------------------------------------------------------------------- */
 
 void RaycastEngine::horzint1st(
-	WorldMap& wMap,
+	const WorldMap& wMap,
 	int ray,
 	const double& M1,
 	Point2d& point) const noexcept
 {
 	const double xp = m_player.getX();
 	const double yp = m_player.getY();
+	const double row = m_player.getRow(wMap.getCellDy());
 
 	double yi = ray >= m_player.deg180() && ray < m_player.deg360() ?
-		((double)wMap.getPlayerCellPos().second) * wMap.getCellDy() :
-		((double)wMap.getPlayerCellPos().second + 1) * wMap.getCellDy();
+		row * wMap.getCellDy() :
+		(row + 1) * wMap.getCellDy();
 
 	double xi = M1 * (yi - yp) + xp;
 
@@ -336,17 +276,18 @@ void RaycastEngine::horzint1st(
 /* -------------------------------------------------------------------------- */
 
 void RaycastEngine::vertint1st(
-	WorldMap& wMap,
+	const WorldMap& wMap,
 	int ray,
 	const double& M,
 	Point2d& point) const noexcept
 {
 	const double xp = m_player.getX();
 	const double yp = m_player.getY();
+	const double column = m_player.getCol(wMap.getCellDx());
 
 	const double xi = ray >= m_player.deg90() && ray < m_player.deg270() ?
-		((double)wMap.getPlayerCellPos().first) * wMap.getCellDx() :
-		((double)wMap.getPlayerCellPos().first + 1) * wMap.getCellDx();
+		column * wMap.getCellDx() :
+		(column + 1) * wMap.getCellDx();
 
 	const double yi = M * (xi - xp) + yp;
 
@@ -359,7 +300,7 @@ void RaycastEngine::vertint1st(
 
 void
 RaycastEngine::
-vertint(WorldMap& wMap,
+vertint(const WorldMap& wMap,
 	const Point2d& firstInt,
 	int ray,
 	const double& M,
@@ -385,7 +326,7 @@ vertint(WorldMap& wMap,
 
 void
 RaycastEngine::
-horzint(WorldMap& wMap,
+horzint(const WorldMap& wMap,
 	const Point2d& firstInt,
 	int ray,
 	const double& M1,
@@ -411,7 +352,7 @@ horzint(WorldMap& wMap,
 
 Cell
 RaycastEngine::
-horzWall(WorldMap& wMap,
+horzWall(const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
@@ -444,7 +385,7 @@ horzWall(WorldMap& wMap,
 
 Cell
 RaycastEngine::
-vertWall(WorldMap& wMap,
+vertWall(const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
@@ -477,7 +418,7 @@ vertWall(WorldMap& wMap,
 
 Cell
 RaycastEngine::
-horzIntWall(WorldMap& wMap,
+horzIntWall(const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
@@ -510,7 +451,7 @@ horzIntWall(WorldMap& wMap,
 
 Cell
 RaycastEngine::
-vertIntWall(WorldMap& wMap,
+vertIntWall(const WorldMap& wMap,
 	const Point2d& point,
 	int ray) const noexcept
 {
@@ -714,62 +655,9 @@ double RaycastEngine::rayToRadians(int ray) const noexcept
 
 /* -------------------------------------------------------------------------- */
 
-bool RaycastEngine::canPlaceSprite(
-	const Sprite& sprite,
-	double x,
-	double y,
-	const WorldMap& map,
-	SpriteCollisionMode collisionMode) const noexcept
-{
-	if (collisionMode == SpriteCollisionMode::PassThroughWalls) {
-		return true;
-	}
-
-	const auto radius = std::max(0.0, sprite.collisionRadius);
-	const auto diagonalRadius = radius * 0.7071067811865476;
-
-	return !map.isSolidAtWorld(x, y)
-		&& !map.isSolidAtWorld(x - radius, y)
-		&& !map.isSolidAtWorld(x + radius, y)
-		&& !map.isSolidAtWorld(x, y - radius)
-		&& !map.isSolidAtWorld(x, y + radius)
-		&& !map.isSolidAtWorld(x - diagonalRadius, y - diagonalRadius)
-		&& !map.isSolidAtWorld(x + diagonalRadius, y - diagonalRadius)
-		&& !map.isSolidAtWorld(x - diagonalRadius, y + diagonalRadius)
-		&& !map.isSolidAtWorld(x + diagonalRadius, y + diagonalRadius);
-}
-
-
-/* -------------------------------------------------------------------------- */
-
-bool RaycastEngine::moveSprite(
-	size_t spriteIndex,
-	double dx,
-	double dy,
-	const WorldMap& map,
-	SpriteCollisionMode collisionMode) noexcept
-{
-	if (spriteIndex >= m_sprites.size()) {
-		return false;
-	}
-
-	auto& sprite = m_sprites[spriteIndex];
-	const auto nextX = sprite.x + dx;
-	const auto nextY = sprite.y + dy;
-
-	if (!canPlaceSprite(sprite, nextX, nextY, map, collisionMode)) {
-		return false;
-	}
-
-	sprite.x = nextX;
-	sprite.y = nextY;
-	return true;
-}
-
-
-/* -------------------------------------------------------------------------- */
-
-void RaycastEngine::renderSprites(WorldMap& wMap)
+void RaycastEngine::renderSprites(
+	const WorldMap& wMap,
+	std::span<const Sprite> sprites)
 {
 	struct VisibleSprite {
 		const Sprite* sprite = nullptr;
@@ -778,7 +666,7 @@ void RaycastEngine::renderSprites(WorldMap& wMap)
 		SpriteScreenProjection projection;
 	};
 
-	if (m_sprites.empty()) {
+	if (sprites.empty()) {
 		return;
 	}
 
@@ -801,7 +689,7 @@ void RaycastEngine::renderSprites(WorldMap& wMap)
 	input.worldCellHeight = static_cast<double>(wMap.getCellDy());
 	input.projectionCenter = m_player.getCenterProj();
 
-	for (const auto& sprite : m_sprites) {
+	for (const auto& sprite : sprites) {
 		const auto projection = SpriteProjector::project(sprite, input);
 		if (!SpriteProjector::hasVisibleColumn(projection, m_columnDepthBuffer)) {
 			continue;
@@ -907,13 +795,13 @@ void RaycastEngine::renderSprites(WorldMap& wMap)
 
 /* -------------------------------------------------------------------------- */
 
-void RaycastEngine::renderViewWeapon()
+void RaycastEngine::renderViewWeapon(const ViewWeapon& weapon)
 {
-	if (!m_viewWeapon || m_frameBuffer.empty()) {
+	if (m_frameBuffer.empty()) {
 		return;
 	}
 
-	const auto* texture = m_viewWeapon->currentFrame();
+	const auto* texture = weapon.currentFrame();
 	if (texture == nullptr || texture->empty()) {
 		return;
 	}
@@ -932,7 +820,7 @@ void RaycastEngine::renderViewWeapon()
 		1,
 		static_cast<int>(std::round(
 			static_cast<double>(screenHeight)
-			* m_viewWeapon->screenHeightFraction())));
+			* weapon.screenHeightFraction())));
 	const auto destWidth = std::max(
 		1,
 		static_cast<int>(std::round(
@@ -941,15 +829,15 @@ void RaycastEngine::renderViewWeapon()
 			/ static_cast<double>(std::max<uint32_t>(1, texture->height())))));
 
 	const auto originX = static_cast<int>(std::round(
-		static_cast<double>(screenWidth) * m_viewWeapon->anchorX()
-		- static_cast<double>(destWidth) * m_viewWeapon->anchorX()
-		+ m_viewWeapon->baseOffsetX()
-		+ m_viewWeapon->bobOffsetX()));
+		static_cast<double>(screenWidth) * weapon.anchorX()
+		- static_cast<double>(destWidth) * weapon.anchorX()
+		+ weapon.baseOffsetX()
+		+ weapon.bobOffsetX()));
 	const auto originY = static_cast<int>(std::round(
-		static_cast<double>(screenHeight) * m_viewWeapon->anchorY()
+		static_cast<double>(screenHeight) * weapon.anchorY()
 		- static_cast<double>(destHeight)
-		+ m_viewWeapon->baseOffsetY()
-		+ m_viewWeapon->bobOffsetY()));
+		+ weapon.baseOffsetY()
+		+ weapon.bobOffsetY()));
 
 	const auto firstX = std::max(0, originX);
 	const auto lastX = std::min(screenWidth - 1, originX + destWidth - 1);
@@ -980,7 +868,7 @@ void RaycastEngine::renderViewWeapon()
 void
 RaycastEngine::
 renderTranspWall(
-	WorldMap& wMap,
+	const WorldMap& wMap,
 	bool render_internal_wall)
 {
 	struct TransparentWallHit {
@@ -993,8 +881,8 @@ renderTranspWall(
 
 	int cameraRayOffset = m_player.getAlpha();
 	const auto cameraCell = std::pair<int, int>{
-		m_player.getY() / wMap.getCellDy(),
-		m_player.getX() / wMap.getCellDx()
+		m_player.getRow(wMap.getCellDy()),
+		m_player.getCol(wMap.getCellDx())
 	};
 
 	// main casting loop (for each pixel of projection x coord...). Kept serial:
@@ -1280,9 +1168,11 @@ renderTranspWall(
 void
 RaycastEngine::
 renderToFrameBuffer(
-	WorldMap& wMap,
+	const WorldMap& wMap,
+	std::span<const Sprite> sprites,
 	uint32_t width,
-	uint32_t height)
+	uint32_t height,
+	const ViewWeapon* viewWeapon)
 {
 	const auto profileStart = std::chrono::steady_clock::now();
 
@@ -1304,8 +1194,6 @@ renderToFrameBuffer(
 	m_opaquePixelDepthBuffer.assign(spriteDepthSize, ColumnDepthBuffer::farDepth());
 
 	const auto skyTexture = wMap.getTexture(MapCell::TRANSPARENT_TEXTURE_KEY);
-
-	wMap.setPlayerPos(m_player.getX(), m_player.getY());
 
 	const int cameraRayOffset = m_player.getAlpha();
 	const int cameraXPos = m_player.getX();
@@ -1711,7 +1599,7 @@ renderToFrameBuffer(
 
 	const auto profileWalls1 = std::chrono::steady_clock::now();
 
-	renderSprites(wMap);
+	renderSprites(wMap, sprites);
 
 	const auto profileSprites1 = std::chrono::steady_clock::now();
 
@@ -1720,7 +1608,9 @@ renderToFrameBuffer(
 
 	const auto profileTransp1 = std::chrono::steady_clock::now();
 
-	renderViewWeapon();
+	if (viewWeapon) {
+		renderViewWeapon(*viewWeapon);
+	}
 
 	const auto profileWeapon1 = std::chrono::steady_clock::now();
 

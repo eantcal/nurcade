@@ -16,8 +16,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -29,12 +31,9 @@ uint64_t renderBenchmarkHash()
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
     RaycastEngine engine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        engine.addSprite(sprite);
-    }
 
     const auto path = bench::cameraPath(engine.player(), bench::kRegressionFrames);
-    return bench::renderPathAndHash(engine, scene.map, path);
+    return bench::renderPathAndHash(engine, scene.map, scene.sprites, path);
 }
 
 } // namespace
@@ -58,11 +57,8 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
     RaycastEngine engine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        engine.addSprite(sprite);
-    }
 
-    engine.renderToFrameBuffer(scene.map, bench::kProjResX, bench::kProjResY);
+    engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
 
     // A correctly rendered frame is neither blank nor a single flat color.
     const auto& fb = engine.frameBuffer();
@@ -88,6 +84,7 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
         "format": "nurcade.world",
         "version": 2,
         "grid": { "columns": 5, "rows": 3, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
+        "playerStart": { "xCell": 3.25, "yCell": 1.25, "facingDegrees": 0 },
         "textures": {
             "01": { "name": "wall", "file": "wall.png" },
             "02": { "name": "cutout", "file": "cutout.png" }
@@ -141,11 +138,19 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
     sprite.y = 96.0;
     sprite.scale = 64.0;
     sprite.frames = DirectionalSpriteFrames({ { spriteKey } });
-    engine.addSprite(sprite);
+    const std::array<Sprite, 1> sprites{ std::move(sprite) };
 
-    engine.renderToFrameBuffer(map, width, height);
+    engine.renderToFrameBuffer(map, sprites, width, height);
 
     const auto& frame = engine.frameBuffer();
     EXPECT_EQ(spriteColor, frame.pixel(width / 2, height / 2 - 8));
     EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
+
+    engine.renderToFrameBuffer(map, {}, width, height);
+    EXPECT_EQ(wallColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
+
+    EXPECT_TRUE(map.hasPlayerStart());
+    EXPECT_DOUBLE_EQ(3.25, map.getPlayerCellPos().first);
+    EXPECT_DOUBLE_EQ(1.25, map.getPlayerCellPos().second);
 }

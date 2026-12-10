@@ -52,9 +52,6 @@ int main(int argc, char** argv)
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
     RaycastEngine engine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        engine.addSprite(sprite);
-    }
 
     const auto warmupPath = bench::cameraPath(engine.player(), warmupFrames);
     const auto benchPath = bench::cameraPath(engine.player(), benchFrames);
@@ -63,7 +60,7 @@ int main(int argc, char** argv)
     for (const auto& sample : warmupPath) {
         engine.player().setPos({ sample.x, sample.y });
         engine.player().setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(scene.map, bench::kProjResX, bench::kProjResY);
+        engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
     }
 
     PhaseAverages sum;
@@ -74,7 +71,7 @@ int main(int argc, char** argv)
     for (const auto& sample : benchPath) {
         engine.player().setPos({ sample.x, sample.y });
         engine.player().setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(scene.map, bench::kProjResX, bench::kProjResY);
+        engine.renderToFrameBuffer(scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
 
         const auto& p = engine.lastRenderProfile();
         sum.sky += p.skyMs;
@@ -118,13 +115,10 @@ int main(int argc, char** argv)
 
     // Regression hash over the exact frames the regression test checks.
     RaycastEngine hashEngine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        hashEngine.addSprite(sprite);
-    }
     const auto hashPath =
         bench::cameraPath(hashEngine.player(), bench::kRegressionFrames);
     const uint64_t hash =
-        bench::renderPathAndHash(hashEngine, scene.map, hashPath);
+        bench::renderPathAndHash(hashEngine, scene.map, scene.sprites, hashPath);
     std::printf("\nRegression frame hash (%d frames): 0x%016llxULL\n",
         bench::kRegressionFrames, static_cast<unsigned long long>(hash));
 

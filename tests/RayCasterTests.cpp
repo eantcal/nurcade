@@ -30,9 +30,8 @@ Player makeCenteredPlayer()
 
 TEST(RayCasterTests, CastsNearestVerticalWall)
 {
-    auto map = makeBoxMap();
+    const auto map = makeBoxMap();
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -47,9 +46,8 @@ TEST(RayCasterTests, CastsNearestVerticalWall)
 
 TEST(RayCasterTests, CastsNearestHorizontalWall)
 {
-    auto map = makeBoxMap();
+    const auto map = makeBoxMap();
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, player.deg90());
 
@@ -75,7 +73,6 @@ TEST(RayCasterTests, ReportsNoHitWhenRayLeavesOpenMap)
     map.resizeCell(64, 64);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -107,7 +104,6 @@ TEST(RayCasterTests, CastsStructuredBlockWithOnlyElevatedSolidSpan)
     map.setBlockId(1, 2, 1);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -158,7 +154,6 @@ TEST(RayCasterTests, LegacyTransparentUpperWallDoesNotBlockSolidRay)
     map.setBlockId(1, 2, 1);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -193,7 +188,6 @@ TEST(RayCasterTests, PlayerMovementCollidesWithStructuredBlocks)
     map.setBlockId(1, 2, 1);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto blockedCell = player.moveTo(40, map);
 
@@ -227,7 +221,6 @@ TEST(RayCasterTests, StructuredSolidPassableBlockRendersButDoesNotBlockMovement)
     map.set(1, 2, 1);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -260,7 +253,6 @@ TEST(RayCasterTests, StructuredTransparentCollidingBlockBlocksMovementButNotSoli
     map.set(1, 2, static_cast<Cell>(3) << 24);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto hit = RayCaster(player).castSolidWallRay(map, 0);
 
@@ -307,7 +299,6 @@ TEST(RayCasterTests, DoorBlockOpensAndBecomesPassableForMovementAndRays)
     map.setBlockId(1, 2, 1);
 
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     EXPECT_TRUE(map.isSolidAtWorld(64.0 * 2.5, 64.0 * 1.5));
     EXPECT_EQ(1, map.transparentWallTextureAt(
@@ -355,7 +346,6 @@ TEST(RayCasterTests, PlayerMovementKeepsSmallDistanceFromSolidWalls)
 {
     auto map = makeBoxMap();
     auto player = makeCenteredPlayer();
-    map.setPlayerPos(player.getX(), player.getY());
 
     const auto blockedCell = player.moveTo(34, map);
 
