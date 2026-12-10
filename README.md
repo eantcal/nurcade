@@ -8,7 +8,7 @@ The project was originally published as **WinRayCast**; that name is retained
 only when discussing its history. Current code, tools, packages, and file
 formats use the nuRCADE identity.
 
-Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, eschewing reliance on external 3D libraries such as OpenGL or DirectX. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
+Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, with a software ray caster as its default renderer. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
 
 ## Project Background
 
@@ -151,6 +151,62 @@ You can also pass a world package directly:
 ```powershell
 .\out\build\vs2026-x64\Release\nuRCADEPlayer.exe .\res\worlds\demo_embedded\demo.world.json
 ```
+
+### Experimental OpenGL renderer
+
+The player defaults to the software ray caster. Pass `--renderer=opengl` to
+try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
+transparent walls, and billboard sprites with color-key cutouts or texture alpha.
+Both renderers select the same directional view for the sprite's current animation frame.
+First-person weapons share the same animation, screen placement, and movement bob.
+Transparent wall faces show their interior material when viewed from behind.
+Animated doors use the same opening state and texture frames as the ray caster.
+Locked door overlays follow the shared keyring.
+Walls, floors, ceilings, and sprites use the level's brightness and distance shading.
+Open areas show the level's horizon texture, which scrolls as the camera turns.
+The OpenGL renderer uses the ray caster's wall height scale and horizontal angle
+mapping to align the two views.
+Use `--renderer=software` to select the classic renderer explicitly.
+During play, use **View → Renderer** to switch between the ray caster and
+OpenGL in the current session.
+
+The `nuRCADEOpenGLPreview` target can export the same test room used by the
+mesh tests. From a build's executable directory:
+
+```powershell
+.\nuRCADEOpenGLPreview.exe --export-room .\room-preview
+.\nuRCADEPlayer.exe --renderer=opengl .\room-preview\room.world.json
+.\nuRCADEOpenGLPreview.exe --cutout .\cutout-room.png
+.\nuRCADEOpenGLPreview.exe --glass .\glass-room.png
+.\nuRCADEOpenGLPreview.exe --layers .\layered-room
+```
+
+The glass preview uses the cutout room with a semitransparent pane in its
+center opening. It checks blending and occlusion with the sprite on either side.
+The layered room compares both renderers with two transparent cells in sequence
+and with a raised wall behind a lower wall.
+
+### Compare the demo elevator
+
+From the repository root, use PowerShell 7 to create a checkpoint at the
+Armory & Infirmary elevator. The checkpoint uses the demo's assets and
+transitions, with the player positioned inside the cabin.
+
+```powershell
+$checkpoint = Join-Path ([IO.Path]::GetTempPath()) ("nurcade-elevator-" + [guid]::NewGuid())
+$world = .\tests\New-DemoElevatorCheckpoint.ps1 -OutputDirectory $checkpoint
+$player = '.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe'
+& $player --renderer=software --dev --immortal --no-music --no-effects $world
+& $player --renderer=opengl --dev --immortal --no-music --no-effects $world
+```
+
+Run the player once per renderer at the same window size. Wait for the door to
+open and capture the destination panel with **Laboratory** selected and
+`LAYER level_1` in the HUD. Tap Enter once. After the door reopens and the
+camera settles, capture the Laboratory view with `LAYER level_0`. Both runs
+should show position `2.50, 14.50` and heading `270°` in both captures.
+To check persistence with a populated inventory, grant the same keys and
+weapons before each trip using the development **Game** menu.
 
 ### Optional neural text-to-speech
 

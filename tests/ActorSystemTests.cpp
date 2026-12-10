@@ -1,4 +1,7 @@
 #include "ActorSystem.h"
+#include "Player.h"
+#include "SpriteCollection.h"
+#include "WorldMap.h"
 
 #include <gtest/gtest.h>
 
@@ -83,18 +86,18 @@ TEST(ActorSystemTests, ChasingActorMovesTowardPlayer)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     std::vector<SpriteActor> actors = { makeChasingActor() };
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    ASSERT_EQ(1u, engine.sprites().size());
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    ASSERT_EQ(1u, sprites.all().size());
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Chasing, actors[0].state);
-    EXPECT_EQ("walk", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("walk", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, ChasingActorStopsAtStoppingDistance)
@@ -103,17 +106,17 @@ TEST(ActorSystemTests, ChasingActorStopsAtStoppingDistance)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 120.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     std::vector<SpriteActor> actors = { makeChasingActor() };
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Idle, actors[0].state);
-    EXPECT_EQ("idle", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("idle", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, ChasingActorPlaysAttackAtStoppingDistance)
@@ -125,15 +128,15 @@ TEST(ActorSystemTests, ChasingActorPlaysAttackAtStoppingDistance)
     auto sprite = makeActorSprite();
     sprite.animations.push_back(
         SpriteAnimationClip("attack", DirectionalSpriteFrames({ { 4 } }), {}, 110.0, true));
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(sprite);
+    SpriteCollection sprites;
+    sprites.add(sprite);
 
     std::vector<SpriteActor> actors = { makeChasingActor() };
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
     EXPECT_EQ(ActorState::Idle, actors[0].state);
-    EXPECT_EQ("attack", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("attack", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, RangedActorStopsWhileBurstIsActive)
@@ -146,8 +149,8 @@ TEST(ActorSystemTests, RangedActorStopsWhileBurstIsActive)
     sprite.animations.push_back(
         SpriteAnimationClip("attack", DirectionalSpriteFrames({ { 4 } }), {}, 110.0, true));
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(sprite);
+    SpriteCollection sprites;
+    sprites.add(sprite);
 
     auto actor = makeChasingActor();
     actor.rangedAttack = true;
@@ -155,12 +158,12 @@ TEST(ActorSystemTests, RangedActorStopsWhileBurstIsActive)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Attacking, actors[0].state);
-    EXPECT_EQ("attack", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("attack", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, ChasingActorRespectsSolidWallCollision)
@@ -169,15 +172,15 @@ TEST(ActorSystemTests, ChasingActorRespectsSolidWallCollision)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     std::vector<SpriteActor> actors = { makeChasingActor() };
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Idle, actors[0].state);
 }
 
@@ -187,18 +190,18 @@ TEST(ActorSystemTests, ChasingActorCanPassThroughWallsWhenConfigured)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.collidesWithWorld = false;
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Chasing, actors[0].state);
 }
 
@@ -208,8 +211,8 @@ TEST(ActorSystemTests, IdleActorDoesNotStartChaseInsideHysteresisBand)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 192.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.detectionRadiusCells = 1.0;
@@ -218,11 +221,11 @@ TEST(ActorSystemTests, IdleActorDoesNotStartChaseInsideHysteresisBand)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
     EXPECT_EQ(ActorState::Patrolling, actors[0].state);
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
 TEST(ActorSystemTests, NoiseAlertStartsChaseBeyondDetectionRadius)
@@ -231,8 +234,8 @@ TEST(ActorSystemTests, NoiseAlertStartsChaseBeyondDetectionRadius)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.detectionRadiusCells = 1.0;
@@ -241,12 +244,12 @@ TEST(ActorSystemTests, NoiseAlertStartsChaseBeyondDetectionRadius)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
     EXPECT_EQ(ActorState::Chasing, actors[0].state);
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
-    EXPECT_EQ("walk", engine.sprites()[0].activeAnimation);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
+    EXPECT_EQ("walk", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, ExpiredNoiseAlertDoesNotStartChase)
@@ -255,8 +258,8 @@ TEST(ActorSystemTests, ExpiredNoiseAlertDoesNotStartChase)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.detectionRadiusCells = 1.0;
@@ -265,12 +268,12 @@ TEST(ActorSystemTests, ExpiredNoiseAlertDoesNotStartChase)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 0.1);
+    actorSystem.update(player, sprites, map, actors, 0.1);
 
     EXPECT_EQ(ActorState::Idle, actors[0].state);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
-    EXPECT_EQ("idle", engine.sprites()[0].activeAnimation);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
+    EXPECT_EQ("idle", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, ChasingActorKeepsChaseInsideHysteresisBand)
@@ -279,8 +282,8 @@ TEST(ActorSystemTests, ChasingActorKeepsChaseInsideHysteresisBand)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 192.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.state = ActorState::Chasing;
@@ -290,11 +293,11 @@ TEST(ActorSystemTests, ChasingActorKeepsChaseInsideHysteresisBand)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
     EXPECT_EQ(ActorState::Chasing, actors[0].state);
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
 TEST(ActorSystemTests, ActorIgnoresPlayerOutsidePatrolRadius)
@@ -303,18 +306,18 @@ TEST(ActorSystemTests, ActorIgnoresPlayerOutsidePatrolRadius)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 256.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.patrolRadiusCells = 1.0;
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Idle, actors[0].state);
 }
 
@@ -328,8 +331,8 @@ TEST(ActorSystemTests, ActorReturnsHomeWhenOutsidePatrolRadius)
     sprite.x = 224.0;
     sprite.y = 96.0;
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(sprite);
+    SpriteCollection sprites;
+    sprites.add(sprite);
 
     auto actor = makeChasingActor();
     actor.homeX = 96.0;
@@ -339,12 +342,12 @@ TEST(ActorSystemTests, ActorReturnsHomeWhenOutsidePatrolRadius)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Returning, actors[0].state);
-    EXPECT_EQ("walk", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("walk", sprites.all()[0].activeAnimation);
 }
 
 TEST(ActorSystemTests, PatrollingActorMovesWhenPlayerIsOutsideActionRadius)
@@ -353,8 +356,8 @@ TEST(ActorSystemTests, PatrollingActorMovesWhenPlayerIsOutsideActionRadius)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 300.0, 220.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.patrolRadiusCells = 2.0;
@@ -362,10 +365,10 @@ TEST(ActorSystemTests, PatrollingActorMovesWhenPlayerIsOutsideActionRadius)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Patrolling, actors[0].state);
     EXPECT_EQ(0, actors[0].patrolDirection);
 }
@@ -376,8 +379,8 @@ TEST(ActorSystemTests, PatrollingActorTurnsBeforeSolidWall)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 300.0, 220.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.patrolRadiusCells = 2.0;
@@ -385,10 +388,10 @@ TEST(ActorSystemTests, PatrollingActorTurnsBeforeSolidWall)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Patrolling, actors[0].state);
     EXPECT_EQ(1, actors[0].patrolDirection);
 }
@@ -399,8 +402,8 @@ TEST(ActorSystemTests, PatrollingActorTreatsTransparentWallAsBoundary)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 300.0, 220.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.patrolRadiusCells = 2.0;
@@ -408,10 +411,10 @@ TEST(ActorSystemTests, PatrollingActorTreatsTransparentWallAsBoundary)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(160.0, engine.sprites()[0].y);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(160.0, sprites.all()[0].y);
     EXPECT_EQ(ActorState::Patrolling, actors[0].state);
 }
 
@@ -421,8 +424,8 @@ TEST(ActorSystemTests, DeadActorPlaysDeathAnimationAndDoesNotChase)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 224.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(makeActorSprite());
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
 
     auto actor = makeChasingActor();
     actor.maxHealth = 50.0;
@@ -430,11 +433,11 @@ TEST(ActorSystemTests, DeadActorPlaysDeathAnimationAndDoesNotChase)
     std::vector<SpriteActor> actors = { actor };
 
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 0.1);
+    actorSystem.update(player, sprites, map, actors, 0.1);
 
     EXPECT_TRUE(actors[0].dead);
     EXPECT_TRUE(actors[0].deathAnimationStarted);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
-    EXPECT_EQ("death", engine.sprites()[0].activeAnimation);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
+    EXPECT_EQ("death", sprites.all()[0].activeAnimation);
 }

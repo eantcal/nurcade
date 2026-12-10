@@ -50,7 +50,7 @@ nu::rcade::WallFace horizontalHitFace(const Player& player, int ray) noexcept
 }
 
 SampledCell sampleVerticalCell(
-    WorldMap& map,
+    const WorldMap& map,
     const Player& player,
     const RayCaster::Point2d& point,
     int ray) noexcept
@@ -69,7 +69,7 @@ SampledCell sampleVerticalCell(
 }
 
 SampledCell sampleHorizontalCell(
-    WorldMap& map,
+    const WorldMap& map,
     const Player& player,
     const RayCaster::Point2d& point,
     int ray) noexcept
@@ -89,17 +89,18 @@ SampledCell sampleHorizontalCell(
 }
 
 void RayCaster::firstVerticalIntersection(
-    WorldMap& map,
+    const WorldMap& map,
     int ray,
     double slope,
     Point2d& point) const noexcept
 {
     const double xp = m_player.getX();
     const double yp = m_player.getY();
+    const double column = m_player.getCol(map.getCellDx());
 
     const double xi = ray >= m_player.deg90() && ray < m_player.deg270()
-        ? static_cast<double>(map.getPlayerCellPos().first) * map.getCellDx()
-        : static_cast<double>(map.getPlayerCellPos().first + 1) * map.getCellDx();
+        ? column * map.getCellDx()
+        : (column + 1) * map.getCellDx();
 
     const double yi = slope * (xi - xp) + yp;
 
@@ -108,17 +109,18 @@ void RayCaster::firstVerticalIntersection(
 }
 
 void RayCaster::firstHorizontalIntersection(
-    WorldMap& map,
+    const WorldMap& map,
     int ray,
     double inverseSlope,
     Point2d& point) const noexcept
 {
     const double xp = m_player.getX();
     const double yp = m_player.getY();
+    const double row = m_player.getRow(map.getCellDy());
 
     const double yi = ray >= m_player.deg180() && ray < m_player.deg360()
-        ? static_cast<double>(map.getPlayerCellPos().second) * map.getCellDy()
-        : static_cast<double>(map.getPlayerCellPos().second + 1) * map.getCellDy();
+        ? row * map.getCellDy()
+        : (row + 1) * map.getCellDy();
 
     const double xi = inverseSlope * (yi - yp) + xp;
 
@@ -127,7 +129,7 @@ void RayCaster::firstHorizontalIntersection(
 }
 
 void RayCaster::nextVerticalIntersection(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& previous,
     int ray,
     double slope,
@@ -144,7 +146,7 @@ void RayCaster::nextVerticalIntersection(
 }
 
 void RayCaster::nextHorizontalIntersection(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& previous,
     int ray,
     double inverseSlope,
@@ -161,7 +163,7 @@ void RayCaster::nextHorizontalIntersection(
 }
 
 Cell RayCaster::verticalWall(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& point,
     int ray) const noexcept
 {
@@ -179,7 +181,7 @@ Cell RayCaster::verticalWall(
 }
 
 const nu::rcade::BlockDefinition* RayCaster::verticalBlock(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& point,
     int ray) const noexcept
 {
@@ -197,7 +199,7 @@ const nu::rcade::BlockDefinition* RayCaster::verticalBlock(
 }
 
 Cell RayCaster::horizontalWall(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& point,
     int ray) const noexcept
 {
@@ -215,7 +217,7 @@ Cell RayCaster::horizontalWall(
 }
 
 const nu::rcade::BlockDefinition* RayCaster::horizontalBlock(
-    WorldMap& map,
+    const WorldMap& map,
     const Point2d& point,
     int ray) const noexcept
 {
@@ -257,7 +259,7 @@ bool RayCaster::isInsideMap(
 }
 
 RayCaster::RayHit RayCaster::castSolidWallRay(
-    WorldMap& map,
+    const WorldMap& map,
     int ray) const noexcept
 {
     Point2d verticalPoint;

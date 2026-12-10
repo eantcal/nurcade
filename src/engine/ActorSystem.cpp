@@ -6,6 +6,9 @@
 // See COPYING file in the project root for full license information.
 
 #include "ActorSystem.h"
+#include "Player.h"
+#include "SpriteCollection.h"
+#include "WorldMap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -137,7 +140,8 @@ void advanceDeadActor(SpriteActor& actor, Sprite& sprite, double deltaSeconds) n
 }
 
 void ActorSystem::update(
-    RaycastEngine& engine,
+    const Player& player,
+    SpriteCollection& sprites,
     const WorldMap& map,
     std::vector<SpriteActor>& actors,
     double deltaSeconds) const noexcept
@@ -153,17 +157,18 @@ void ActorSystem::update(
             std::max(0.0, actor.attackHoldSecondsRemaining - deltaSeconds);
         actor.noiseAlertSecondsRemaining =
             std::max(0.0, actor.noiseAlertSecondsRemaining - deltaSeconds);
-        updateChasingActor(engine, map, actor, deltaSeconds);
+        updateChasingActor(player, sprites, map, actor, deltaSeconds);
     }
 }
 
 void ActorSystem::updateChasingActor(
-    RaycastEngine& engine,
+    const Player& player,
+    SpriteCollection& sprites,
     const WorldMap& map,
     SpriteActor& actor,
     double deltaSeconds) const noexcept
 {
-    auto* sprite = engine.sprite(actor.spriteIndex);
+    auto* sprite = sprites.get(actor.spriteIndex);
     if (sprite == nullptr || !sprite->visible) {
         actor.state = ActorState::Idle;
         return;
@@ -181,8 +186,8 @@ void ActorSystem::updateChasingActor(
         actor.patrolDirection = patrolDirectionFromFacing(sprite->facingRadians);
     }
 
-    const auto playerX = static_cast<double>(engine.player().getX());
-    const auto playerY = static_cast<double>(engine.player().getY());
+    const auto playerX = static_cast<double>(player.getX());
+    const auto playerY = static_cast<double>(player.getY());
     const auto cellSize = averageCellSize(map);
     const auto detectionRadius =
         std::max(0.0, actor.detectionRadiusCells) * cellSize;
@@ -223,7 +228,7 @@ void ActorSystem::updateChasingActor(
     if (actorOutsidePatrolRadius && !noiseAlertActive) {
         actor.state = ActorState::Returning;
         if (!moveActorToward(
-                engine,
+                sprites,
                 map,
                 actor,
                 actor.homeX,
@@ -239,7 +244,7 @@ void ActorSystem::updateChasingActor(
 
     if (!actor.chasePlayer) {
         if (actor.patrolCircuit
-            && updatePatrolActor(engine, map, actor, deltaSeconds)) {
+            && updatePatrolActor(sprites, map, actor, deltaSeconds)) {
             return;
         }
 
@@ -285,7 +290,7 @@ void ActorSystem::updateChasingActor(
 
     if (!shouldStartChase && !shouldKeepChase) {
         if (actor.patrolCircuit
-            && updatePatrolActor(engine, map, actor, deltaSeconds)) {
+            && updatePatrolActor(sprites, map, actor, deltaSeconds)) {
             return;
         }
 
@@ -308,7 +313,7 @@ void ActorSystem::updateChasingActor(
 
     actor.state = ActorState::Chasing;
     if (!moveActorToward(
-            engine,
+            sprites,
             map,
             actor,
             playerX,
@@ -321,12 +326,12 @@ void ActorSystem::updateChasingActor(
 }
 
 bool ActorSystem::updatePatrolActor(
-    RaycastEngine& engine,
+    SpriteCollection& sprites,
     const WorldMap& map,
     SpriteActor& actor,
     double deltaSeconds) const noexcept
 {
-    auto* sprite = engine.sprite(actor.spriteIndex);
+    auto* sprite = sprites.get(actor.spriteIndex);
     if (sprite == nullptr || !sprite->visible) {
         return false;
     }
@@ -376,12 +381,12 @@ bool ActorSystem::updatePatrolActor(
             continue;
         }
 
-        if (!engine.moveSprite(
+        if (!sprites.move(
             actor.spriteIndex,
             vector.x * step,
             vector.y * step,
             map,
-            RaycastEngine::SpriteCollisionMode::BlockSolidWalls)) {
+            SpriteCollection::CollisionMode::BlockSolidWalls)) {
             continue;
         }
 
@@ -400,7 +405,7 @@ bool ActorSystem::updatePatrolActor(
 }
 
 bool ActorSystem::moveActorToward(
-    RaycastEngine& engine,
+    SpriteCollection& sprites,
     const WorldMap& map,
     SpriteActor& actor,
     double targetX,
@@ -408,7 +413,7 @@ bool ActorSystem::moveActorToward(
     double stoppingDistance,
     double deltaSeconds) const noexcept
 {
-    auto* sprite = engine.sprite(actor.spriteIndex);
+    auto* sprite = sprites.get(actor.spriteIndex);
     if (sprite == nullptr || !sprite->visible) {
         return false;
     }
@@ -436,18 +441,18 @@ bool ActorSystem::moveActorToward(
     const auto moveX = dx / distance * step;
     const auto moveY = dy / distance * step;
     const auto collisionMode = actor.collidesWithWorld
-        ? RaycastEngine::SpriteCollisionMode::BlockSolidWalls
-        : RaycastEngine::SpriteCollisionMode::PassThroughWalls;
+        ? SpriteCollection::CollisionMode::BlockSolidWalls
+        : SpriteCollection::CollisionMode::PassThroughWalls;
 
     sprite->setAnimationOrFallback("walk", "idle");
     sprite->advanceAnimation(deltaSeconds);
-    if (engine.moveSprite(actor.spriteIndex, moveX, moveY, map, collisionMode)) {
+    if (sprites.move(actor.spriteIndex, moveX, moveY, map, collisionMode)) {
         return true;
     }
 
     auto moved = false;
     if (moveX != 0.0) {
-        moved = engine.moveSprite(
+        moved = sprites.move(
             actor.spriteIndex,
             moveX,
             0.0,
@@ -456,7 +461,7 @@ bool ActorSystem::moveActorToward(
     }
 
     if (moveY != 0.0) {
-        moved = engine.moveSprite(
+        moved = sprites.move(
             actor.spriteIndex,
             0.0,
             moveY,

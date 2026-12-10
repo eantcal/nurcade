@@ -668,7 +668,7 @@ The [demo world](../../res/worlds/demo_embedded/) ships a `sheet_brute` actor wi
 | `attack`  |      4 |       110 ms   |  ✓   | `256_attack_{0..3}/`  |
 | `death`   |     10 |       120 ms   |  ✗   | `256_death/death_{00..09}.png` |
 
-Each non-death clip has 4 × 8 = 32 PNGs at 256 px (4 frames × 8 directions); the death clip is direction-agnostic (the brute collapses onto its side and the same frame is used regardless of viewing angle). The metadata file [`sheet_brute.sprite.json`](../../res/worlds/demo_embedded/sprites/sheet_brute/sheet_brute.sprite.json) is the source of truth for the editor and the engine alike. When the demo loads, `nuRCADE.cpp::Setup3DEngine` calls `buildDirectionalFrames` once per clip and once per frame, registers the resulting textures with the world, and pushes the assembled `Sprite` into the engine. From that point on, switching from `idle` to `walk` is a one-line call from the actor system.
+Each non-death clip has 4 × 8 = 32 PNGs at 256 px (4 frames × 8 directions); the death clip is direction-agnostic (the brute collapses onto its side and the same frame is used regardless of viewing angle). The metadata file [`sheet_brute.sprite.json`](../../res/worlds/demo_embedded/sprites/sheet_brute/sheet_brute.sprite.json) is the source of truth for the editor and the engine alike. When the demo loads, `nuRCADE.cpp::Setup3DEngine` calls `buildDirectionalFrames` once per clip and once per frame, registers the resulting textures with the world, and adds the assembled `Sprite` to the scene's `SpriteCollection`. From that point on, switching from `idle` to `walk` is a one-line call from the actor system.
 
 ## X. Actor system, AI, and combat
 
@@ -721,7 +721,7 @@ The state machine is illustrated in Figure 14.
 4. **Attack at stopping distance.** When the actor reaches `stoppingDistanceCells` of the player, it enters `Attacking`: it stays put, turns to face the player exactly (`facingRadians = atan2(dy, dx)`), and switches the active animation to `attack` with `idle` as fallback. Sprites without an `attack` clip degrade gracefully to `idle`.
 5. **Combat.** A *melee* actor (`rangedAttack = false`) hurts the player by `attackDamage` once it is in stopping range and its `attackCooldownSeconds` has elapsed. A *ranged* actor stops at `attackRangeCells`, checks the player is inside `attackFovDegrees`, and fires a burst of `attackBurstShots` rounds spaced by `attackBurstPauseSeconds`, then waits out the cooldown. Player weapon fire reduces an actor's `health`; at zero the actor is marked `dead`, plays its non-looping `death` clip once, and stops participating in combat.
 6. **Patrol circuit.** When the player is not engaged and `patrolCircuit = true`, the actor walks along the cardinal directions inside `patrolRadius`, turning when it hits a solid or transparent wall. Direction is encoded as an integer 0–3 (east, south, west, north), and `kPatrolDirections` provides the unit vectors. Walking sets `facingRadians` so the directional sprite view matches the movement.
-7. **Animation tick.** Every branch calls `sprite->advanceAnimation(deltaSeconds)` so the multi-frame clips integrate time correctly. The demo's main loop additionally calls `RaycastEngine::advanceSpriteAnimations(deltaSeconds, actorSpriteIndices)` on the *remaining* sprites (those not driven by the actor system), so static decorative sprites also animate without double-stepping the actor-controlled ones.
+7. **Animation tick.** Every branch calls `sprite->advanceAnimation(deltaSeconds)` so the multi-frame clips integrate time correctly. The demo's main loop additionally calls `SpriteCollection::advanceAnimations(deltaSeconds, actorSpriteIndices)` on the *remaining* sprites (those not driven by the actor system), so static decorative sprites also animate without double-stepping the actor-controlled ones.
 
 ### X.1 The weapon-noise alert
 
@@ -961,15 +961,15 @@ TEST(ActorSystemTests, ChasingActorPlaysAttackAtStoppingDistance) {
     auto sprite = makeActorSprite();
     sprite.animations.push_back(
         SpriteAnimationClip("attack", DirectionalSpriteFrames({{4}}), {}, 110.0, true));
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(sprite);
+    SpriteCollection sprites;
+    sprites.add(sprite);
 
     std::vector<SpriteActor> actors = { makeChasingActor() };
     ActorSystem actorSystem;
-    actorSystem.update(engine, map, actors, 1.0);
+    actorSystem.update(player, sprites, map, actors, 1.0);
 
     EXPECT_EQ(ActorState::Idle, actors[0].state);
-    EXPECT_EQ("attack", engine.sprites()[0].activeAnimation);
+    EXPECT_EQ("attack", sprites.all()[0].activeAnimation);
 }
 ```
 

@@ -11,10 +11,13 @@
 // floating-point result), re-run the benchmark and update kGoldenFrameHash.
 
 #include "BenchmarkScene.h"
+#include "ColorKeyRoom.h"
 #include "RaycastEngine.h"
+#include "WorldJsonLoader.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 
 namespace {
@@ -26,13 +29,10 @@ uint64_t renderBenchmarkHash()
 {
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
-    RaycastEngine engine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        engine.addSprite(sprite);
-    }
+    RaycastEngine engine(bench::kScale);
 
-    const auto path = bench::cameraPath(engine.player(), bench::kRegressionFrames);
-    return bench::renderPathAndHash(engine, scene.map, path);
+    const auto path = bench::cameraPath(player, bench::kRegressionFrames);
+    return bench::renderPathAndHash(engine, player, scene.map, scene.sprites, path);
 }
 
 } // namespace
@@ -55,12 +55,9 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
 {
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
-    RaycastEngine engine(player, bench::kScale);
-    for (const auto& sprite : scene.sprites) {
-        engine.addSprite(sprite);
-    }
+    RaycastEngine engine(bench::kScale);
 
-    engine.renderToFrameBuffer(scene.map, bench::kProjResX, bench::kProjResY);
+    engine.renderToFrameBuffer({ player, scene.map, scene.sprites }, bench::kProjResX, bench::kProjResY);
 
     // A correctly rendered frame is neither blank nor a single flat color.
     const auto& fb = engine.frameBuffer();
@@ -78,4 +75,34 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
 
     const auto& profile = engine.lastRenderProfile();
     EXPECT_GE(profile.totalMs, 0.0);
+}
+
+TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
+{
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+
+    colorKeyRoom::installTextures(map);
+
+    constexpr int width = 96;
+    constexpr int height = 72;
+    const auto player = colorKeyRoom::makeCamera(width, height);
+    RaycastEngine engine(4096);
+    engine.setDepthShadingLevel(1.0);
+    const std::array sprites{ colorKeyRoom::makeSprite() };
+
+    engine.renderToFrameBuffer({ player, map, sprites }, width, height);
+
+    const auto& frame = engine.frameBuffer();
+    EXPECT_EQ(colorKeyRoom::kSpriteColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(colorKeyRoom::kPanelColor, frame.pixel(width / 2, height / 2 + 8));
+
+    engine.renderToFrameBuffer({ player, map }, width, height);
+    EXPECT_EQ(colorKeyRoom::kWallColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(colorKeyRoom::kPanelColor, frame.pixel(width / 2, height / 2 + 8));
+
+    EXPECT_TRUE(map.hasPlayerStart());
+    EXPECT_DOUBLE_EQ(3.25, map.getPlayerCellPos().first);
+    EXPECT_DOUBLE_EQ(1.25, map.getPlayerCellPos().second);
 }

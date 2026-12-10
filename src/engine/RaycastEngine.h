@@ -15,21 +15,18 @@
 #include "FrameBuffer.h"
 #include "MapCell.h"
 #include "RayCaster.h"
-#include "Sprite.h"
-#include "ViewWeapon.h"
+#include "RenderSceneView.h"
 #include "WorldMap.h"
 #include "Player.h"
 
 #pragma warning (disable: 4786)
 #include <math.h>
 #include <algorithm>
-#include <memory>
+#include <span>
 #include <vector>
 
 
 /* -------------------------------------------------------------------------- */
-
-class WorldMap;
 
 
 /* -------------------------------------------------------------------------- */
@@ -42,14 +39,7 @@ using Point2d = std::pair<double, double>;
 class RaycastEngine
 {
 public:
-    enum class SpriteCollisionMode {
-        PassThroughWalls,
-        BlockSolidWalls
-    };
-
-    RaycastEngine(Player& player, double scale) :
-        m_scale(scale),
-        m_player(player)
+    explicit RaycastEngine(double scale) : m_scale(scale)
     {
         m_ceilFloorShadingPar = m_scale / m_depthShadingPar;
     }
@@ -107,7 +97,7 @@ public:
     };
 
     void renderToFrameBuffer(
-        WorldMap& aMap,
+        const RenderSceneView& scene,
         uint32_t width,
         uint32_t height);
 
@@ -121,54 +111,6 @@ public:
 
     const ColumnDepthBuffer& columnDepthBuffer() const noexcept {
         return m_columnDepthBuffer;
-    }
-
-    void addSprite(Sprite sprite) {
-        m_sprites.push_back(std::move(sprite));
-    }
-
-    void clearSprites() noexcept {
-        m_sprites.clear();
-    }
-
-    const std::vector<Sprite>& sprites() const noexcept {
-        return m_sprites;
-    }
-
-    void setViewWeapon(ViewWeapon weapon);
-    void clearViewWeapon() noexcept;
-    ViewWeapon* viewWeapon() noexcept;
-    const ViewWeapon* viewWeapon() const noexcept;
-    void advanceViewWeapon(double deltaSeconds, bool playerIsMoving) noexcept;
-
-    Sprite* sprite(size_t spriteIndex) noexcept {
-        return spriteIndex < m_sprites.size() ? &m_sprites[spriteIndex] : nullptr;
-    }
-
-    const Sprite* sprite(size_t spriteIndex) const noexcept {
-        return spriteIndex < m_sprites.size() ? &m_sprites[spriteIndex] : nullptr;
-    }
-
-    void advanceSpriteAnimations(double deltaSeconds) noexcept;
-
-    void advanceSpriteAnimations(
-        double deltaSeconds,
-        const std::vector<size_t>& excludedSpriteIndices) noexcept;
-
-    bool moveSprite(
-        size_t spriteIndex,
-        double dx,
-        double dy,
-        const WorldMap& map,
-        SpriteCollisionMode collisionMode =
-            SpriteCollisionMode::BlockSolidWalls) noexcept;
-
-    Player& player() { 
-        return m_player; 
-    }
-
-    const Player& player() const noexcept {
-        return m_player;
     }
 
 private:
@@ -199,70 +141,60 @@ private:
     }
 
     void renderTranspWall(
-        WorldMap& aMap,
+        const Player& camera,
+        const WorldMap& aMap,
         bool render_internal_wall);
 
-    void renderSprites(WorldMap& map);
-    void renderViewWeapon();
-
-    double rayToRadians(int ray) const noexcept;
-
-    bool canPlaceSprite(
-        const Sprite& sprite,
-        double x,
-        double y,
+    void renderSprites(
+        const Player& camera,
         const WorldMap& map,
-        SpriteCollisionMode collisionMode) const noexcept;
+        std::span<const Sprite> sprites);
+    void renderViewWeapon(const Player& camera, const ViewWeapon& weapon);
 
-    Player m_player;
+    static double rayToRadians(const Player& camera, int ray) noexcept;
+
     FrameBuffer m_frameBuffer;
     RenderProfile m_lastProfile;
     ColumnDepthBuffer m_columnDepthBuffer;
     std::vector<double> m_opaquePixelDepthBuffer;
     std::vector<double> m_spritePixelDepthBuffer;
-    std::vector<Sprite> m_sprites;
-    std::unique_ptr<ViewWeapon> m_viewWeapon;
-
-    double getM(int ray) noexcept {
-        return(m_player.tan(ray));
-    }
-    
-    double getM1(int ray) noexcept {
-        return (m_player.invtan(ray));
-    }
 
     void vertint1st(
-        WorldMap& map, 
+        const Player& camera,
+        const WorldMap& map,
         int ray, 
         const double& M, 
         Point2d& point) const noexcept;
 
     void horzint1st(
-        WorldMap& map, 
+        const Player& camera,
+        const WorldMap& map,
         int ray, 
         const double& M1, 
         Point2d& point) const noexcept;
 
     void vertint(
-        WorldMap& map, 
+        const Player& camera,
+        const WorldMap& map,
         const Point2d& firstInt, 
         int ray, 
         const double& M, 
         Point2d& point) const noexcept;
 
     void horzint(
-        WorldMap& map, 
+        const Player& camera,
+        const WorldMap& map,
         const Point2d& firstInt, 
         int ray, 
         const double& M1, 
         Point2d& point) const noexcept;
 
-    double horzDist(const Point2d& h_inter, int ray) const noexcept {
-        return (h_inter.second - m_player.getY()) *m_player.invsin(ray);
+    double horzDist(const Player& camera, const Point2d& h_inter, int ray) const noexcept {
+        return (h_inter.second - camera.getY()) *camera.invsin(ray);
     }
 
-    double vertDist(const Point2d& v_inter, int ray) const noexcept {
-        return (v_inter.first - m_player.getX()) *m_player.invcos(ray);
+    double vertDist(const Player& camera, const Point2d& v_inter, int ray) const noexcept {
+        return (v_inter.first - camera.getX()) *camera.invcos(ray);
     }
 
     bool isInClientRect(const WorldMap& map, const Point2d& point) const noexcept {
@@ -270,11 +202,27 @@ private:
             point.second >= 0 && point.second <= map.getMaxY();
     }
 
-    Cell horzWall(WorldMap& map, const Point2d& point, int ray) const noexcept;
-    Cell vertWall(WorldMap& map, const Point2d& point, int ray) const noexcept;
+    Cell horzWall(
+        const Player& camera,
+        const WorldMap& map,
+        const Point2d& point,
+        int ray) const noexcept;
+    Cell vertWall(
+        const Player& camera,
+        const WorldMap& map,
+        const Point2d& point,
+        int ray) const noexcept;
 
-    Cell horzIntWall(WorldMap& map, const Point2d& point, int ray) const noexcept;
-    Cell vertIntWall(WorldMap& map, const Point2d& point, int ray) const noexcept;
+    Cell horzIntWall(
+        const Player& camera,
+        const WorldMap& map,
+        const Point2d& point,
+        int ray) const noexcept;
+    Cell vertIntWall(
+        const Player& camera,
+        const WorldMap& map,
+        const Point2d& point,
+        int ray) const noexcept;
 
     void shadingStretchBtl(
         int xDest, int yDest,

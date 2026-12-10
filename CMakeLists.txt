@@ -48,11 +48,13 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/RayCaster.cpp
     src/engine/RaycastEngine.cpp
     src/engine/SceneLoader.cpp
+    src/engine/SpriteCollection.cpp
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
     src/engine/ViewWeapon.cpp
     src/engine/WorldJsonLoader.cpp
+    src/engine/WorldMeshBuilder.cpp
     src/engine/WorldMap.cpp)
 
 set(NURCADE_ENGINE_HEADERS
@@ -64,8 +66,10 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/MapCell.h
     src/engine/RayCaster.h
     src/engine/RaycastEngine.h
+    src/engine/RenderSceneView.h
     src/engine/SceneLoader.h
     src/engine/Sprite.h
+    src/engine/SpriteCollection.h
     src/engine/SpriteManager.h
     src/engine/SpriteMetadataLoader.h
     src/engine/SpriteSet.h
@@ -74,6 +78,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/ViewWeapon.h
     src/engine/WorldBlock.h
     src/engine/WorldJsonLoader.h
+    src/engine/WorldMeshBuilder.h
     src/engine/WorldMap.h)
 
 set(NURCADE_WIN_SUPPORT_SOURCES
@@ -81,6 +86,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
     src/win/OggVorbisDecoder.cpp
+    src/win/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
     src/win/TextToSpeechPlayer.cpp
     src/win/WinFramePresenter.cpp
@@ -91,6 +97,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
     src/win/OggVorbisDecoder.h
+    src/win/OpenGLRenderer.h
     src/win/SoundEffectPlayer.h
     src/win/TextToSpeechPlayer.h
     src/win/WinFramePresenter.h
@@ -241,6 +248,7 @@ target_link_libraries(nuRCADEWinSupport PUBLIC
     ddraw
     dxguid
     d2d1
+    opengl32
     ole32
     mfplat
     mfreadwrite
@@ -635,6 +643,7 @@ if(BUILD_TESTING)
         tests/TextureTests.cpp
         tests/ViewWeaponTests.cpp
         tests/WorldJsonLoaderTests.cpp
+        tests/WorldMeshBuilderTests.cpp
         tests/BenchmarkScene.h)
 
     target_include_directories(nuRCADETests PRIVATE
@@ -666,6 +675,12 @@ if(BUILD_TESTING)
     target_link_libraries(nuRCADEBenchmark PRIVATE nuRCADEEngine)
     set_target_properties(nuRCADEBenchmark PROPERTIES FOLDER "Engine/Tests")
 
+    # Driver-dependent OpenGL rendering probe. Run it explicitly to capture a PNG.
+    add_executable(nuRCADEOpenGLPreview tests/OpenGLRoomPreview.cpp tests/OpaqueRoom.h)
+    target_compile_definitions(nuRCADEOpenGLPreview PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(nuRCADEOpenGLPreview PRIVATE nuRCADEWinSupport)
+    set_target_properties(nuRCADEOpenGLPreview PROPERTIES FOLDER "Engine/Tests")
+
     source_group("Tests" FILES
         tests/ActorSystemTests.cpp
         tests/ColumnDepthBufferTests.cpp
@@ -682,6 +697,7 @@ if(BUILD_TESTING)
         tests/TextureTests.cpp
         tests/ViewWeaponTests.cpp
         tests/WorldJsonLoaderTests.cpp
+        tests/WorldMeshBuilderTests.cpp
         tests/BenchmarkScene.h
         tests/RenderBenchmarkMain.cpp)
 endif()

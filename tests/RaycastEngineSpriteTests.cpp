@@ -1,5 +1,7 @@
 #include "RaycastEngine.h"
+#include "SpriteCollection.h"
 #include "SpriteProjection.h"
+#include "ViewWeapon.h"
 
 #include <gtest/gtest.h>
 
@@ -174,13 +176,14 @@ TEST(RaycastEngineSpriteTests, RendersDistantSpriteWithDepthShading)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 96.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
+    RaycastEngine engine(250000);
+    SpriteCollection sprites;
 
     auto sprite = makeTestSprite();
     sprite.x = 4096.0;
 
-    engine.addSprite(sprite);
-    engine.renderToFrameBuffer(map, 60, 40);
+    sprites.add(sprite);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundShadedSpritePixel = false;
     for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -207,10 +210,11 @@ TEST(RaycastEngineSpriteTests, LayerBrightnessScalesDistantSpriteColor)
     auto maxRenderedRed = [&](double brightness) {
         Player player(0, 0, 60, 60, 40);
         player.setPos({ 96.0, 96.0 });
-        RaycastEngine engine(player, 250000);
+        RaycastEngine engine(250000);
+        SpriteCollection sprites;
         engine.setBrightness(brightness);
-        engine.addSprite(sprite);
-        engine.renderToFrameBuffer(map, 60, 40);
+        sprites.add(sprite);
+        engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
         uint8_t maxRed = 0;
         for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -234,13 +238,14 @@ TEST(RaycastEngineSpriteTests, VisibleSpriteKeepsOpaqueColumnDepthUnchanged)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 96.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
+    RaycastEngine engine(250000);
+    SpriteCollection sprites;
 
     auto sprite = makeTestSprite();
     sprite.x = 4096.0;
 
-    engine.addSprite(sprite);
-    engine.renderToFrameBuffer(map, 60, 40);
+    sprites.add(sprite);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundOpaqueDepth = false;
     for (uint32_t column = 0; column < engine.columnDepthBuffer().width(); ++column) {
@@ -260,9 +265,9 @@ TEST(RaycastEngineSpriteTests, StructuredWallUsesFaceTextureForHitSide)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 96.0, 96.0 });
 
-    RaycastEngine engine(player, 4096);
+    RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(map, 60, 40);
+    engine.renderToFrameBuffer({ player, map }, 60, 40);
 
     bool foundWestFacePixel = false;
     bool foundDefaultFacePixel = false;
@@ -313,9 +318,9 @@ TEST(RaycastEngineSpriteTests, TransparentWallFacingOutOfMapIsNotProjected)
     player.setPos({ 96.0, 96.0 });
     player.setAlpha(player.deg360() - player.degHalfVisual());
 
-    RaycastEngine engine(player, 4096);
+    RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(map, 80, 50);
+    engine.renderToFrameBuffer({ player, map }, 80, 50);
 
     int warningPixels = 0;
     for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -333,14 +338,15 @@ TEST(RaycastEngineSpriteTests, SpriteColorKeyIgnoresUnusedAlphaByte)
     Player player(0, 0, 60, 60, 40);
     player.setPos({ 96.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
+    RaycastEngine engine(250000);
+    SpriteCollection sprites;
 
     auto sprite = makeTestSprite();
     sprite.x = 4096.0;
     sprite.transparentColor = makeColor(255, 0, 255);
 
-    engine.addSprite(sprite);
-    engine.renderToFrameBuffer(map, 60, 40);
+    sprites.add(sprite);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundSpritePixel = false;
     bool foundColorKeyPixel = false;
@@ -362,34 +368,32 @@ TEST(RaycastEngineSpriteTests, SpriteColorKeyIgnoresUnusedAlphaByte)
     EXPECT_FALSE(foundColorKeyPixel);
 }
 
-TEST(RaycastEngineSpriteTests, MovesSpriteWhenTargetCellIsOpen)
+TEST(SpriteCollectionTests, MovesSpriteWhenTargetCellIsOpen)
 {
     auto map = makeOpenMap();
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
+    SpriteCollection sprites;
 
-    engine.addSprite(makeTestSprite());
+    sprites.add(makeTestSprite());
 
-    EXPECT_TRUE(engine.moveSprite(0, 16.0, 0.0, map));
-    ASSERT_EQ(1u, engine.sprites().size());
-    EXPECT_DOUBLE_EQ(112.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_TRUE(sprites.move(0, 16.0, 0.0, map));
+    ASSERT_EQ(1u, sprites.all().size());
+    EXPECT_DOUBLE_EQ(112.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
-TEST(RaycastEngineSpriteTests, BlocksSpriteMovementIntoSolidWall)
+TEST(SpriteCollectionTests, BlocksSpriteMovementIntoSolidWall)
 {
     auto map = makeBlockedMap();
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
+    SpriteCollection sprites;
 
-    engine.addSprite(makeTestSprite());
+    sprites.add(makeTestSprite());
 
-    EXPECT_FALSE(engine.moveSprite(0, 40.0, 0.0, map));
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_FALSE(sprites.move(0, 40.0, 0.0, map));
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
-TEST(RaycastEngineSpriteTests, BlocksSpriteCornerClippingNearOpenDoor)
+TEST(SpriteCollectionTests, BlocksSpriteCornerClippingNearOpenDoor)
 {
     const Cell cells[] = {
         kEmpty, kEmpty, kEmpty,
@@ -407,41 +411,38 @@ TEST(RaycastEngineSpriteTests, BlocksSpriteCornerClippingNearOpenDoor)
     sprite.y = 96.0;
     sprite.collisionRadius = 18.0;
 
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
-    engine.addSprite(sprite);
+    SpriteCollection sprites;
+    sprites.add(sprite);
 
-    EXPECT_FALSE(engine.moveSprite(0, 28.0, 28.0, map));
-    ASSERT_EQ(1u, engine.sprites().size());
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+    EXPECT_FALSE(sprites.move(0, 28.0, 28.0, map));
+    ASSERT_EQ(1u, sprites.all().size());
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
-TEST(RaycastEngineSpriteTests, CanMoveSpriteThroughWallsWhenCollisionIsDisabled)
+TEST(SpriteCollectionTests, CanMoveSpriteThroughWallsWhenCollisionIsDisabled)
 {
     auto map = makeBlockedMap();
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
+    SpriteCollection sprites;
 
-    engine.addSprite(makeTestSprite());
+    sprites.add(makeTestSprite());
 
-    EXPECT_TRUE(engine.moveSprite(
+    EXPECT_TRUE(sprites.move(
         0,
         40.0,
         0.0,
         map,
-        RaycastEngine::SpriteCollisionMode::PassThroughWalls));
-    EXPECT_DOUBLE_EQ(136.0, engine.sprites()[0].x);
-    EXPECT_DOUBLE_EQ(96.0, engine.sprites()[0].y);
+        SpriteCollection::CollisionMode::PassThroughWalls));
+    EXPECT_DOUBLE_EQ(136.0, sprites.all()[0].x);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].y);
 }
 
-TEST(RaycastEngineSpriteTests, RejectsInvalidSpriteIndex)
+TEST(SpriteCollectionTests, RejectsInvalidSpriteIndex)
 {
     auto map = makeOpenMap();
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
+    SpriteCollection sprites;
 
-    EXPECT_FALSE(engine.moveSprite(0, 1.0, 0.0, map));
+    EXPECT_FALSE(sprites.move(0, 1.0, 0.0, map));
 }
 
 TEST(RaycastEngineSpriteTests, SpriteTexturesCanUseKeysBeyondPackedCellRange)
@@ -459,25 +460,24 @@ TEST(RaycastEngineSpriteTests, SpriteTexturesCanUseKeysBeyondPackedCellRange)
     EXPECT_EQ(makeColor(220, 32, 32), spriteTexture->getPixel(0, 0));
 }
 
-TEST(RaycastEngineSpriteTests, AdvancesSpriteAnimationsExceptExcludedActors)
+TEST(SpriteCollectionTests, AdvancesSpriteAnimationsExceptExcludedActors)
 {
-    Player player(0, 0, 60, 60, 40);
-    RaycastEngine engine(player, 250000);
+    SpriteCollection sprites;
 
-    engine.addSprite(makeAnimatedSprite(10, 20));
-    engine.addSprite(makeAnimatedSprite(30, 40));
+    sprites.add(makeAnimatedSprite(10, 20));
+    sprites.add(makeAnimatedSprite(30, 40));
 
-    engine.advanceSpriteAnimations(0.11, std::vector<size_t>{ 1 });
+    sprites.advanceAnimations(0.11, std::vector<size_t>{ 1 });
 
-    ASSERT_EQ(2u, engine.sprites().size());
-    EXPECT_EQ(1u, engine.sprites()[0].animationFrameIndex);
-    EXPECT_EQ(0u, engine.sprites()[1].animationFrameIndex);
+    ASSERT_EQ(2u, sprites.all().size());
+    EXPECT_EQ(1u, sprites.all()[0].animationFrameIndex);
+    EXPECT_EQ(0u, sprites.all()[1].animationFrameIndex);
 
-    ASSERT_NE(nullptr, engine.sprites()[0].activeFrames().frameForView(0));
-    EXPECT_EQ(20u, engine.sprites()[0].activeFrames().frameForView(0)->textureKey);
+    ASSERT_NE(nullptr, sprites.all()[0].activeFrames().frameForView(0));
+    EXPECT_EQ(20u, sprites.all()[0].activeFrames().frameForView(0)->textureKey);
 
-    ASSERT_NE(nullptr, engine.sprites()[1].activeFrames().frameForView(0));
-    EXPECT_EQ(30u, engine.sprites()[1].activeFrames().frameForView(0)->textureKey);
+    ASSERT_NE(nullptr, sprites.all()[1].activeFrames().frameForView(0));
+    EXPECT_EQ(30u, sprites.all()[1].activeFrames().frameForView(0)->textureKey);
 }
 
 TEST(RaycastEngineSpriteTests, PlayerSlopeIsClampedToAvoidExtremeTilt)
@@ -547,9 +547,9 @@ TEST(RaycastEngineSpriteTests, FloorAndCeilingProjectionFollowPlayerHeight)
     player.setAlpha(player.deg360() - player.degHalfVisual());
     player.setCenterProj(0.75);
 
-    RaycastEngine engine(player, 1600);
+    RaycastEngine engine(1600);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(map, 80, 50);
+    engine.renderToFrameBuffer({ player, map }, 80, 50);
 
     // Center ray faces east. At screen y=40 the floor sample distance must use
     // camera height above the floor: 1600 * 0.75 / (25 - 10) = 80, x = 176.
@@ -576,11 +576,13 @@ TEST(RaycastEngineSpriteTests, ViewWeaponUsesProjectionViewportForPlacement)
     WorldMap map;
     ASSERT_TRUE(map.setCells(cells, 3, 3));
     map.resizeCell(64, 64);
+    const auto skyColor = makeColor(14, 28, 42);
+    map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, makeFilledTexture(skyColor));
 
     Player player(0, 0, 60, 80, 50);
     player.setPos({ 96.0, 96.0 });
 
-    RaycastEngine engine(player, 250000);
+    RaycastEngine engine(250000);
 
     ViewWeapon weapon;
     ViewWeapon::Animation idle;
@@ -592,9 +594,11 @@ TEST(RaycastEngineSpriteTests, ViewWeaponUsesProjectionViewportForPlacement)
     weapon.setAnchor(0.5, 1.0);
     ASSERT_TRUE(weapon.setAnimation("idle"));
 
-    engine.setViewWeapon(std::move(weapon));
-    engine.renderToFrameBuffer(map, 160, 100);
+    engine.renderToFrameBuffer({ player, map, {}, &weapon }, 160, 100);
 
     EXPECT_EQ(makeColor(22, 44, 66), engine.frameBuffer().pixel(40, 45));
     EXPECT_NE(makeColor(22, 44, 66), engine.frameBuffer().pixel(80, 95));
+
+    engine.renderToFrameBuffer({ player, map }, 160, 100);
+    EXPECT_EQ(skyColor, engine.frameBuffer().pixel(40, 45));
 }

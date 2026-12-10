@@ -1,0 +1,1101 @@
+// This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
+// Licensed under the MIT License. See COPYING file in the project root.
+
+#include "OpenGLRenderer.h"
+#include "FrameBuffer.h"
+#include "Player.h"
+#include "RenderSceneView.h"
+#include "ViewWeapon.h"
+#include "WorldMap.h"
+#include "WorldMeshBuilder.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <gl/GL.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
+#include <stdexcept>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+constexpr GLenum kVertexShader = 0x8B31;
+constexpr GLenum kFragmentShader = 0x8B30;
+constexpr GLenum kCompileStatus = 0x8B81;
+constexpr GLenum kLinkStatus = 0x8B82;
+constexpr GLenum kArrayBuffer = 0x8892;
+constexpr GLenum kElementArrayBuffer = 0x8893;
+constexpr GLenum kStaticDraw = 0x88E4;
+constexpr GLenum kStreamDraw = 0x88E0;
+constexpr GLenum kBgra = 0x80E1;
+constexpr GLenum kFramebuffer = 0x8D40;
+constexpr GLenum kRenderbuffer = 0x8D41;
+constexpr GLenum kColorAttachment = 0x8CE0;
+constexpr GLenum kDepthAttachment = 0x8D00;
+constexpr GLenum kDepthComponent24 = 0x81A6;
+constexpr GLenum kFramebufferComplete = 0x8CD5;
+constexpr GLenum kTexture0 = 0x84C0;
+constexpr GLenum kTexture1 = 0x84C1;
+constexpr GLenum kTexture2 = 0x84C2;
+
+template<class Proc>
+Proc loadGlProc(const char* name)
+{
+    const auto proc = wglGetProcAddress(name);
+    const auto address = reinterpret_cast<std::uintptr_t>(proc);
+    if (address <= 3 || address == ~std::uintptr_t{0}) {
+        throw std::runtime_error(std::string("OpenGL procedure is unavailable: ") + name);
+    }
+    return reinterpret_cast<Proc>(proc);
+}
+
+class WglContext {
+public:
+    WglContext()
+    {
+        try {
+            create();
+        }
+        catch (...) {
+            release();
+            throw;
+        }
+    }
+    WglContext(const WglContext&) = delete;
+    WglContext& operator=(const WglContext&) = delete;
+
+    ~WglContext() { release(); }
+
+    void activate() const
+    {
+        if (wglGetCurrentContext() != m_context && !wglMakeCurrent(m_dc, m_context)) {
+            throw std::runtime_error("Could not activate the OpenGL context.");
+        }
+    }
+
+    void resize(int width, int height)
+    {
+        if (width == m_width && height == m_height) {
+            return;
+        }
+        if (!SetWindowPos(m_window, nullptr, 0, 0, width, height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) {
+            throw std::runtime_error("Could not resize the OpenGL surface.");
+        }
+        m_width = width;
+        m_height = height;
+    }
+
+private:
+    void release() noexcept
+    {
+        if (m_context) {
+            wglMakeCurrent(nullptr, nullptr);
+            wglDeleteContext(m_context);
+        }
+        if (m_dc) {
+            ReleaseDC(m_window, m_dc);
+        }
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+    }
+
+    void create()
+    {
+        constexpr wchar_t className[] = L"NuRcadeOpenGLSurface";
+        const auto instance = GetModuleHandleW(nullptr);
+        WNDCLASSW windowClass{};
+        windowClass.style = CS_OWNDC;
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.hInstance = instance;
+        windowClass.lpszClassName = className;
+        if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            throw std::runtime_error("Could not register the hidden OpenGL window.");
+        }
+        m_window = CreateWindowExW(0, className, L"nuRCADE OpenGL surface",
+            WS_POPUP, 0, 0, m_width, m_height, nullptr, nullptr, instance, nullptr);
+        if (!m_window || !(m_dc = GetDC(m_window))) {
+            throw std::runtime_error("Could not create the hidden OpenGL window.");
+        }
+
+        PIXELFORMATDESCRIPTOR format{};
+        format.nSize = sizeof(format);
+        format.nVersion = 1;
+        format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+        format.iPixelType = PFD_TYPE_RGBA;
+        format.cColorBits = 32;
+        format.cDepthBits = 24;
+        const int chosen = ChoosePixelFormat(m_dc, &format);
+        if (!chosen || !SetPixelFormat(m_dc, chosen, &format)) {
+            throw std::runtime_error("Could not set the OpenGL pixel format.");
+        }
+
+        m_context = wglCreateContext(m_dc);
+        if (!m_context || !wglMakeCurrent(m_dc, m_context)) {
+            throw std::runtime_error("Could not start WGL.");
+        }
+
+        using CreateContext = HGLRC (WINAPI*)(HDC, HGLRC, const int*);
+        const auto createContext = loadGlProc<CreateContext>("wglCreateContextAttribsARB");
+        constexpr int majorVersion = 0x2091;
+        constexpr int minorVersion = 0x2092;
+        constexpr int profileMask = 0x9126;
+        constexpr int coreProfile = 0x0001;
+        const int attributes[]{ majorVersion, 3, minorVersion, 3, profileMask, coreProfile, 0 };
+        const auto core = createContext(m_dc, nullptr, attributes);
+        if (!core) {
+            throw std::runtime_error("The driver could not create an OpenGL 3.3 core context.");
+        }
+        if (!wglMakeCurrent(m_dc, core)) {
+            wglDeleteContext(core);
+            throw std::runtime_error("Could not activate the OpenGL core context.");
+        }
+        wglDeleteContext(m_context);
+        m_context = core;
+    }
+
+    int m_width = 1;
+    int m_height = 1;
+    HWND m_window = nullptr;
+    HDC m_dc = nullptr;
+    HGLRC m_context = nullptr;
+};
+
+template<class Result, class... Args>
+using GlProc = Result (APIENTRY*)(Args...);
+
+struct OpenGLFunctions {
+    GlProc<GLuint, GLenum> createShader = loadGlProc<decltype(createShader)>("glCreateShader");
+    GlProc<void, GLuint, GLsizei, const char* const*, const GLint*> shaderSource =
+        loadGlProc<decltype(shaderSource)>("glShaderSource");
+    GlProc<void, GLuint> compileShader = loadGlProc<decltype(compileShader)>("glCompileShader");
+    GlProc<void, GLuint, GLenum, GLint*> getShaderiv = loadGlProc<decltype(getShaderiv)>("glGetShaderiv");
+    GlProc<void, GLuint, GLsizei, GLsizei*, char*> getShaderInfoLog =
+        loadGlProc<decltype(getShaderInfoLog)>("glGetShaderInfoLog");
+    GlProc<void, GLuint> deleteShader = loadGlProc<decltype(deleteShader)>("glDeleteShader");
+    GlProc<GLuint> createProgram = loadGlProc<decltype(createProgram)>("glCreateProgram");
+    GlProc<void, GLuint, GLuint> attachShader = loadGlProc<decltype(attachShader)>("glAttachShader");
+    GlProc<void, GLuint> linkProgram = loadGlProc<decltype(linkProgram)>("glLinkProgram");
+    GlProc<void, GLuint, GLenum, GLint*> getProgramiv = loadGlProc<decltype(getProgramiv)>("glGetProgramiv");
+    GlProc<void, GLuint, GLsizei, GLsizei*, char*> getProgramInfoLog =
+        loadGlProc<decltype(getProgramInfoLog)>("glGetProgramInfoLog");
+    GlProc<void, GLuint> deleteProgram = loadGlProc<decltype(deleteProgram)>("glDeleteProgram");
+    GlProc<void, GLuint> useProgram = loadGlProc<decltype(useProgram)>("glUseProgram");
+    GlProc<GLint, GLuint, const char*> getUniformLocation =
+        loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
+    GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
+    GlProc<void, GLint, GLint, GLint> uniform2i = loadGlProc<decltype(uniform2i)>("glUniform2i");
+    GlProc<void, GLint, GLint, GLint, GLint, GLint> uniform4i = loadGlProc<decltype(uniform4i)>("glUniform4i");
+    GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
+    GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
+    GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
+    GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
+        loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
+    GlProc<void, GLsizei, GLuint*> genVertexArrays = loadGlProc<decltype(genVertexArrays)>("glGenVertexArrays");
+    GlProc<void, GLuint> bindVertexArray = loadGlProc<decltype(bindVertexArray)>("glBindVertexArray");
+    GlProc<void, GLsizei, const GLuint*> deleteVertexArrays =
+        loadGlProc<decltype(deleteVertexArrays)>("glDeleteVertexArrays");
+    GlProc<void, GLsizei, GLuint*> genBuffers = loadGlProc<decltype(genBuffers)>("glGenBuffers");
+    GlProc<void, GLenum, GLuint> bindBuffer = loadGlProc<decltype(bindBuffer)>("glBindBuffer");
+    GlProc<void, GLenum, std::ptrdiff_t, const void*, GLenum> bufferData =
+        loadGlProc<decltype(bufferData)>("glBufferData");
+    GlProc<void, GLsizei, const GLuint*> deleteBuffers = loadGlProc<decltype(deleteBuffers)>("glDeleteBuffers");
+    GlProc<void, GLuint> enableVertexAttribArray =
+        loadGlProc<decltype(enableVertexAttribArray)>("glEnableVertexAttribArray");
+    GlProc<void, GLuint, GLint, GLenum, GLboolean, GLsizei, const void*> vertexAttribPointer =
+        loadGlProc<decltype(vertexAttribPointer)>("glVertexAttribPointer");
+    GlProc<void, GLsizei, GLuint*> genFramebuffers =
+        loadGlProc<decltype(genFramebuffers)>("glGenFramebuffers");
+    GlProc<void, GLenum, GLuint> bindFramebuffer =
+        loadGlProc<decltype(bindFramebuffer)>("glBindFramebuffer");
+    GlProc<void, GLenum, GLenum, GLenum, GLuint, GLint> framebufferTexture2D =
+        loadGlProc<decltype(framebufferTexture2D)>("glFramebufferTexture2D");
+    GlProc<GLenum, GLenum> checkFramebufferStatus =
+        loadGlProc<decltype(checkFramebufferStatus)>("glCheckFramebufferStatus");
+    GlProc<void, GLsizei, const GLuint*> deleteFramebuffers =
+        loadGlProc<decltype(deleteFramebuffers)>("glDeleteFramebuffers");
+    GlProc<void, GLsizei, GLuint*> genRenderbuffers =
+        loadGlProc<decltype(genRenderbuffers)>("glGenRenderbuffers");
+    GlProc<void, GLenum, GLuint> bindRenderbuffer =
+        loadGlProc<decltype(bindRenderbuffer)>("glBindRenderbuffer");
+    GlProc<void, GLenum, GLenum, GLsizei, GLsizei> renderbufferStorage =
+        loadGlProc<decltype(renderbufferStorage)>("glRenderbufferStorage");
+    GlProc<void, GLenum, GLenum, GLenum, GLuint> framebufferRenderbuffer =
+        loadGlProc<decltype(framebufferRenderbuffer)>("glFramebufferRenderbuffer");
+    GlProc<void, GLsizei, const GLuint*> deleteRenderbuffers =
+        loadGlProc<decltype(deleteRenderbuffers)>("glDeleteRenderbuffers");
+    GlProc<void, GLenum> activeTexture = loadGlProc<decltype(activeTexture)>("glActiveTexture");
+    GlProc<void, GLenum, GLenum, GLenum, GLenum> blendFuncSeparate =
+        loadGlProc<decltype(blendFuncSeparate)>("glBlendFuncSeparate");
+};
+
+struct GpuTexture {
+    GLuint name = 0;
+    bool hasAlpha = false;
+    bool hasPartialAlpha = false;
+};
+
+enum class ShadingDistance : GLint {
+    Wall,
+    Horizontal,
+    Sprite,
+};
+
+struct WorldDraw {
+    WorldMeshQuad quad;
+    float centerX;
+    float centerZ;
+    ShadingDistance shadingDistance;
+};
+
+using Billboard = std::array<WorldMeshVertex, 4>;
+
+enum class AlphaMode : GLint {
+    Opaque,
+    ColorKey,
+    TextureAlpha,
+};
+
+enum class OverlayMode : GLint {
+    None,
+    Opaque,
+    TextureAlpha,
+};
+
+struct DrawMaterial {
+    GLuint albedo;
+    AlphaMode alphaMode;
+    Color colorKey;
+    GLuint overlay;
+    OverlayMode overlayMode;
+    ShadingDistance shadingDistance;
+};
+
+DrawMaterial makeMaterial(
+    const GpuTexture& base, bool cutout, const GpuTexture* overlay, ShadingDistance shadingDistance, Color colorKey = 0)
+{
+    auto alphaMode = AlphaMode::Opaque;
+    if (cutout) {
+        alphaMode = base.hasAlpha ? AlphaMode::TextureAlpha : AlphaMode::ColorKey;
+    }
+    auto overlayMode = OverlayMode::None;
+    if (overlay) {
+        overlayMode = overlay->hasAlpha ? OverlayMode::TextureAlpha : OverlayMode::Opaque;
+    }
+    return { base.name, alphaMode, colorKey, overlay ? overlay->name : 0, overlayMode, shadingDistance };
+}
+
+struct BlendedDraw {
+    float depth;
+    DrawMaterial material;
+    std::variant<std::size_t, Billboard> geometry;
+};
+
+struct ShaderProgram {
+    GLuint vertex = 0;
+    GLuint fragment = 0;
+    GLuint name = 0;
+
+    void release(const OpenGLFunctions& gl) const noexcept
+    {
+        if (name) gl.deleteProgram(name);
+        if (fragment) gl.deleteShader(fragment);
+        if (vertex) gl.deleteShader(vertex);
+    }
+};
+
+struct DrawResources {
+    const OpenGLFunctions& gl;
+    ShaderProgram worldProgram;
+    ShaderProgram compositeProgram;
+    GLuint worldFramebuffer = 0;
+    GLuint worldColor = 0;
+    GLuint worldDepth = 0;
+    int targetWidth = 0;
+    int targetHeight = 0;
+    GLuint vertexArray = 0;
+    std::array<GLuint, 2> buffers{};
+    GLuint spriteVertexArray = 0;
+    GLuint spriteBuffer = 0;
+    GLuint weaponTexture = 0;
+    std::shared_ptr<const Texture> weaponFrame;
+    std::unordered_map<MapCell::TextureResourceKey, GpuTexture> textures;
+
+    void clearTextures() noexcept
+    {
+        for (const auto& entry : textures) {
+            glDeleteTextures(1, &entry.second.name);
+        }
+        textures.clear();
+    }
+
+    void bindWorldTarget(int width, int height)
+    {
+        gl.bindFramebuffer(kFramebuffer, worldFramebuffer);
+        if (width == targetWidth && height == targetHeight) {
+            return;
+        }
+        glBindTexture(GL_TEXTURE_2D, worldColor);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        gl.bindRenderbuffer(kRenderbuffer, worldDepth);
+        gl.renderbufferStorage(kRenderbuffer, kDepthComponent24, width, height);
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL world framebuffer.");
+        }
+        targetWidth = width;
+        targetHeight = height;
+    }
+
+    void bindWeaponTexture(const std::shared_ptr<const Texture>& texture)
+    {
+        if (!weaponTexture) {
+            glGenTextures(1, &weaponTexture);
+            glBindTexture(GL_TEXTURE_2D, weaponTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        }
+        else {
+            glBindTexture(GL_TEXTURE_2D, weaponTexture);
+        }
+        if (weaponFrame == texture) {
+            return;
+        }
+
+        if (weaponFrame && weaponFrame->width() == texture->width() && weaponFrame->height() == texture->height()) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, texture->width(), texture->height(),
+                kBgra, GL_UNSIGNED_BYTE, texture->pixels());
+        }
+        else {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
+                kBgra, GL_UNSIGNED_BYTE, texture->pixels());
+        }
+        weaponFrame = texture;
+    }
+
+    ~DrawResources()
+    {
+        gl.useProgram(0);
+        clearTextures();
+        glDeleteTextures(1, &weaponTexture);
+        gl.deleteFramebuffers(1, &worldFramebuffer);
+        gl.deleteRenderbuffers(1, &worldDepth);
+        glDeleteTextures(1, &worldColor);
+        gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
+        gl.deleteVertexArrays(1, &vertexArray);
+        gl.deleteBuffers(1, &spriteBuffer);
+        gl.deleteVertexArrays(1, &spriteVertexArray);
+        compositeProgram.release(gl);
+        worldProgram.release(gl);
+    }
+};
+
+std::pair<float, float> cameraHeading(const Player& camera)
+{
+    const auto unit = 2.0 * std::numbers::pi / camera.deg360();
+    const auto yaw = (camera.getAlpha() + camera.degHalfVisual()) * unit;
+    return { static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)) };
+}
+
+struct CameraProjection {
+    float focalX;
+    float focalY;
+    float horizon;
+    float firstRayAngle;
+    float rayAngleStep;
+};
+
+CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale, int width)
+{
+    const auto& camera = view.camera;
+    const auto angleUnit = 2.0 * std::numbers::pi / camera.deg360();
+    const auto halfVisual = camera.degHalfVisual();
+    const auto projectionWidth = camera.getXProjRes();
+    const auto projectionHeight = camera.getYProjRes();
+    const auto outerRay = std::max(halfVisual, projectionWidth - halfVisual);
+    const auto horizonRow = (projectionHeight + camera.getSlope()) / 2;
+    return {
+        static_cast<float>(1.0 / std::tan(outerRay * angleUnit)),
+        static_cast<float>(2.0 * wallProjectionScale / view.map.getCellDy() / projectionHeight),
+        1.0f - 2.0f * horizonRow / projectionHeight,
+        static_cast<float>(-halfVisual * angleUnit),
+        static_cast<float>(angleUnit * projectionWidth / width),
+    };
+}
+
+std::array<GLfloat, 16> worldToClip(
+    const RenderSceneView& view, std::pair<float, float> heading, const CameraProjection& projection)
+{
+    const auto& camera = view.camera;
+    const auto [forwardX, forwardZ] = heading;
+    const auto focalX = projection.focalX;
+    const auto focalY = projection.focalY;
+    const auto horizon = projection.horizon;
+    const auto [x, z] = camera.getPosition();
+    const auto y = view.map.getCellDy() * camera.getCenterProj();
+    const auto along = static_cast<float>(forwardX * x + forwardZ * z);
+    const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
+    constexpr float nearPlane = 0.5f;
+    const auto farPlane = 2.0f * std::hypot(
+        static_cast<float>(view.map.getMaxX()), static_cast<float>(view.map.getMaxY()));
+    const auto depthScale = (farPlane + nearPlane) / (farPlane - nearPlane);
+    const auto depthOffset = -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
+
+    // Column-major matrix. The clip W is the distance along the camera heading.
+    return {{
+        -forwardZ * focalX, forwardX * horizon, forwardX * depthScale, forwardX,
+        0, focalY, 0, 0,
+        forwardX * focalX, forwardZ * horizon, forwardZ * depthScale, forwardZ,
+        -across * focalX, -static_cast<float>(y) * focalY - along * horizon, depthOffset - along * depthScale, -along,
+    }};
+}
+
+void compileShader(const OpenGLFunctions& gl, GLuint& shader, GLenum type, const char* source)
+{
+    shader = gl.createShader(type);
+    gl.shaderSource(shader, 1, &source, nullptr);
+    gl.compileShader(shader);
+    GLint status = GL_FALSE;
+    gl.getShaderiv(shader, kCompileStatus, &status);
+    if (!status) {
+        std::array<char, 2048> log{};
+        gl.getShaderInfoLog(shader, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        throw std::runtime_error(std::string("Shader compilation failed: ") + log.data());
+    }
+}
+
+void linkProgram(const OpenGLFunctions& gl, ShaderProgram& program, const char* vertexSource, const char* fragmentSource)
+{
+    compileShader(gl, program.vertex, kVertexShader, vertexSource);
+    compileShader(gl, program.fragment, kFragmentShader, fragmentSource);
+    program.name = gl.createProgram();
+    gl.attachShader(program.name, program.vertex);
+    gl.attachShader(program.name, program.fragment);
+    gl.linkProgram(program.name);
+    GLint status = GL_FALSE;
+    gl.getProgramiv(program.name, kLinkStatus, &status);
+    if (!status) {
+        std::array<char, 2048> log{};
+        gl.getProgramInfoLog(program.name, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        throw std::runtime_error(std::string("Shader program link failed: ") + log.data());
+    }
+}
+
+void linkWorldProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec2 uv;
+uniform mat4 worldToClip;
+uniform vec2 cameraXZ;
+out vec2 texcoord;
+out vec2 cameraOffset;
+void main() {
+    gl_Position = worldToClip * vec4(position, 1.0);
+    texcoord = uv;
+    cameraOffset = position.xz - cameraXZ;
+})";
+    constexpr auto fragmentSource = R"(#version 330 core
+in vec2 texcoord;
+in vec2 cameraOffset;
+uniform sampler2D albedo;
+uniform sampler2D overlayTexture;
+uniform int alphaMode;
+uniform int overlayMode;
+uniform bool translucentPass;
+uniform vec3 colorKey;
+uniform int shadingDistance;
+uniform float brightness;
+uniform float inverseDepthShading;
+uniform float projectionScale;
+uniform float minWallDistance;
+out vec4 color;
+
+float distanceLight() {
+    float depth = 1.0 / gl_FragCoord.w;
+    float projectedHeight;
+    if (shadingDistance == 0) {
+        // Walls use the projected height rounded down to whole rows.
+        if (alphaMode == 0) {
+            depth *= max(1.0, minWallDistance / max(length(cameraOffset), 0.001));
+        }
+        projectedHeight = floor(projectionScale / depth);
+    } else if (shadingDistance == 1) {
+        projectedHeight = projectionScale / max(length(cameraOffset), 0.001);
+    } else {
+        projectedHeight = projectionScale / max(depth, 1.0);
+    }
+    return min(1.0, projectedHeight * inverseDepthShading);
+}
+
+void main() {
+    vec4 texel = texture(albedo, texcoord);
+    if (alphaMode == 0) {
+        texel.a = 1.0;
+    } else if (alphaMode == 1) {
+        bool keyed = all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)));
+        texel.a = keyed ? 0.0 : 1.0;
+    }
+
+    if (overlayMode != 0) {
+        // The ray caster tiles an overlay using the base texture's pixel coordinates.
+        ivec2 pixel = ivec2(texcoord * vec2(textureSize(albedo, 0)));
+        vec4 overlay = texelFetch(overlayTexture, pixel % textureSize(overlayTexture, 0), 0);
+        if (overlayMode == 1) {
+            overlay.a = 1.0;
+        }
+        if (overlay.a > 0.0) {
+            // Overlay coverage replaces a hole and produces an opaque mix over a base texel.
+            texel = texel.a == 0.0 ? overlay : vec4(mix(texel.rgb, overlay.rgb, overlay.a), 1.0);
+        }
+    }
+
+    if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
+        discard;
+    }
+    if (brightness != 1.0 || inverseDepthShading > 0.0) {
+        float light = brightness;
+        if (inverseDepthShading > 0.0) {
+            light *= distanceLight();
+        }
+        texel.rgb = floor(clamp(texel.rgb * light, 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
+    }
+    color = texel;
+})";
+
+    linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource);
+}
+
+void linkCompositeProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+const vec2 corners[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
+void main() {
+    gl_Position = vec4(corners[gl_VertexID], 0, 1);
+}
+)";
+    constexpr auto fragmentSource = R"(#version 330 core
+uniform sampler2D worldColor;
+uniform sampler2D panorama;
+uniform sampler2D weaponFrame;
+uniform ivec4 weaponRect;
+uniform ivec2 weaponViewport;
+uniform bool weaponHasAlpha;
+uniform int hasPanorama;
+uniform int rayOffset;
+uniform int projectionWidth;
+uniform float focalX;
+uniform float firstRayAngle;
+uniform float rayAngleStep;
+out vec4 color;
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 frameSize = textureSize(worldColor, 0);
+    ivec2 screenPixel = ivec2(pixel.x, frameSize.y - 1 - pixel.y);
+
+    // The ray caster advances by a constant angle for every column.
+    float angle = firstRayAngle + rayAngleStep * float(pixel.x);
+    float sourceX = (0.5 + 0.5 * focalX * tan(angle)) * float(frameSize.x);
+    int column = clamp(int(sourceX), 0, frameSize.x - 1);
+    vec4 world = texelFetch(worldColor, ivec2(column, pixel.y), 0);
+
+    vec3 background = vec3(0.06, 0.08, 0.1);
+    if (world.a < 1.0 && hasPanorama != 0) {
+        // The panorama follows Texture::fillBuffer in the final viewport.
+        ivec2 skySize = textureSize(panorama, 0);
+        int x = (pixel.x + rayOffset) % min(projectionWidth, skySize.x);
+        int y = screenPixel.y % skySize.y;
+        background = texelFetch(panorama, ivec2(x, y), 0).rgb;
+    }
+
+    vec3 surface = world.rgb + (1.0 - world.a) * background;
+    ivec2 local = screenPixel - weaponRect.xy;
+    if (all(lessThan(screenPixel, weaponViewport)) && all(greaterThanEqual(local, ivec2(0)))
+        && all(lessThan(local, weaponRect.zw))) {
+        // Match the software renderer's integer texel selection and alpha blend.
+        ivec2 source = local * textureSize(weaponFrame, 0) / weaponRect.zw;
+        ivec4 texel = ivec4(round(texelFetch(weaponFrame, source, 0) * 255.0));
+        int alpha = weaponHasAlpha ? texel.a : (any(notEqual(texel, ivec4(0))) ? 255 : 0);
+        if (alpha > 0) {
+            ivec3 under = ivec3(round(clamp(surface, 0.0, 1.0) * 255.0));
+            surface = vec3((texel.rgb * alpha + under * (255 - alpha)) / 255) / 255.0;
+        }
+    }
+    color = vec4(surface, 1.0);
+}
+)";
+    linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
+}
+
+WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshQuad& quad)
+{
+    if (!quad.doorFace) {
+        return { quad.textureKey, 0 };
+    }
+
+    const auto& face = *quad.doorFace;
+    const auto* block = map.blockAtCell(face.row, face.column);
+    if (!block || face.spanIndex >= block->walls.size()) {
+        return { quad.textureKey, 0 };
+    }
+    return map.textureLayerForWallSpanAt(
+        face.row, face.column, block->walls[face.spanIndex], face.face, face.interior);
+}
+
+const GpuTexture* loadWorldTexture(
+    DrawResources& resources,
+    const WorldMap& map,
+    MapCell::TextureResourceKey key)
+{
+    const auto found = resources.textures.find(key);
+    if (found != resources.textures.end()) {
+        return &found->second;
+    }
+
+    const auto* texture = map.getTexture(key);
+    if (!texture || texture->empty()) {
+        return nullptr;
+    }
+
+    auto& cached = resources.textures[key];
+    cached.hasAlpha = texture->hasAlpha();
+    if (cached.hasAlpha) {
+        const auto* pixels = texture->pixels();
+        const auto count = static_cast<std::size_t>(texture->width()) * texture->height();
+        cached.hasPartialAlpha = std::any_of(pixels, pixels + count, [](Color pixel) {
+            const auto alpha = colorAlpha(pixel);
+            return alpha > 0 && alpha < 255;
+        });
+    }
+    glGenTextures(1, &cached.name);
+    glBindTexture(GL_TEXTURE_2D, cached.name);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
+        kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
+    return &cached;
+}
+
+void setVertexLayout(const OpenGLFunctions& gl)
+{
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex), nullptr);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
+        reinterpret_cast<const void*>(offsetof(WorldMeshVertex, u)));
+}
+
+} // namespace
+
+struct OpenGLRenderer::Impl {
+    WglContext context;
+    OpenGLFunctions gl;
+    DrawResources resources{ gl };
+    FrameBuffer frame;
+    const WorldMap* world = nullptr;
+    std::vector<WorldDraw> worldDraws;
+    const double wallProjectionScale;
+    GLint matrixLocation = -1;
+    GLint alphaModeLocation = -1;
+    GLint colorKeyLocation = -1;
+    GLint overlayModeLocation = -1;
+    GLint translucentPassLocation = -1;
+    GLint cameraXZLocation = -1;
+    GLint shadingDistanceLocation = -1;
+    GLint brightnessLocation = -1;
+    GLint inverseDepthShadingLocation = -1;
+    GLint minWallDistanceLocation = -1;
+    GLint rayOffsetLocation = -1;
+    GLint projectionWidthLocation = -1;
+    GLint hasPanoramaLocation = -1;
+    GLint focalXLocation = -1;
+    GLint firstRayAngleLocation = -1;
+    GLint rayAngleStepLocation = -1;
+    GLint weaponRectLocation = -1;
+    GLint weaponViewportLocation = -1;
+    GLint weaponHasAlphaLocation = -1;
+
+    explicit Impl(double projectionScale) : wallProjectionScale(projectionScale)
+    {
+        linkWorldProgram(resources);
+        const auto worldProgram = resources.worldProgram.name;
+        matrixLocation = gl.getUniformLocation(worldProgram, "worldToClip");
+        alphaModeLocation = gl.getUniformLocation(worldProgram, "alphaMode");
+        colorKeyLocation = gl.getUniformLocation(worldProgram, "colorKey");
+        overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
+        translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
+        const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
+        cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
+        shadingDistanceLocation = gl.getUniformLocation(worldProgram, "shadingDistance");
+        brightnessLocation = gl.getUniformLocation(worldProgram, "brightness");
+        inverseDepthShadingLocation = gl.getUniformLocation(worldProgram, "inverseDepthShading");
+        minWallDistanceLocation = gl.getUniformLocation(worldProgram, "minWallDistance");
+        const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
+        if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
+            || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
+            || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
+            || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0) {
+            throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
+        }
+        gl.useProgram(worldProgram);
+        gl.uniform1i(overlayLocation, 1);
+        gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
+
+        linkCompositeProgram(resources);
+        const auto program = resources.compositeProgram.name;
+        rayOffsetLocation = gl.getUniformLocation(program, "rayOffset");
+        projectionWidthLocation = gl.getUniformLocation(program, "projectionWidth");
+        hasPanoramaLocation = gl.getUniformLocation(program, "hasPanorama");
+        focalXLocation = gl.getUniformLocation(program, "focalX");
+        firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
+        rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
+        const auto panoramaLocation = gl.getUniformLocation(program, "panorama");
+        const auto weaponFrameLocation = gl.getUniformLocation(program, "weaponFrame");
+        weaponRectLocation = gl.getUniformLocation(program, "weaponRect");
+        weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
+        weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
+        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || hasPanoramaLocation < 0
+            || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
+            || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
+            || weaponViewportLocation < 0 || weaponHasAlphaLocation < 0) {
+            throw std::runtime_error("Could not find the OpenGL composite shader uniforms.");
+        }
+        gl.useProgram(program);
+        gl.uniform1i(panoramaLocation, 1);
+        gl.uniform1i(weaponFrameLocation, 2);
+
+        gl.genFramebuffers(1, &resources.worldFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.worldFramebuffer);
+        glGenTextures(1, &resources.worldColor);
+        glBindTexture(GL_TEXTURE_2D, resources.worldColor);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.framebufferTexture2D(kFramebuffer, kColorAttachment, GL_TEXTURE_2D, resources.worldColor, 0);
+        gl.genRenderbuffers(1, &resources.worldDepth);
+        gl.bindRenderbuffer(kRenderbuffer, resources.worldDepth);
+        gl.framebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, resources.worldDepth);
+        gl.bindFramebuffer(kFramebuffer, 0);
+
+        gl.genVertexArrays(1, &resources.vertexArray);
+        gl.bindVertexArray(resources.vertexArray);
+        gl.genBuffers(static_cast<GLsizei>(resources.buffers.size()), resources.buffers.data());
+        gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
+        gl.bindBuffer(kElementArrayBuffer, resources.buffers[1]);
+        setVertexLayout(gl);
+
+        gl.genVertexArrays(1, &resources.spriteVertexArray);
+        gl.bindVertexArray(resources.spriteVertexArray);
+        gl.genBuffers(1, &resources.spriteBuffer);
+        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+        setVertexLayout(gl);
+
+        glDisable(GL_DITHER);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    void uploadWorld(const WorldMap& map)
+    {
+        auto mesh = WorldMeshBuilder{}.build(map);
+        resources.clearTextures();
+        gl.bindVertexArray(resources.vertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
+        gl.bufferData(kArrayBuffer,
+            mesh.vertices.size() * sizeof(WorldMeshVertex), mesh.vertices.data(), kStaticDraw);
+        gl.bindBuffer(kElementArrayBuffer, resources.buffers[1]);
+        gl.bufferData(kElementArrayBuffer,
+            mesh.indices.size() * sizeof(std::uint32_t), mesh.indices.data(), kStaticDraw);
+        worldDraws.clear();
+        worldDraws.reserve(mesh.quads.size());
+        for (const auto& quad : mesh.quads) {
+            const auto& first = mesh.vertices[mesh.indices[quad.firstIndex]];
+            const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
+            const auto distance = first.y == opposite.y ? ShadingDistance::Horizontal : ShadingDistance::Wall;
+            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f, distance });
+        }
+        // At equal depth, an opaque wall takes precedence over a transparent face.
+        std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
+            return !draw.quad.cutout;
+        });
+        world = &map;
+    }
+
+    void setViewWeapon(const RenderSceneView& scene, int width, int height)
+    {
+        const auto viewportWidth = std::min(width, scene.camera.getXProjRes());
+        const auto viewportHeight = std::min(height, scene.camera.getYProjRes());
+        const auto placement = scene.viewWeapon
+            ? scene.viewWeapon->framePlacement(viewportWidth, viewportHeight)
+            : std::nullopt;
+        if (!placement) {
+            gl.uniform4i(weaponRectLocation, 0, 0, 0, 0);
+            return;
+        }
+        const auto& [texture, x, y, weaponWidth, weaponHeight] = *placement;
+        gl.activeTexture(kTexture2);
+        resources.bindWeaponTexture(texture);
+        gl.activeTexture(kTexture0);
+        gl.uniform4i(weaponRectLocation, x, y, weaponWidth, weaponHeight);
+        gl.uniform2i(weaponViewportLocation, viewportWidth, viewportHeight);
+        gl.uniform1i(weaponHasAlphaLocation, texture->hasAlpha());
+    }
+
+    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection, int width, int height)
+    {
+        gl.bindFramebuffer(kFramebuffer, 0);
+        gl.useProgram(resources.compositeProgram.name);
+        gl.bindVertexArray(resources.vertexArray);
+        const auto* panorama = loadWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
+        gl.activeTexture(kTexture1);
+        glBindTexture(GL_TEXTURE_2D, panorama ? panorama->name : 0);
+        gl.activeTexture(kTexture0);
+        glBindTexture(GL_TEXTURE_2D, resources.worldColor);
+
+        gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
+        gl.uniform1i(rayOffsetLocation, scene.camera.getAlpha());
+        gl.uniform1i(projectionWidthLocation, scene.camera.getXProjRes());
+        gl.uniform1f(focalXLocation, projection.focalX);
+        gl.uniform1f(firstRayAngleLocation, projection.firstRayAngle);
+        gl.uniform1f(rayAngleStepLocation, projection.rayAngleStep);
+        setViewWeapon(scene, width, height);
+        glDisable(GL_DEPTH_TEST);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glEnable(GL_DEPTH_TEST);
+    }
+
+    void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
+    {
+        const auto [x, z] = scene.camera.getPosition();
+        const auto wallMinimum = std::max(1.0, std::min(scene.map.getCellDx(), scene.map.getCellDy()) / 16.0);
+        const auto inverseDepthShading = lighting.depthShading > 0.0 ? 1.0 / std::max(1.0, lighting.depthShading) : 0.0;
+        gl.uniform2f(cameraXZLocation, static_cast<float>(x), static_cast<float>(z));
+        gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
+        gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
+        gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
+    }
+
+    void bindMaterial(const DrawMaterial& material)
+    {
+        glBindTexture(GL_TEXTURE_2D, material.albedo);
+        gl.uniform1i(alphaModeLocation, static_cast<GLint>(material.alphaMode));
+        gl.uniform1i(shadingDistanceLocation, static_cast<GLint>(material.shadingDistance));
+        if (material.alphaMode == AlphaMode::ColorKey) {
+            // Match the software renderer's packed RGB comparison on BGRA textures.
+            const auto key = material.colorKey;
+            gl.uniform3f(colorKeyLocation, colorBlue(key) / 255.0f,
+                colorGreen(key) / 255.0f, colorRed(key) / 255.0f);
+        }
+        gl.uniform1i(overlayModeLocation, static_cast<GLint>(material.overlayMode));
+        if (material.overlay != 0) {
+            gl.activeTexture(kTexture1);
+            glBindTexture(GL_TEXTURE_2D, material.overlay);
+            gl.activeTexture(kTexture0);
+        }
+    }
+
+    void drawWall(std::size_t firstIndex)
+    {
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(WorldMeshQuad::kIndexCount), GL_UNSIGNED_INT,
+            reinterpret_cast<const void*>(firstIndex * sizeof(std::uint32_t)));
+    }
+
+    void bindSpriteBuffers()
+    {
+        gl.bindVertexArray(resources.spriteVertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+    }
+
+    void drawBillboard(const Billboard& corners)
+    {
+        gl.bufferData(kArrayBuffer, sizeof(corners), corners.data(), kStreamDraw);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(corners.size()));
+    }
+
+    void drawSprites(
+        const RenderSceneView& scene, std::pair<float, float> heading, std::vector<BlendedDraw>& blended)
+    {
+        if (scene.sprites.empty()) {
+            return;
+        }
+        bindSpriteBuffers();
+        const auto cameraX = scene.camera.getX();
+        const auto cameraY = scene.camera.getY();
+        const auto [forwardX, forwardZ] = heading;
+
+        for (const auto& sprite : scene.sprites) {
+            if (!sprite.visible || sprite.scale <= 0.0) {
+                continue;
+            }
+
+            const auto* spriteFrame = sprite.frameForCamera(cameraX, cameraY);
+            if (!spriteFrame) {
+                continue;
+            }
+            const auto* texture = loadWorldTexture(resources, scene.map, spriteFrame->textureKey);
+            if (!texture) {
+                continue;
+            }
+
+            const auto x = static_cast<float>(sprite.x);
+            const auto z = static_cast<float>(sprite.y);
+            const auto bottom = static_cast<float>(sprite.verticalOffset);
+            const auto size = static_cast<float>(sprite.scale);
+            const auto rightX = -forwardZ * size * 0.5f;
+            const auto rightZ = forwardX * size * 0.5f;
+            const Billboard corners{{
+                { x - rightX, bottom,        z - rightZ, 0, 1 },
+                { x + rightX, bottom,        z + rightZ, 1, 1 },
+                { x - rightX, bottom + size, z - rightZ, 0, 0 },
+                { x + rightX, bottom + size, z + rightZ, 1, 0 },
+            }};
+            const auto material = makeMaterial(*texture, true, nullptr, ShadingDistance::Sprite, sprite.transparentColor);
+            bindMaterial(material);
+            drawBillboard(corners);
+            if (texture->hasPartialAlpha) {
+                blended.push_back({ x * forwardX + z * forwardZ, material, corners });
+            }
+        }
+    }
+
+    void drawBlended(std::vector<BlendedDraw>& blended)
+    {
+        if (blended.empty()) {
+            return;
+        }
+        // Sort by projected center depth. The camera position subtracts the same offset for every draw.
+        std::stable_sort(blended.begin(), blended.end(), [](const auto& left, const auto& right) {
+            return left.depth > right.depth;
+        });
+
+        gl.uniform1i(translucentPassLocation, true);
+        glEnable(GL_BLEND);
+        // Accumulate premultiplied color and coverage for compositing over the panorama.
+        gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const auto& draw : blended) {
+            bindMaterial(draw.material);
+            if (const auto* corners = std::get_if<Billboard>(&draw.geometry)) {
+                bindSpriteBuffers();
+                drawBillboard(*corners);
+            }
+            else {
+                gl.bindVertexArray(resources.vertexArray);
+                drawWall(std::get<std::size_t>(draw.geometry));
+            }
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
+    const FrameBuffer& render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
+    {
+        if (width <= 0 || height <= 0) {
+            throw std::invalid_argument("OpenGL frame dimensions must be positive.");
+        }
+        context.activate();
+        context.resize(width, height);
+        if (world != &scene.map) {
+            uploadWorld(scene.map);
+        }
+        if (frame.width() != static_cast<std::uint32_t>(width)
+            || frame.height() != static_cast<std::uint32_t>(height)) {
+            frame.resize(width, height);
+        }
+
+        resources.bindWorldTarget(width, height);
+        gl.bindVertexArray(resources.vertexArray);
+        glViewport(0, 0, width, height);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        gl.useProgram(resources.worldProgram.name);
+        setLighting(scene, lighting);
+        gl.uniform1i(translucentPassLocation, false);
+        const auto heading = cameraHeading(scene.camera);
+        const auto [forwardX, forwardZ] = heading;
+        const auto projection = cameraProjection(scene, wallProjectionScale, width);
+        const auto matrix = worldToClip(scene, heading, projection);
+        gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
+        std::vector<BlendedDraw> blended;
+        for (const auto& [quad, centerX, centerZ, shadingDistance] : worldDraws) {
+            const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);
+            if (!baseKey || MapCell::isTransparentTexture(baseKey)) {
+                continue;
+            }
+
+            const auto* base = loadWorldTexture(resources, scene.map, baseKey);
+            if (!base) {
+                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(baseKey));
+            }
+            const auto* overlay = overlayKey && !MapCell::isTransparentTexture(overlayKey)
+                ? loadWorldTexture(resources, scene.map, overlayKey)
+                : nullptr;
+            const auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
+            bindMaterial(material);
+            drawWall(quad.firstIndex);
+            if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
+                blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad.firstIndex });
+            }
+        }
+
+        drawSprites(scene, heading, blended);
+        drawBlended(blended);
+        compositeFrame(scene, projection, width, height);
+
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(0, 0, width, height, kBgra, GL_UNSIGNED_BYTE, frame.data());
+        const auto error = glGetError();
+        if (error != GL_NO_ERROR) {
+            throw std::runtime_error("OpenGL drawing or readback failed (error " + std::to_string(error) + ").");
+        }
+
+        // OpenGL reads bottom-up. Both Windows presenters consume top-down frames.
+        auto* const pixels = frame.pixels();
+        const auto stride = static_cast<std::size_t>(width);
+        for (int y = 0; y < height / 2; ++y) {
+            auto* const top = pixels + y * stride;
+            auto* const bottom = pixels + (height - 1 - y) * stride;
+            std::swap_ranges(top, top + stride, bottom);
+        }
+        return frame;
+    }
+};
+
+OpenGLRenderer::OpenGLRenderer(double wallProjectionScale)
+    : m_impl(std::make_unique<Impl>(wallProjectionScale))
+{
+}
+OpenGLRenderer::~OpenGLRenderer() = default;
+
+const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
+{
+    return m_impl->render(scene, width, height, lighting);
+}
+
+void OpenGLRenderer::invalidateWorld() noexcept
+{
+    m_impl->world = nullptr;
+}
+
+std::string OpenGLRenderer::driverDescription() const
+{
+    m_impl->context.activate();
+    const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    return std::string(version ? version : "unknown version") + " on "
+        + (renderer ? renderer : "unknown renderer");
+}

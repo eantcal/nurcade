@@ -35,6 +35,8 @@
 #define ID_GAME_REFILL_ENERGY           32815
 #define ID_AUDIO_EVENT_SPEECH           32816
 #define ID_GAME_GIVE_ALL_WEAPONS        32817
+#define ID_VIEW_RENDERER_SOFTWARE       32818
+#define ID_VIEW_RENDERER_OPENGL         32819
 #define ID_DEV_LEVEL_FIRST              32900
 #define ID_DEV_LEVEL_LAST               32999
 #define IDC_ABOUT_TEXT                  1000
@@ -45,7 +47,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        133
-#define _APS_NEXT_COMMAND_VALUE         32818
+#define _APS_NEXT_COMMAND_VALUE         32820
 #define _APS_NEXT_CONTROL_VALUE         1001
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
