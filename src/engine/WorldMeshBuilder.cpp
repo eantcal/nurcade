@@ -190,10 +190,12 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
 
             appendHorizontalSurface(mesh, bounds, block->floor, false);
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
+            const auto& door = block->door;
+            const bool hasDoorMaterials = !door.animationTextureKeys.empty() || !door.lockedOverlayTextureKeysByKey.empty();
             for (std::size_t index = 0; index < block->walls.size(); ++index) {
                 const auto& span = block->walls[index];
                 std::optional<WorldMeshDoorFace> doorFace;
-                if (block->door.enabled && (!block->door.animationTextureKeys.empty() || !span.baseAnimations.empty())) {
+                if (door.enabled && (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty())) {
                     doorFace = WorldMeshDoorFace{ row, column, index };
                 }
                 appendWallSpan(mesh, bounds, span, doorFace);

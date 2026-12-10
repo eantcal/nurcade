@@ -252,17 +252,43 @@ struct WorldDraw {
 
 using Billboard = std::array<WorldMeshVertex, 4>;
 
-struct BlendedDraw {
-    float depth;
-    GLuint texture;
-    std::variant<std::size_t, Billboard> geometry;
-};
-
 enum class AlphaMode : GLint {
     Opaque,
     ColorKey,
-    OpaqueTexels,
-    TranslucentTexels,
+    TextureAlpha,
+};
+
+enum class OverlayMode : GLint {
+    None,
+    Opaque,
+    TextureAlpha,
+};
+
+struct DrawMaterial {
+    GLuint albedo;
+    AlphaMode alphaMode;
+    Color colorKey;
+    GLuint overlay;
+    OverlayMode overlayMode;
+};
+
+DrawMaterial makeMaterial(const GpuTexture& base, bool cutout, const GpuTexture* overlay, Color colorKey = 0)
+{
+    auto alphaMode = AlphaMode::Opaque;
+    if (cutout) {
+        alphaMode = base.hasAlpha ? AlphaMode::TextureAlpha : AlphaMode::ColorKey;
+    }
+    auto overlayMode = OverlayMode::None;
+    if (overlay) {
+        overlayMode = overlay->hasAlpha ? OverlayMode::TextureAlpha : OverlayMode::Opaque;
+    }
+    return { base.name, alphaMode, colorKey, overlay ? overlay->name : 0, overlayMode };
+}
+
+struct BlendedDraw {
+    float depth;
+    DrawMaterial material;
+    std::variant<std::size_t, Billboard> geometry;
 };
 
 struct ShaderProgram {
@@ -439,21 +465,38 @@ void main() {
     constexpr auto fragmentSource = R"(#version 330 core
 in vec2 texcoord;
 uniform sampler2D albedo;
+uniform sampler2D overlayTexture;
 uniform int alphaMode;
+uniform int overlayMode;
+uniform bool translucentPass;
 uniform vec3 colorKey;
 out vec4 color;
 void main() {
     vec4 texel = texture(albedo, texcoord);
-    if (alphaMode == 1 && all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)))) {
+    if (alphaMode == 0) {
+        texel.a = 1.0;
+    } else if (alphaMode == 1) {
+        bool keyed = all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)));
+        texel.a = keyed ? 0.0 : 1.0;
+    }
+
+    if (overlayMode != 0) {
+        // The ray caster tiles an overlay using the base texture's pixel coordinates.
+        ivec2 pixel = ivec2(texcoord * vec2(textureSize(albedo, 0)));
+        vec4 overlay = texelFetch(overlayTexture, pixel % textureSize(overlayTexture, 0), 0);
+        if (overlayMode == 1) {
+            overlay.a = 1.0;
+        }
+        if (overlay.a > 0.0) {
+            // Overlay coverage replaces a hole and produces an opaque mix over a base texel.
+            texel = texel.a == 0.0 ? overlay : vec4(mix(texel.rgb, overlay.rgb, overlay.a), 1.0);
+        }
+    }
+
+    if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
     }
-    if (alphaMode == 2 && texel.a < 1.0) {
-        discard;
-    }
-    if (alphaMode == 3 && (texel.a == 0.0 || texel.a == 1.0)) {
-        discard;
-    }
-    color = vec4(texel.rgb, alphaMode == 3 ? texel.a : 1.0);
+    color = texel;
 })";
 
     linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource);
@@ -501,29 +544,28 @@ void main() {
     linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
 }
 
-MapCell::TextureKey worldTextureKey(const WorldMap& map, const WorldMeshQuad& quad)
+WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshQuad& quad)
 {
     if (!quad.doorFace) {
-        return quad.textureKey;
+        return { quad.textureKey, 0 };
     }
 
     const auto& face = *quad.doorFace;
     const auto* block = map.blockAtCell(face.row, face.column);
     if (!block || face.spanIndex >= block->walls.size()) {
-        return quad.textureKey;
+        return { quad.textureKey, 0 };
     }
-    return map.textureForWallSpanAt(
+    return map.textureLayerForWallSpanAt(
         face.row, face.column, block->walls[face.spanIndex], face.face, face.interior);
 }
 
-const GpuTexture* bindWorldTexture(
+const GpuTexture* loadWorldTexture(
     DrawResources& resources,
     const WorldMap& map,
     MapCell::TextureResourceKey key)
 {
     const auto found = resources.textures.find(key);
     if (found != resources.textures.end()) {
-        glBindTexture(GL_TEXTURE_2D, found->second.name);
         return &found->second;
     }
 
@@ -573,6 +615,8 @@ struct OpenGLRenderer::Impl {
     GLint matrixLocation = -1;
     GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
+    GLint overlayModeLocation = -1;
+    GLint translucentPassLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
     GLint hasPanoramaLocation = -1;
@@ -583,12 +627,19 @@ struct OpenGLRenderer::Impl {
     explicit Impl(double projectionScale) : wallProjectionScale(projectionScale)
     {
         linkWorldProgram(resources);
-        matrixLocation = gl.getUniformLocation(resources.worldProgram.name, "worldToClip");
-        alphaModeLocation = gl.getUniformLocation(resources.worldProgram.name, "alphaMode");
-        colorKeyLocation = gl.getUniformLocation(resources.worldProgram.name, "colorKey");
-        if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0) {
+        const auto worldProgram = resources.worldProgram.name;
+        matrixLocation = gl.getUniformLocation(worldProgram, "worldToClip");
+        alphaModeLocation = gl.getUniformLocation(worldProgram, "alphaMode");
+        colorKeyLocation = gl.getUniformLocation(worldProgram, "colorKey");
+        overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
+        translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
+        const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
+        if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
+            || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
+        gl.useProgram(worldProgram);
+        gl.uniform1i(overlayLocation, 1);
 
         linkCompositeProgram(resources);
         const auto program = resources.compositeProgram.name;
@@ -668,7 +719,7 @@ struct OpenGLRenderer::Impl {
         gl.bindFramebuffer(kFramebuffer, 0);
         gl.useProgram(resources.compositeProgram.name);
         gl.bindVertexArray(resources.vertexArray);
-        const auto* panorama = bindWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
+        const auto* panorama = loadWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
         gl.activeTexture(kTexture1);
         glBindTexture(GL_TEXTURE_2D, panorama ? panorama->name : 0);
         gl.activeTexture(kTexture0);
@@ -685,24 +736,21 @@ struct OpenGLRenderer::Impl {
         glEnable(GL_DEPTH_TEST);
     }
 
-    void setAlphaMode(AlphaMode mode)
+    void bindMaterial(const DrawMaterial& material)
     {
-        gl.uniform1i(alphaModeLocation, static_cast<GLint>(mode));
-    }
-
-    void setOpaqueAlphaMode(const GpuTexture& texture, bool cutout, Color key = 0)
-    {
-        if (!cutout) {
-            setAlphaMode(AlphaMode::Opaque);
-        }
-        else if (texture.hasAlpha) {
-            setAlphaMode(AlphaMode::OpaqueTexels);
-        }
-        else {
-            setAlphaMode(AlphaMode::ColorKey);
+        glBindTexture(GL_TEXTURE_2D, material.albedo);
+        gl.uniform1i(alphaModeLocation, static_cast<GLint>(material.alphaMode));
+        if (material.alphaMode == AlphaMode::ColorKey) {
             // Match the software renderer's packed RGB comparison on BGRA textures.
+            const auto key = material.colorKey;
             gl.uniform3f(colorKeyLocation, colorBlue(key) / 255.0f,
                 colorGreen(key) / 255.0f, colorRed(key) / 255.0f);
+        }
+        gl.uniform1i(overlayModeLocation, static_cast<GLint>(material.overlayMode));
+        if (material.overlay != 0) {
+            gl.activeTexture(kTexture1);
+            glBindTexture(GL_TEXTURE_2D, material.overlay);
+            gl.activeTexture(kTexture0);
         }
     }
 
@@ -746,7 +794,7 @@ struct OpenGLRenderer::Impl {
             if (!spriteFrame) {
                 continue;
             }
-            const auto* texture = bindWorldTexture(resources, scene.map, spriteFrame->textureKey);
+            const auto* texture = loadWorldTexture(resources, scene.map, spriteFrame->textureKey);
             if (!texture) {
                 continue;
             }
@@ -763,10 +811,11 @@ struct OpenGLRenderer::Impl {
                 { x - rightX, bottom + size, z - rightZ, 0, 0 },
                 { x + rightX, bottom + size, z + rightZ, 1, 0 },
             }};
-            setOpaqueAlphaMode(*texture, true, sprite.transparentColor);
+            const auto material = makeMaterial(*texture, true, nullptr, sprite.transparentColor);
+            bindMaterial(material);
             drawBillboard(corners);
             if (texture->hasPartialAlpha) {
-                blended.push_back({ x * forwardX + z * forwardZ, texture->name, corners });
+                blended.push_back({ x * forwardX + z * forwardZ, material, corners });
             }
         }
     }
@@ -781,13 +830,13 @@ struct OpenGLRenderer::Impl {
             return left.depth > right.depth;
         });
 
-        setAlphaMode(AlphaMode::TranslucentTexels);
+        gl.uniform1i(translucentPassLocation, true);
         glEnable(GL_BLEND);
         // Accumulate premultiplied color and coverage for compositing over the panorama.
         gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         for (const auto& draw : blended) {
-            glBindTexture(GL_TEXTURE_2D, draw.texture);
+            bindMaterial(draw.material);
             if (const auto* corners = std::get_if<Billboard>(&draw.geometry)) {
                 bindSpriteBuffers();
                 drawBillboard(*corners);
@@ -822,6 +871,7 @@ struct OpenGLRenderer::Impl {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         gl.useProgram(resources.worldProgram.name);
+        gl.uniform1i(translucentPassLocation, false);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
         const auto projection = cameraProjection(scene, wallProjectionScale, width);
@@ -829,19 +879,23 @@ struct OpenGLRenderer::Impl {
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ] : worldDraws) {
-            const auto key = worldTextureKey(scene.map, quad);
-            if (!key || MapCell::isTransparentTexture(key)) {
+            const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);
+            if (!baseKey || MapCell::isTransparentTexture(baseKey)) {
                 continue;
             }
 
-            const auto* texture = bindWorldTexture(resources, scene.map, key);
-            if (!texture) {
-                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(key));
+            const auto* base = loadWorldTexture(resources, scene.map, baseKey);
+            if (!base) {
+                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(baseKey));
             }
-            setOpaqueAlphaMode(*texture, quad.cutout);
+            const auto* overlay = overlayKey && !MapCell::isTransparentTexture(overlayKey)
+                ? loadWorldTexture(resources, scene.map, overlayKey)
+                : nullptr;
+            const auto material = makeMaterial(*base, quad.cutout, overlay);
+            bindMaterial(material);
             drawWall(quad.firstIndex);
-            if (quad.cutout && texture->hasPartialAlpha) {
-                blended.push_back({ centerX * forwardX + centerZ * forwardZ, texture->name, quad.firstIndex });
+            if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
+                blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad.firstIndex });
             }
         }
 

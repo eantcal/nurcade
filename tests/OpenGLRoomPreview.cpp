@@ -436,6 +436,67 @@ void verifyDoorFrames()
     std::cout << "Verified door animation and occlusion in both renderers.\n";
 }
 
+void verifyLockedDoorOverlay()
+{
+    using namespace colorKeyRoom;
+    constexpr int row = 1;
+    constexpr int column = 2;
+    constexpr int hole = kCenter + kWidth / 6;
+    constexpr int unpainted = kCenter - kWidth / 6;
+    constexpr int y = kHeight / 2;
+    constexpr int alpha = 128;
+    const Color lockColor = makeColor(237, 61, 190);
+
+    WorldMap map;
+    loadSinglePanelRoom(map);
+    installTextures(map);
+    auto block = *map.blockAtCell(row, column);
+    block.door.enabled = true;
+    block.door.requiredKey = "green";
+    block.door.lockedOverlayTextureKeysByKey.emplace("green", 0x03);
+    map.setBlockDefinition(map.blockIdAt(row, column), std::move(block));
+
+    auto panel = std::make_shared<Texture>(64, 64);
+    auto overlay = std::make_shared<Texture>(64, 64);
+    overlay->setHasAlpha(true);
+    for (std::uint32_t row = 0; row < panel->height(); ++row) {
+        for (std::uint32_t x = 0; x < panel->width(); ++x) {
+            panel->setPixel(x, row, x < 36 ? kPanelColor : 0);
+            if (x >= 30 && x < 42) {
+                overlay->setPixel(x, row, withAlpha(lockColor, alpha));
+            }
+        }
+    }
+    map.applyTexture(0x02, std::move(panel));
+    map.applyTexture(0x03, std::move(overlay));
+
+    const auto camera = makeCamera(kWidth, kHeight);
+    const RenderSceneView view{ camera, map };
+    OpenGLRenderer opengl(kTransparencyProjectionScale);
+    RaycastEngine software(kTransparencyProjectionScale);
+    software.setDepthShadingLevel(1.0);
+    const auto verify = [&](Color center, Color opening) {
+        const auto& frame = opengl.render(view, kWidth, kHeight);
+        software.renderToFrameBuffer(view, kWidth, kHeight);
+        for (const auto* result : { &frame, &software.frameBuffer() }) {
+            expectPixel(*result, kCenter, y, center, "overlay on the door panel", 1);
+            expectPixel(*result, hole, y, opening, "overlay across the door's color-key opening", 1);
+            expectPixel(*result, unpainted, y, kPanelColor, "door texel under a transparent overlay texel");
+        }
+    };
+    const auto lockedPanel = blendColor(lockColor, kPanelColor, alpha);
+    const auto lockedHole = blendColor(lockColor, kWallColor, alpha);
+
+    verify(lockedPanel, lockedHole);
+    map.setDoorKeyring({ "red" });
+    verify(lockedPanel, lockedHole);
+    map.setDoorKeyring({ "green" });
+    verify(kPanelColor, kWallColor);
+    map.setDoorKeyring({});
+    verify(lockedPanel, lockedHole);
+    std::cout << "Verified locked door overlays and keyring changes in both renderers.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -592,6 +653,7 @@ int wmain(int argc, wchar_t* argv[])
 
         verifyWallProjection();
         verifyDoorFrames();
+        verifyLockedDoorOverlay();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);
