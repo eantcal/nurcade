@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using NuRcade.Editor.Core;
 
 namespace NuRcade.Editor.Tests;
@@ -507,6 +508,32 @@ public sealed class WorldJsonDocumentServiceTests
         Assert.AreEqual("00", roundTripped.Cells.Single().Single());
         AssertWorldBlocksEqual(world.Blocks["00"], roundTripped.Blocks["00"]);
         AssertWorldBlocksEqual(world.Blocks["0d"], roundTripped.Blocks["0d"]);
+    }
+
+    [TestMethod]
+    public void SavingShippedDemoInEditorPreservesVersionTwoWorld()
+    {
+        var sourcePath = DemoWorldPath();
+        var directory = Directory.CreateTempSubdirectory("nurcade-v2-roundtrip-");
+        try {
+            var savedPath = Path.Combine(directory.FullName, Path.GetFileName(sourcePath));
+            var editor = new MainWindowViewModel(loadDefaultWorld: false);
+            editor.LoadWorldJsonFrom(sourcePath);
+            editor.SaveWorldJsonTo(savedPath);
+
+            var original = JsonNode.Parse(File.ReadAllText(sourcePath))!.AsObject();
+            var saved = JsonNode.Parse(File.ReadAllText(savedPath))!.AsObject();
+            Assert.AreEqual("nurcade.world", saved["format"]!.GetValue<string>());
+            Assert.AreEqual(2, saved["version"]!.GetValue<int>());
+            Assert.HasCount(original.Count, saved);
+            foreach (var (property, value) in original) {
+                Assert.IsTrue(JsonNode.DeepEquals(value, saved[property]),
+                    $"Saving the demo changed its '{property}' data.");
+            }
+        }
+        finally {
+            directory.Delete(recursive: true);
+        }
     }
 
     [TestMethod]
