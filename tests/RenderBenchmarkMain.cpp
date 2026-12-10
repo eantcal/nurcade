@@ -52,6 +52,7 @@ int main(int argc, char** argv)
     auto scene = bench::buildScene();
     Player player = bench::makePlayer();
     RaycastEngine engine(bench::kScale);
+    const RenderSceneView view{ player, scene.map, scene.sprites };
 
     const auto warmupPath = bench::cameraPath(player, warmupFrames);
     const auto benchPath = bench::cameraPath(player, benchFrames);
@@ -60,7 +61,7 @@ int main(int argc, char** argv)
     for (const auto& sample : warmupPath) {
         player.setPos({ sample.x, sample.y });
         player.setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+        engine.renderToFrameBuffer(view, bench::kProjResX, bench::kProjResY);
     }
 
     PhaseAverages sum;
@@ -71,7 +72,7 @@ int main(int argc, char** argv)
     for (const auto& sample : benchPath) {
         player.setPos({ sample.x, sample.y });
         player.setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+        engine.renderToFrameBuffer(view, bench::kProjResX, bench::kProjResY);
 
         const auto& p = engine.lastRenderProfile();
         sum.sky += p.skyMs;

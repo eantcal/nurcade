@@ -15,7 +15,7 @@
 #include "FrameBuffer.h"
 #include "MapCell.h"
 #include "RayCaster.h"
-#include "Sprite.h"
+#include "RenderSceneView.h"
 #include "WorldMap.h"
 #include "Player.h"
 
@@ -27,9 +27,6 @@
 
 
 /* -------------------------------------------------------------------------- */
-
-class ViewWeapon;
-class WorldMap;
 
 
 /* -------------------------------------------------------------------------- */
@@ -100,12 +97,9 @@ public:
     };
 
     void renderToFrameBuffer(
-        const Player& camera,
-        const WorldMap& aMap,
-        std::span<const Sprite> sprites,
+        const RenderSceneView& scene,
         uint32_t width,
-        uint32_t height,
-        const ViewWeapon* viewWeapon = nullptr);
+        uint32_t height);
 
     const RenderProfile& lastRenderProfile() const noexcept {
         return m_lastProfile;

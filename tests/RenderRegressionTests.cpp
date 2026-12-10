@@ -58,7 +58,7 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
     Player player = bench::makePlayer();
     RaycastEngine engine(bench::kScale);
 
-    engine.renderToFrameBuffer(player, scene.map, scene.sprites, bench::kProjResX, bench::kProjResY);
+    engine.renderToFrameBuffer({ player, scene.map, scene.sprites }, bench::kProjResX, bench::kProjResY);
 
     // A correctly rendered frame is neither blank nor a single flat color.
     const auto& fb = engine.frameBuffer();
@@ -140,13 +140,13 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
     sprite.frames = DirectionalSpriteFrames({ { spriteKey } });
     const std::array<Sprite, 1> sprites{ std::move(sprite) };
 
-    engine.renderToFrameBuffer(player, map, sprites, width, height);
+    engine.renderToFrameBuffer({ player, map, sprites }, width, height);
 
     const auto& frame = engine.frameBuffer();
     EXPECT_EQ(spriteColor, frame.pixel(width / 2, height / 2 - 8));
     EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
 
-    engine.renderToFrameBuffer(player, map, {}, width, height);
+    engine.renderToFrameBuffer({ player, map }, width, height);
     EXPECT_EQ(wallColor, frame.pixel(width / 2, height / 2 - 8));
     EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
 

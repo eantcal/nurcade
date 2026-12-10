@@ -212,11 +212,12 @@ inline uint64_t renderPathAndHash(
     std::span<const Sprite> sprites,
     const std::vector<CameraSample>& path)
 {
+    const RenderSceneView view{ camera, map, sprites };
     uint64_t hash = 1469598103934665603ull; // FNV offset basis
     for (const auto& sample : path) {
         camera.setPos({ sample.x, sample.y });
         camera.setAlpha(sample.alpha);
-        engine.renderToFrameBuffer(camera, map, sprites, kProjResX, kProjResY);
+        engine.renderToFrameBuffer(view, kProjResX, kProjResY);
 
         const auto& fb = engine.frameBuffer();
         const auto* pixels = fb.pixels();

@@ -183,7 +183,7 @@ TEST(RaycastEngineSpriteTests, RendersDistantSpriteWithDepthShading)
     sprite.x = 4096.0;
 
     sprites.add(sprite);
-    engine.renderToFrameBuffer(player, map, sprites.all(), 60, 40);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundShadedSpritePixel = false;
     for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -214,7 +214,7 @@ TEST(RaycastEngineSpriteTests, LayerBrightnessScalesDistantSpriteColor)
         SpriteCollection sprites;
         engine.setBrightness(brightness);
         sprites.add(sprite);
-        engine.renderToFrameBuffer(player, map, sprites.all(), 60, 40);
+        engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
         uint8_t maxRed = 0;
         for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -245,7 +245,7 @@ TEST(RaycastEngineSpriteTests, VisibleSpriteKeepsOpaqueColumnDepthUnchanged)
     sprite.x = 4096.0;
 
     sprites.add(sprite);
-    engine.renderToFrameBuffer(player, map, sprites.all(), 60, 40);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundOpaqueDepth = false;
     for (uint32_t column = 0; column < engine.columnDepthBuffer().width(); ++column) {
@@ -267,7 +267,7 @@ TEST(RaycastEngineSpriteTests, StructuredWallUsesFaceTextureForHitSide)
 
     RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(player, map, {}, 60, 40);
+    engine.renderToFrameBuffer({ player, map }, 60, 40);
 
     bool foundWestFacePixel = false;
     bool foundDefaultFacePixel = false;
@@ -320,7 +320,7 @@ TEST(RaycastEngineSpriteTests, TransparentWallFacingOutOfMapIsNotProjected)
 
     RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(player, map, {}, 80, 50);
+    engine.renderToFrameBuffer({ player, map }, 80, 50);
 
     int warningPixels = 0;
     for (uint32_t y = 0; y < engine.frameBuffer().height(); ++y) {
@@ -346,7 +346,7 @@ TEST(RaycastEngineSpriteTests, SpriteColorKeyIgnoresUnusedAlphaByte)
     sprite.transparentColor = makeColor(255, 0, 255);
 
     sprites.add(sprite);
-    engine.renderToFrameBuffer(player, map, sprites.all(), 60, 40);
+    engine.renderToFrameBuffer({ player, map, sprites.all() }, 60, 40);
 
     bool foundSpritePixel = false;
     bool foundColorKeyPixel = false;
@@ -549,7 +549,7 @@ TEST(RaycastEngineSpriteTests, FloorAndCeilingProjectionFollowPlayerHeight)
 
     RaycastEngine engine(1600);
     engine.setDepthShadingLevel(1.0);
-    engine.renderToFrameBuffer(player, map, {}, 80, 50);
+    engine.renderToFrameBuffer({ player, map }, 80, 50);
 
     // Center ray faces east. At screen y=40 the floor sample distance must use
     // camera height above the floor: 1600 * 0.75 / (25 - 10) = 80, x = 176.
@@ -594,11 +594,11 @@ TEST(RaycastEngineSpriteTests, ViewWeaponUsesProjectionViewportForPlacement)
     weapon.setAnchor(0.5, 1.0);
     ASSERT_TRUE(weapon.setAnimation("idle"));
 
-    engine.renderToFrameBuffer(player, map, {}, 160, 100, &weapon);
+    engine.renderToFrameBuffer({ player, map, {}, &weapon }, 160, 100);
 
     EXPECT_EQ(makeColor(22, 44, 66), engine.frameBuffer().pixel(40, 45));
     EXPECT_NE(makeColor(22, 44, 66), engine.frameBuffer().pixel(80, 95));
 
-    engine.renderToFrameBuffer(player, map, {}, 160, 100);
+    engine.renderToFrameBuffer({ player, map }, 160, 100);
     EXPECT_EQ(skyColor, engine.frameBuffer().pixel(40, 45));
 }

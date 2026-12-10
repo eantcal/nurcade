@@ -51,6 +51,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "RayCaster.h"
 #include "Player.h"
 #include "RaycastEngine.h"
+#include "RenderSceneView.h"
 #include "SceneLoader.h"
 #include "SoundEffectPlayer.h"
 #include "SpriteCollection.h"
@@ -7598,13 +7599,13 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
-		the3DEngine->renderToFrameBuffer(
+		const RenderSceneView scene{
 			*g_player,
 			*theWorldMap,
 			g_sceneSprites.all(),
-			innerWidth,
-			innerHeight,
-			g_activeViewWeapon.get());
+			g_activeViewWeapon.get()
+		};
+		the3DEngine->renderToFrameBuffer(scene, innerWidth, innerHeight);
 		emaUpdate(g_frameStats.renderMs, the3DEngine->lastRenderProfile().totalMs);
 
 		const int srcWidth = g_player->getXProjRes();

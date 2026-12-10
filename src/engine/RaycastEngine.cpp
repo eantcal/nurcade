@@ -1184,14 +1184,13 @@ renderTranspWall(
 void
 RaycastEngine::
 renderToFrameBuffer(
-	const Player& camera,
-	const WorldMap& wMap,
-	std::span<const Sprite> sprites,
+	const RenderSceneView& scene,
 	uint32_t width,
-	uint32_t height,
-	const ViewWeapon* viewWeapon)
+	uint32_t height)
 {
 	const auto profileStart = std::chrono::steady_clock::now();
+	const auto& camera = scene.camera;
+	const auto& wMap = scene.map;
 
 	if (m_frameBuffer.width() != width ||
 		m_frameBuffer.height() != height) {
@@ -1616,7 +1615,7 @@ renderToFrameBuffer(
 
 	const auto profileWalls1 = std::chrono::steady_clock::now();
 
-	renderSprites(camera, wMap, sprites);
+	renderSprites(camera, wMap, scene.sprites);
 
 	const auto profileSprites1 = std::chrono::steady_clock::now();
 
@@ -1625,8 +1624,8 @@ renderToFrameBuffer(
 
 	const auto profileTransp1 = std::chrono::steady_clock::now();
 
-	if (viewWeapon) {
-		renderViewWeapon(camera, *viewWeapon);
+	if (scene.viewWeapon) {
+		renderViewWeapon(camera, *scene.viewWeapon);
 	}
 
 	const auto profileWeapon1 = std::chrono::steady_clock::now();
