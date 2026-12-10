@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -260,7 +261,7 @@ void verifyPanorama(OpenGLRenderer& renderer)
         for (const int alpha : { 0, -17 }) {
             camera.setAlpha(alpha);
             software.renderToFrameBuffer(scene, width, height);
-            const auto& actual = renderer.render(scene, width, height);
+            const auto& actual = renderer.render(scene, width, height, { 0.8, 200.0 });
             const auto& expected = software.frameBuffer();
             for (int y = 0; y < height; ++y) {
                 for (int x = 0; x < width; ++x) {
@@ -497,6 +498,95 @@ void verifyLockedDoorOverlay()
     std::cout << "Verified locked door overlays and keyring changes in both renderers.\n";
 }
 
+void verifyDistanceShading()
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 2,
+        "grid": { "columns": 9, "rows": 7, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
+        "textures": { "01": { "file": "wall.png" }, "02": { "file": "surface.png" } },
+        "blocks": {
+            "00": { "floor": { "texture": "02" }, "ceiling": { "texture": "02", "height": 64 } },
+            "01": { "walls": [{ "texture": "01" }] }
+        },
+        "cells": [
+            ["01", "01", "01", "01", "01", "01", "01", "01", "01"],
+            ["01", "00", "00", "00", "00", "00", "00", "00", "01"],
+            ["01", "00", "00", "00", "00", "00", "00", "00", "01"],
+            ["01", "00", "00", "00", "00", "00", "00", "00", "01"],
+            ["01", "00", "00", "00", "00", "00", "00", "00", "01"],
+            ["01", "00", "00", "00", "00", "00", "00", "00", "01"],
+            ["01", "01", "01", "01", "01", "01", "01", "01", "01"]
+        ]
+    })";
+    WorldMap map;
+    if (!WorldJsonLoader{}.loadFromString(world, map).success) {
+        throw std::runtime_error("Could not load the distance shading test map.");
+    }
+    const Color wallColor = makeColor(160, 200, 120);
+    const Color surfaceColor = makeColor(145, 208, 156);
+    const Color spriteColor = makeColor(215, 60, 172);
+    constexpr std::uint8_t alpha = 128;
+    const auto install = [&](MapCell::TextureResourceKey key, Color color, std::uint8_t coverage = 255) {
+        auto texture = std::make_shared<Texture>(64, 64);
+        texture->setHasAlpha(coverage != 255);
+        std::fill_n(texture->pixels(), 64 * 64, colorKeyRoom::withAlpha(color, coverage));
+        map.applyTexture(key, std::move(texture));
+    };
+    install(0x01, wallColor);
+    install(0x02, surfaceColor);
+    install(colorKeyRoom::kSpriteKey, spriteColor, alpha);
+
+    constexpr double scale = 40'000.0;
+    constexpr OpenGLLighting lighting{ 0.8, 200.0 };
+    const auto shade = [&](Color color, double projectedHeight) {
+        const auto light = lighting.brightness * std::min(1.0, projectedHeight / lighting.depthShading);
+        return makeColor(colorRed(color) * light, colorGreen(color) * light, colorBlue(color) * light);
+    };
+    auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
+    camera.setPos({ 96.0, 224.0 });
+    OpenGLRenderer opengl(scale);
+    RaycastEngine software(scale);
+    software.setBrightness(lighting.brightness);
+    software.setDepthShadingLevel(lighting.depthShading);
+    const auto compare = [&](const RenderSceneView& view, auto verify) {
+        const auto& actual = opengl.render(view, kWidth, kHeight, lighting);
+        software.renderToFrameBuffer(view, kWidth, kHeight);
+        verify(actual);
+        verify(software.frameBuffer());
+    };
+    constexpr int middle = kHeight / 2;
+    constexpr int distanceRows = 64;
+    constexpr int offCenter = kCenter + kWidth / 3;
+    const auto farWall = shade(wallColor, std::floor(scale / 416.0));
+    const auto floorDepth = scale * camera.getCenterProj() / distanceRows;
+    const auto floorCenter = shade(surfaceColor, scale / floorDepth);
+    const auto floorOffCenter = shade(surfaceColor, scale * std::cos(std::numbers::pi / 9.0) / floorDepth);
+
+    compare({ camera, map }, [&](const FrameBuffer& frame) {
+        expectPixel(frame, kCenter, middle, farWall, "distance shading on the far wall", 1);
+        expectPixel(frame, kCenter, middle - distanceRows, floorCenter, "distance shading on the ceiling", 2);
+        expectPixel(frame, kCenter, middle + distanceRows, floorCenter, "distance shading on the floor", 2);
+        expectPixel(frame, offCenter, middle + distanceRows, floorOffCenter, "off-axis floor distance shading", 2);
+    });
+
+    auto sprite = colorKeyRoom::makeSprite();
+    sprite.x = 416.0;
+    sprite.y = 224.0;
+    const std::array sprites{ sprite };
+    compare({ camera, map, sprites }, [&](const FrameBuffer& frame) {
+        const auto litSprite = shade(spriteColor, scale / 320.0);
+        expectPixel(frame, kCenter, middle, blendColor(litSprite, farWall, alpha),
+            "distance shading preserves translucent sprite coverage", 2);
+    });
+
+    camera.setPos({ 416.0, 224.0 });
+    compare({ camera, map }, [&](const FrameBuffer& frame) {
+        expectPixel(frame, kCenter, middle, shade(wallColor, std::floor(scale / 96.0)), "near wall brightness", 1);
+    });
+    std::cout << "Verified distance shading on walls, floor, ceiling, and a translucent sprite in both renderers.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -654,6 +744,7 @@ int wmain(int argc, wchar_t* argv[])
         verifyWallProjection();
         verifyDoorFrames();
         verifyLockedDoorOverlay();
+        verifyDistanceShading();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);

@@ -160,6 +160,7 @@ transparent walls, and billboard sprites with color-key cutouts or texture alpha
 Transparent wall faces show their interior material when viewed from behind.
 Animated doors use the same opening state and texture frames as the ray caster.
 Locked door overlays follow the shared keyring.
+Walls, floors, ceilings, and sprites use the level's brightness and distance shading.
 Open areas show the level's horizon texture, which scrolls as the camera turns.
 The OpenGL renderer uses the ray caster's wall height scale and horizontal angle
 mapping to align the two views.

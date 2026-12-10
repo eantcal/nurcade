@@ -9,6 +9,11 @@
 class FrameBuffer;
 struct RenderSceneView;
 
+struct OpenGLLighting {
+    double brightness = 1.0;
+    double depthShading = 0.0; // Zero disables distance attenuation.
+};
+
 class OpenGLRenderer {
 public:
     // Use the same wall projection scale as the software renderer for this viewport.
@@ -19,7 +24,7 @@ public:
     OpenGLRenderer& operator=(const OpenGLRenderer&) = delete;
 
     // Draws world surfaces and billboard sprites with cutouts and returns a top-down BGRA frame for the Windows presenter.
-    const FrameBuffer& render(const RenderSceneView& scene, int width, int height);
+    const FrameBuffer& render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting = {});
     void invalidateWorld() noexcept;
     std::string driverDescription() const;
 

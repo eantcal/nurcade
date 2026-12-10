@@ -7658,7 +7658,8 @@ void Render3DEnvironment() {
 		int srcHeight = g_player->getYProjRes();
 		if (g_openGLRenderer) {
 			const auto renderBegin = Clock::now();
-			frame = &g_openGLRenderer->render(scene, innerWidth, innerHeight);
+			const OpenGLLighting lighting{ the3DEngine->brightness(), the3DEngine->getDepthShadingLevel() };
+			frame = &g_openGLRenderer->render(scene, innerWidth, innerHeight, lighting);
 			srcWidth = innerWidth;
 			srcHeight = innerHeight;
 			emaUpdate(g_frameStats.renderMs, Ms(Clock::now() - renderBegin).count());

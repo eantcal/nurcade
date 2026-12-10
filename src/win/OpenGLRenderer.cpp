@@ -197,6 +197,7 @@ struct OpenGLFunctions {
         loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
     GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
     GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
+    GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
         loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
@@ -244,10 +245,17 @@ struct GpuTexture {
     bool hasPartialAlpha = false;
 };
 
+enum class ShadingDistance : GLint {
+    Wall,
+    Horizontal,
+    Sprite,
+};
+
 struct WorldDraw {
     WorldMeshQuad quad;
     float centerX;
     float centerZ;
+    ShadingDistance shadingDistance;
 };
 
 using Billboard = std::array<WorldMeshVertex, 4>;
@@ -270,9 +278,11 @@ struct DrawMaterial {
     Color colorKey;
     GLuint overlay;
     OverlayMode overlayMode;
+    ShadingDistance shadingDistance;
 };
 
-DrawMaterial makeMaterial(const GpuTexture& base, bool cutout, const GpuTexture* overlay, Color colorKey = 0)
+DrawMaterial makeMaterial(
+    const GpuTexture& base, bool cutout, const GpuTexture* overlay, ShadingDistance shadingDistance, Color colorKey = 0)
 {
     auto alphaMode = AlphaMode::Opaque;
     if (cutout) {
@@ -282,7 +292,7 @@ DrawMaterial makeMaterial(const GpuTexture& base, bool cutout, const GpuTexture*
     if (overlay) {
         overlayMode = overlay->hasAlpha ? OverlayMode::TextureAlpha : OverlayMode::Opaque;
     }
-    return { base.name, alphaMode, colorKey, overlay ? overlay->name : 0, overlayMode };
+    return { base.name, alphaMode, colorKey, overlay ? overlay->name : 0, overlayMode, shadingDistance };
 }
 
 struct BlendedDraw {
@@ -457,20 +467,47 @@ void linkWorldProgram(DrawResources& resources)
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 uv;
 uniform mat4 worldToClip;
+uniform vec2 cameraXZ;
 out vec2 texcoord;
+out vec2 cameraOffset;
 void main() {
     gl_Position = worldToClip * vec4(position, 1.0);
     texcoord = uv;
+    cameraOffset = position.xz - cameraXZ;
 })";
     constexpr auto fragmentSource = R"(#version 330 core
 in vec2 texcoord;
+in vec2 cameraOffset;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
 uniform int alphaMode;
 uniform int overlayMode;
 uniform bool translucentPass;
 uniform vec3 colorKey;
+uniform int shadingDistance;
+uniform float brightness;
+uniform float inverseDepthShading;
+uniform float projectionScale;
+uniform float minWallDistance;
 out vec4 color;
+
+float distanceLight() {
+    float depth = 1.0 / gl_FragCoord.w;
+    float projectedHeight;
+    if (shadingDistance == 0) {
+        // Walls use the projected height rounded down to whole rows.
+        if (alphaMode == 0) {
+            depth *= max(1.0, minWallDistance / max(length(cameraOffset), 0.001));
+        }
+        projectedHeight = floor(projectionScale / depth);
+    } else if (shadingDistance == 1) {
+        projectedHeight = projectionScale / max(length(cameraOffset), 0.001);
+    } else {
+        projectedHeight = projectionScale / max(depth, 1.0);
+    }
+    return min(1.0, projectedHeight * inverseDepthShading);
+}
+
 void main() {
     vec4 texel = texture(albedo, texcoord);
     if (alphaMode == 0) {
@@ -495,6 +532,13 @@ void main() {
 
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
+    }
+    if (brightness != 1.0 || inverseDepthShading > 0.0) {
+        float light = brightness;
+        if (inverseDepthShading > 0.0) {
+            light *= distanceLight();
+        }
+        texel.rgb = floor(clamp(texel.rgb * light, 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
     }
     color = texel;
 })";
@@ -617,6 +661,11 @@ struct OpenGLRenderer::Impl {
     GLint colorKeyLocation = -1;
     GLint overlayModeLocation = -1;
     GLint translucentPassLocation = -1;
+    GLint cameraXZLocation = -1;
+    GLint shadingDistanceLocation = -1;
+    GLint brightnessLocation = -1;
+    GLint inverseDepthShadingLocation = -1;
+    GLint minWallDistanceLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
     GLint hasPanoramaLocation = -1;
@@ -634,12 +683,21 @@ struct OpenGLRenderer::Impl {
         overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
         translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
+        cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
+        shadingDistanceLocation = gl.getUniformLocation(worldProgram, "shadingDistance");
+        brightnessLocation = gl.getUniformLocation(worldProgram, "brightness");
+        inverseDepthShadingLocation = gl.getUniformLocation(worldProgram, "inverseDepthShading");
+        minWallDistanceLocation = gl.getUniformLocation(worldProgram, "minWallDistance");
+        const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
-            || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0) {
+            || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
+            || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
+            || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
         gl.uniform1i(overlayLocation, 1);
+        gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
 
         linkCompositeProgram(resources);
         const auto program = resources.compositeProgram.name;
@@ -705,7 +763,8 @@ struct OpenGLRenderer::Impl {
         for (const auto& quad : mesh.quads) {
             const auto& first = mesh.vertices[mesh.indices[quad.firstIndex]];
             const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
-            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f });
+            const auto distance = first.y == opposite.y ? ShadingDistance::Horizontal : ShadingDistance::Wall;
+            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f, distance });
         }
         // At equal depth, an opaque wall takes precedence over a transparent face.
         std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
@@ -736,10 +795,22 @@ struct OpenGLRenderer::Impl {
         glEnable(GL_DEPTH_TEST);
     }
 
+    void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
+    {
+        const auto [x, z] = scene.camera.getPosition();
+        const auto wallMinimum = std::max(1.0, std::min(scene.map.getCellDx(), scene.map.getCellDy()) / 16.0);
+        const auto inverseDepthShading = lighting.depthShading > 0.0 ? 1.0 / std::max(1.0, lighting.depthShading) : 0.0;
+        gl.uniform2f(cameraXZLocation, static_cast<float>(x), static_cast<float>(z));
+        gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
+        gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
+        gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
+    }
+
     void bindMaterial(const DrawMaterial& material)
     {
         glBindTexture(GL_TEXTURE_2D, material.albedo);
         gl.uniform1i(alphaModeLocation, static_cast<GLint>(material.alphaMode));
+        gl.uniform1i(shadingDistanceLocation, static_cast<GLint>(material.shadingDistance));
         if (material.alphaMode == AlphaMode::ColorKey) {
             // Match the software renderer's packed RGB comparison on BGRA textures.
             const auto key = material.colorKey;
@@ -811,7 +882,7 @@ struct OpenGLRenderer::Impl {
                 { x - rightX, bottom + size, z - rightZ, 0, 0 },
                 { x + rightX, bottom + size, z + rightZ, 1, 0 },
             }};
-            const auto material = makeMaterial(*texture, true, nullptr, sprite.transparentColor);
+            const auto material = makeMaterial(*texture, true, nullptr, ShadingDistance::Sprite, sprite.transparentColor);
             bindMaterial(material);
             drawBillboard(corners);
             if (texture->hasPartialAlpha) {
@@ -850,7 +921,7 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
-    const FrameBuffer& render(const RenderSceneView& scene, int width, int height)
+    const FrameBuffer& render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
     {
         if (width <= 0 || height <= 0) {
             throw std::invalid_argument("OpenGL frame dimensions must be positive.");
@@ -871,6 +942,7 @@ struct OpenGLRenderer::Impl {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         gl.useProgram(resources.worldProgram.name);
+        setLighting(scene, lighting);
         gl.uniform1i(translucentPassLocation, false);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
@@ -878,7 +950,7 @@ struct OpenGLRenderer::Impl {
         const auto matrix = worldToClip(scene, heading, projection);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
-        for (const auto& [quad, centerX, centerZ] : worldDraws) {
+        for (const auto& [quad, centerX, centerZ, shadingDistance] : worldDraws) {
             const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);
             if (!baseKey || MapCell::isTransparentTexture(baseKey)) {
                 continue;
@@ -891,7 +963,7 @@ struct OpenGLRenderer::Impl {
             const auto* overlay = overlayKey && !MapCell::isTransparentTexture(overlayKey)
                 ? loadWorldTexture(resources, scene.map, overlayKey)
                 : nullptr;
-            const auto material = makeMaterial(*base, quad.cutout, overlay);
+            const auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             bindMaterial(material);
             drawWall(quad.firstIndex);
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
@@ -929,9 +1001,9 @@ OpenGLRenderer::OpenGLRenderer(double wallProjectionScale)
 }
 OpenGLRenderer::~OpenGLRenderer() = default;
 
-const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height)
+const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
 {
-    return m_impl->render(scene, width, height);
+    return m_impl->render(scene, width, height, lighting);
 }
 
 void OpenGLRenderer::invalidateWorld() noexcept
