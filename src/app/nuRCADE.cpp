@@ -437,10 +437,6 @@ bool g_savePointEscapeWasPressed = false;
 ULONGLONG g_lastDoorEffectTimeMs = 0;
 int g_lastDoorEffectRow = -1;
 int g_lastDoorEffectColumn = -1;
-bool g_elevatorPanelUpWasPressed = false;
-bool g_elevatorPanelDownWasPressed = false;
-bool g_elevatorPanelEnterWasPressed = false;
-bool g_elevatorPanelEscapeWasPressed = false;
 
 struct PlayerStatusHudFrame {
 	double maxHealthPercent = 1.0;
@@ -7078,10 +7074,6 @@ static
 void hideElevatorSelectionPanel() noexcept
 {
 	g_elevatorPanel = {};
-	g_elevatorPanelUpWasPressed = false;
-	g_elevatorPanelDownWasPressed = false;
-	g_elevatorPanelEnterWasPressed = false;
-	g_elevatorPanelEscapeWasPressed = false;
 }
 
 static
@@ -7151,57 +7143,43 @@ void beginLayerTransition(
 	playDoorOpeningEffectAt(row, column);
 }
 
-static
-void updateElevatorSelectionPanelInput()
+static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 {
-	if (!g_elevatorPanel.visible || g_elevatorPanel.transitionIndices.empty()) {
-		hideElevatorSelectionPanel();
-		return;
+	if (!g_elevatorPanel.visible) {
+		return false;
 	}
 
-	const bool upPressed = pollKey(VK_UP) || pollKey('W');
-	const bool downPressed = pollKey(VK_DOWN) || pollKey('S');
-	const bool enterPressed = pollKey(VK_RETURN);
-	const bool escapePressed = pollKey(VK_ESCAPE);
-
-	if (upPressed && !g_elevatorPanelUpWasPressed) {
-		if (g_elevatorPanel.selectedIndex == 0) {
-			g_elevatorPanel.selectedIndex =
-				g_elevatorPanel.transitionIndices.size() - 1;
-		}
-		else {
-			--g_elevatorPanel.selectedIndex;
-		}
-	}
-
-	if (downPressed && !g_elevatorPanelDownWasPressed) {
-		g_elevatorPanel.selectedIndex =
-			(g_elevatorPanel.selectedIndex + 1)
-			% g_elevatorPanel.transitionIndices.size();
-	}
-
-	if (escapePressed && !g_elevatorPanelEscapeWasPressed) {
+	switch (key) {
+	case VK_ESCAPE:
 		hideElevatorSelectionPanel();
 		g_layerTransitionArmed = false;
 		pushEventMessage("Destination selection cancelled");
-	}
-	else if (enterPressed && !g_elevatorPanelEnterWasPressed) {
-		const auto optionIndex = g_elevatorPanel.selectedIndex;
-		if (optionIndex < g_elevatorPanel.transitionIndices.size()) {
-			const auto transitionIndex = g_elevatorPanel.transitionIndices[optionIndex];
+		return true;
+	case VK_UP:
+	case 'W':
+		if (!repeated) {
+			const auto count = g_elevatorPanel.transitionIndices.size();
+			g_elevatorPanel.selectedIndex = (g_elevatorPanel.selectedIndex + count - 1) % count;
+		}
+		return true;
+	case VK_DOWN:
+	case 'S':
+		if (!repeated) {
+			g_elevatorPanel.selectedIndex =
+				(g_elevatorPanel.selectedIndex + 1) % g_elevatorPanel.transitionIndices.size();
+		}
+		return true;
+	case VK_RETURN:
+		if (!repeated) {
+			const auto transitionIndex = g_elevatorPanel.transitionIndices[g_elevatorPanel.selectedIndex];
 			if (transitionIndex < g_layerTransitions.size()) {
-				beginLayerTransition(
-					g_layerTransitions[transitionIndex],
-					g_elevatorPanel.row,
-					g_elevatorPanel.column);
+				beginLayerTransition(g_layerTransitions[transitionIndex], g_elevatorPanel.row, g_elevatorPanel.column);
 			}
 		}
+		return true;
+	default:
+		return false;
 	}
-
-	g_elevatorPanelUpWasPressed = upPressed;
-	g_elevatorPanelDownWasPressed = downPressed;
-	g_elevatorPanelEnterWasPressed = enterPressed;
-	g_elevatorPanelEscapeWasPressed = escapePressed;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -7440,7 +7418,6 @@ void MovePlayer()
 	}
 
 	if (g_elevatorPanel.visible) {
-		updateElevatorSelectionPanelInput();
 		return;
 	}
 
@@ -7988,10 +7965,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			}
 		}
 
-		if (g_elevatorPanel.visible && wParam == VK_ESCAPE) {
-			hideElevatorSelectionPanel();
-			g_layerTransitionArmed = false;
-			pushEventMessage("Destination selection cancelled");
+		if (handleElevatorSelectionKey(wParam, (HIWORD(lParam) & KF_REPEAT) != 0)) {
 			return 0L;
 		}
 

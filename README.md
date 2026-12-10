@@ -186,6 +186,28 @@ center opening. It checks blending and occlusion with the sprite on either side.
 The layered room compares both renderers with two transparent cells in sequence
 and with a raised wall behind a lower wall.
 
+### Compare the demo elevator
+
+From the repository root, use PowerShell 7 to create a checkpoint at the
+Armory & Infirmary elevator. The checkpoint uses the demo's assets and
+transitions, with the player positioned inside the cabin.
+
+```powershell
+$checkpoint = Join-Path ([IO.Path]::GetTempPath()) ("nurcade-elevator-" + [guid]::NewGuid())
+$world = .\tests\New-DemoElevatorCheckpoint.ps1 -OutputDirectory $checkpoint
+$player = '.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe'
+& $player --renderer=software --dev --immortal --no-music --no-effects $world
+& $player --renderer=opengl --dev --immortal --no-music --no-effects $world
+```
+
+Run the player once per renderer at the same window size. Wait for the door to
+open and capture the destination panel with **Laboratory** selected and
+`LAYER level_1` in the HUD. Tap Enter once. After the door reopens and the
+camera settles, capture the Laboratory view with `LAYER level_0`. Both runs
+should show position `2.50, 14.50` and heading `270°` in both captures.
+To check persistence with a populated inventory, grant the same keys and
+weapons before each trip using the development **Game** menu.
+
 ### Optional neural text-to-speech
 
 nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
