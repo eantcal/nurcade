@@ -161,3 +161,40 @@ TEST(WorldMeshBuilderTests, CapsOnlyExposedSolidUndersides)
     expectVertex(mesh, *underside, 2, { 64, 64, 64, 1, 1 });
     ASSERT_NE(nullptr, findQuad(mesh, 0x03));
 }
+
+TEST(WorldMeshBuilderTests, RetainsDoorFacesForRuntimeMaterials)
+{
+    using namespace nu::rcade;
+
+    WorldMap map;
+    const Cell cells[]{ 0, 0 };
+    ASSERT_TRUE(map.setCells(cells, 1, 2));
+    map.resizeCell(64, 64);
+
+    BlockDefinition door;
+    door.door.enabled = true;
+    door.door.animationTextureKeys = { 0x01, MapCell::TRANSPARENT_TEXTURE_KEY };
+    WallSpan span{ MapCell::TRANSPARENT_TEXTURE_KEY, 0, 64, WallSpanKind::Transparent, true };
+    span.facesEnabled.fill(false);
+    span.facesEnabled[static_cast<std::size_t>(WallFace::West)] = true;
+    span.interiorTextureKey = 0x03;
+    door.walls.push_back(span);
+    map.setBlockDefinition(1, door);
+    map.setBlockId(0, 1, 1);
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    ASSERT_EQ(2u, mesh.quads.size());
+    const auto& outside = mesh.quads[0];
+    const auto& inside = mesh.quads[1];
+    ASSERT_TRUE(outside.doorFace);
+    ASSERT_TRUE(inside.doorFace);
+    EXPECT_EQ(outside.textureKey, MapCell::TRANSPARENT_TEXTURE_KEY);
+    EXPECT_EQ(outside.doorFace->row, 0);
+    EXPECT_EQ(outside.doorFace->column, 1);
+    EXPECT_EQ(outside.doorFace->spanIndex, 0u);
+    EXPECT_EQ(outside.doorFace->face, WallFace::West);
+    EXPECT_FALSE(outside.doorFace->interior);
+    EXPECT_EQ(inside.textureKey, 0x03);
+    EXPECT_EQ(inside.doorFace->face, WallFace::West);
+    EXPECT_TRUE(inside.doorFace->interior);
+}

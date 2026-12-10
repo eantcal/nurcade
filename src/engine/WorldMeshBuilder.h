@@ -3,10 +3,11 @@
 
 #pragma once
 
-#include "MapCell.h"
+#include "WorldBlock.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 class WorldMap;
@@ -20,12 +21,21 @@ struct WorldMeshVertex {
     float v;
 };
 
+struct WorldMeshDoorFace {
+    int row;
+    int column;
+    std::size_t spanIndex;
+    nu::rcade::WallFace face = nu::rcade::WallFace::North;
+    bool interior = false;
+};
+
 struct WorldMeshQuad {
     static constexpr std::size_t kIndexCount = 6;
 
     MapCell::TextureKey textureKey;
     std::size_t firstIndex;
     bool cutout;
+    std::optional<WorldMeshDoorFace> doorFace;
 };
 
 struct WorldMesh {
@@ -37,6 +47,6 @@ struct WorldMesh {
 class WorldMeshBuilder {
 public:
     // Builds static geometry for structured blocks, including the two sides of transparent wall faces.
-    // Animated materials and the packed-cell fallback are deferred.
+    // Door faces retain their cell and span so their material can be resolved each frame.
     WorldMesh build(const WorldMap& map) const;
 };

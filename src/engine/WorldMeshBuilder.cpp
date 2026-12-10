@@ -30,9 +30,10 @@ void appendQuad(
     WorldMesh& mesh,
     MapCell::TextureKey texture,
     const std::array<WorldMeshVertex, 4>& vertices,
-    bool cutout = false)
+    bool cutout = false,
+    std::optional<WorldMeshDoorFace> doorFace = {})
 {
-    if (!texture || MapCell::isTransparentTexture(texture)) {
+    if (!doorFace && (!texture || MapCell::isTransparentTexture(texture))) {
         return;
     }
 
@@ -41,7 +42,7 @@ void appendQuad(
     }
 
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.quads.push_back({ texture, mesh.indices.size(), cutout });
+    mesh.quads.push_back({ texture, mesh.indices.size(), cutout, doorFace });
     mesh.vertices.insert(mesh.vertices.end(), vertices.begin(), vertices.end());
     mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
 }
@@ -72,12 +73,22 @@ void appendHorizontalSurface(
 }
 
 void appendWallFace(
-    WorldMesh& mesh, const WallSpan& span, WallFace face, std::array<WorldMeshVertex, 4> corners)
+    WorldMesh& mesh,
+    const WallSpan& span,
+    WallFace face,
+    std::array<WorldMeshVertex, 4> corners,
+    std::optional<WorldMeshDoorFace> doorFace)
 {
+    if (!span.isFaceEnabled(face)) {
+        return;
+    }
+    if (doorFace) {
+        doorFace->face = face;
+    }
     const auto texture = span.textureForFace(face);
     const bool cutout = span.kind == WallSpanKind::Transparent;
-    appendQuad(mesh, texture, corners, cutout);
-    if (!cutout || !span.isFaceEnabled(face)) {
+    appendQuad(mesh, texture, corners, cutout, doorFace);
+    if (!cutout) {
         return;
     }
 
@@ -87,10 +98,17 @@ void appendWallFace(
         vertex.u = 1.0f - vertex.u;
     }
     const auto interior = span.interiorTextureKey ? span.interiorTextureKey : texture;
-    appendQuad(mesh, interior, corners, true);
+    if (doorFace) {
+        doorFace->interior = true;
+    }
+    appendQuad(mesh, interior, corners, true, doorFace);
 }
 
-void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& span)
+void appendWallSpan(
+    WorldMesh& mesh,
+    const CellBounds& bounds,
+    const WallSpan& span,
+    const std::optional<WorldMeshDoorFace>& doorFace)
 {
     if (span.top <= span.bottom) {
         return;
@@ -106,25 +124,25 @@ void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& s
         { west, bottom, north, 1, 1 },
         { west, top, north, 1, 0 },
         { east, top, north, 0, 0 },
-    }});
+    }}, doorFace);
     appendWallFace(mesh, span, WallFace::East, {{
         { east, bottom, south, 0, 1 },
         { east, bottom, north, 1, 1 },
         { east, top, north, 1, 0 },
         { east, top, south, 0, 0 },
-    }});
+    }}, doorFace);
     appendWallFace(mesh, span, WallFace::South, {{
         { west, bottom, south, 0, 1 },
         { east, bottom, south, 1, 1 },
         { east, top, south, 1, 0 },
         { west, top, south, 0, 0 },
-    }});
+    }}, doorFace);
     appendWallFace(mesh, span, WallFace::West, {{
         { west, bottom, north, 0, 1 },
         { west, bottom, south, 1, 1 },
         { west, top, south, 1, 0 },
         { west, top, north, 0, 0 },
-    }});
+    }}, doorFace);
 }
 
 void appendWallUnderside(
@@ -172,8 +190,13 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
 
             appendHorizontalSurface(mesh, bounds, block->floor, false);
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
-            for (const auto& span : block->walls) {
-                appendWallSpan(mesh, bounds, span);
+            for (std::size_t index = 0; index < block->walls.size(); ++index) {
+                const auto& span = block->walls[index];
+                std::optional<WorldMeshDoorFace> doorFace;
+                if (block->door.enabled && (!block->door.animationTextureKeys.empty() || !span.baseAnimations.empty())) {
+                    doorFace = WorldMeshDoorFace{ row, column, index };
+                }
+                appendWallSpan(mesh, bounds, span, doorFace);
                 appendWallUnderside(mesh, bounds, *block, span);
             }
         }

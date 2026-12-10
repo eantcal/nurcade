@@ -367,6 +367,75 @@ void renderGlassRoom(const std::filesystem::path& output)
     std::cout << "Verified alpha cutout, wall and sprite blending, and occlusion. Wrote " << output.string() << '\n';
 }
 
+void verifyDoorFrames()
+{
+    using namespace colorKeyRoom;
+    constexpr int row = 1;
+    constexpr int column = 2;
+    constexpr double openTime = 0.5;
+    constexpr int openingProbeX = kCenter + kWidth / 6;
+    constexpr int probeY = kHeight / 2;
+
+    WorldMap map;
+    loadSinglePanelRoom(map);
+    installTextures(map);
+    auto block = *map.blockAtCell(row, column);
+    block.door.enabled = true;
+    block.door.triggerDistanceCells = 2.0;
+    block.door.openTimeSeconds = openTime;
+    block.door.animationTextureKeys = { 0x02, 0x03, 0x04 };
+    map.setBlockDefinition(map.blockIdAt(row, column), std::move(block));
+
+    const auto installFrame = [&](MapCell::TextureKey key, std::uint32_t coveredColumns) {
+        auto frame = std::make_shared<Texture>(64, 64);
+        frame->setHasAlpha(true);
+        for (std::uint32_t y = 0; y < frame->height(); ++y) {
+            std::fill_n(frame->pixels() + y * frame->width(), coveredColumns, withAlpha(kPanelColor, 255));
+        }
+        map.applyTexture(key, std::move(frame));
+    };
+    installFrame(0x02, 64);
+    installFrame(0x03, 36);
+    installFrame(0x04, 0);
+
+    const auto camera = makeCamera(kWidth, kHeight);
+    const RenderSceneView view{ camera, map };
+    OpenGLRenderer opengl(kTransparencyProjectionScale);
+    RaycastEngine software(kTransparencyProjectionScale);
+    software.setDepthShadingLevel(1.0);
+
+    const auto verify = [&](Color center, Color adjacent, const char* phase) {
+        const auto& frame = opengl.render(view, kWidth, kHeight);
+        software.renderToFrameBuffer(view, kWidth, kHeight);
+        expectPixel(frame, kCenter, probeY, center, phase);
+        expectPixel(frame, openingProbeX, probeY, adjacent, phase);
+        expectPixel(software.frameBuffer(), kCenter, probeY, center, phase);
+        expectPixel(software.frameBuffer(), openingProbeX, probeY, adjacent, phase);
+    };
+
+    verify(kPanelColor, kPanelColor, "closed door");
+    map.updateDoors(camera.getX(), camera.getY(), {}, openTime / 2.0);
+    verify(kPanelColor, kWallColor, "half-open door");
+    map.updateDoors(camera.getX(), camera.getY(), {}, openTime / 2.0);
+    verify(kWallColor, kWallColor, "open door");
+    map.forceDoorClosingAt(row, column, openTime / 2.0);
+    verify(kPanelColor, kPanelColor, "closed door after reopening");
+
+    auto doorWithBackFace = *map.blockAtCell(row, column);
+    auto& span = doorWithBackFace.walls.front();
+    span.facesEnabled[static_cast<std::size_t>(nu::rcade::WallFace::East)] = true;
+    span.interiorTextureKey = 0x02;
+    map.setBlockDefinition(map.blockIdAt(row, column), std::move(doorWithBackFace));
+    constexpr int backdropColumn = 4;
+    map.setBlockId(row, column + 1, map.blockIdAt(row, backdropColumn));
+    map.set(row, column + 1, map[row][backdropColumn]);
+    map.forceDoorOpenAt(row, column);
+    opengl.invalidateWorld();
+    verify(kWallColor, kWallColor, "solid wall sharing the open door's rear plane");
+
+    std::cout << "Verified door animation and occlusion in both renderers.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -522,6 +591,7 @@ int wmain(int argc, wchar_t* argv[])
         }
 
         verifyWallProjection();
+        verifyDoorFrames();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);

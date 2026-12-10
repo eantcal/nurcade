@@ -501,6 +501,21 @@ void main() {
     linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
 }
 
+MapCell::TextureKey worldTextureKey(const WorldMap& map, const WorldMeshQuad& quad)
+{
+    if (!quad.doorFace) {
+        return quad.textureKey;
+    }
+
+    const auto& face = *quad.doorFace;
+    const auto* block = map.blockAtCell(face.row, face.column);
+    if (!block || face.spanIndex >= block->walls.size()) {
+        return quad.textureKey;
+    }
+    return map.textureForWallSpanAt(
+        face.row, face.column, block->walls[face.spanIndex], face.face, face.interior);
+}
+
 const GpuTexture* bindWorldTexture(
     DrawResources& resources,
     const WorldMap& map,
@@ -641,6 +656,10 @@ struct OpenGLRenderer::Impl {
             const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
             worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f });
         }
+        // At equal depth, an opaque wall takes precedence over a transparent face.
+        std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
+            return !draw.quad.cutout;
+        });
         world = &map;
     }
 
@@ -810,9 +829,14 @@ struct OpenGLRenderer::Impl {
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ] : worldDraws) {
-            const auto* texture = bindWorldTexture(resources, scene.map, quad.textureKey);
+            const auto key = worldTextureKey(scene.map, quad);
+            if (!key || MapCell::isTransparentTexture(key)) {
+                continue;
+            }
+
+            const auto* texture = bindWorldTexture(resources, scene.map, key);
             if (!texture) {
-                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(quad.textureKey));
+                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(key));
             }
             setOpaqueAlphaMode(*texture, quad.cutout);
             drawWall(quad.firstIndex);
