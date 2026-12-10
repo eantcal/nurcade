@@ -40,6 +40,14 @@ constexpr GLenum kElementArrayBuffer = 0x8893;
 constexpr GLenum kStaticDraw = 0x88E4;
 constexpr GLenum kStreamDraw = 0x88E0;
 constexpr GLenum kBgra = 0x80E1;
+constexpr GLenum kFramebuffer = 0x8D40;
+constexpr GLenum kRenderbuffer = 0x8D41;
+constexpr GLenum kColorAttachment = 0x8CE0;
+constexpr GLenum kDepthAttachment = 0x8D00;
+constexpr GLenum kDepthComponent24 = 0x81A6;
+constexpr GLenum kFramebufferComplete = 0x8CD5;
+constexpr GLenum kTexture0 = 0x84C0;
+constexpr GLenum kTexture1 = 0x84C1;
 
 template<class Proc>
 Proc loadGlProc(const char* name)
@@ -188,6 +196,7 @@ struct OpenGLFunctions {
     GlProc<GLint, GLuint, const char*> getUniformLocation =
         loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
     GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
+    GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
         loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
@@ -204,6 +213,29 @@ struct OpenGLFunctions {
         loadGlProc<decltype(enableVertexAttribArray)>("glEnableVertexAttribArray");
     GlProc<void, GLuint, GLint, GLenum, GLboolean, GLsizei, const void*> vertexAttribPointer =
         loadGlProc<decltype(vertexAttribPointer)>("glVertexAttribPointer");
+    GlProc<void, GLsizei, GLuint*> genFramebuffers =
+        loadGlProc<decltype(genFramebuffers)>("glGenFramebuffers");
+    GlProc<void, GLenum, GLuint> bindFramebuffer =
+        loadGlProc<decltype(bindFramebuffer)>("glBindFramebuffer");
+    GlProc<void, GLenum, GLenum, GLenum, GLuint, GLint> framebufferTexture2D =
+        loadGlProc<decltype(framebufferTexture2D)>("glFramebufferTexture2D");
+    GlProc<GLenum, GLenum> checkFramebufferStatus =
+        loadGlProc<decltype(checkFramebufferStatus)>("glCheckFramebufferStatus");
+    GlProc<void, GLsizei, const GLuint*> deleteFramebuffers =
+        loadGlProc<decltype(deleteFramebuffers)>("glDeleteFramebuffers");
+    GlProc<void, GLsizei, GLuint*> genRenderbuffers =
+        loadGlProc<decltype(genRenderbuffers)>("glGenRenderbuffers");
+    GlProc<void, GLenum, GLuint> bindRenderbuffer =
+        loadGlProc<decltype(bindRenderbuffer)>("glBindRenderbuffer");
+    GlProc<void, GLenum, GLenum, GLsizei, GLsizei> renderbufferStorage =
+        loadGlProc<decltype(renderbufferStorage)>("glRenderbufferStorage");
+    GlProc<void, GLenum, GLenum, GLenum, GLuint> framebufferRenderbuffer =
+        loadGlProc<decltype(framebufferRenderbuffer)>("glFramebufferRenderbuffer");
+    GlProc<void, GLsizei, const GLuint*> deleteRenderbuffers =
+        loadGlProc<decltype(deleteRenderbuffers)>("glDeleteRenderbuffers");
+    GlProc<void, GLenum> activeTexture = loadGlProc<decltype(activeTexture)>("glActiveTexture");
+    GlProc<void, GLenum, GLenum, GLenum, GLenum> blendFuncSeparate =
+        loadGlProc<decltype(blendFuncSeparate)>("glBlendFuncSeparate");
 };
 
 struct GpuTexture {
@@ -249,7 +281,12 @@ struct ShaderProgram {
 struct DrawResources {
     const OpenGLFunctions& gl;
     ShaderProgram worldProgram;
-    ShaderProgram panoramaProgram;
+    ShaderProgram compositeProgram;
+    GLuint worldFramebuffer = 0;
+    GLuint worldColor = 0;
+    GLuint worldDepth = 0;
+    int targetWidth = 0;
+    int targetHeight = 0;
     GLuint vertexArray = 0;
     std::array<GLuint, 2> buffers{};
     GLuint spriteVertexArray = 0;
@@ -264,15 +301,35 @@ struct DrawResources {
         textures.clear();
     }
 
+    void bindWorldTarget(int width, int height)
+    {
+        gl.bindFramebuffer(kFramebuffer, worldFramebuffer);
+        if (width == targetWidth && height == targetHeight) {
+            return;
+        }
+        glBindTexture(GL_TEXTURE_2D, worldColor);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        gl.bindRenderbuffer(kRenderbuffer, worldDepth);
+        gl.renderbufferStorage(kRenderbuffer, kDepthComponent24, width, height);
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL world framebuffer.");
+        }
+        targetWidth = width;
+        targetHeight = height;
+    }
+
     ~DrawResources()
     {
         gl.useProgram(0);
         clearTextures();
+        gl.deleteFramebuffers(1, &worldFramebuffer);
+        gl.deleteRenderbuffers(1, &worldDepth);
+        glDeleteTextures(1, &worldColor);
         gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
         gl.deleteVertexArrays(1, &vertexArray);
         gl.deleteBuffers(1, &spriteBuffer);
         gl.deleteVertexArrays(1, &spriteVertexArray);
-        panoramaProgram.release(gl);
+        compositeProgram.release(gl);
         worldProgram.release(gl);
     }
 };
@@ -284,15 +341,40 @@ std::pair<float, float> cameraHeading(const Player& camera)
     return { static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)) };
 }
 
-std::array<GLfloat, 16> worldToClip(
-    const RenderSceneView& view, std::pair<float, float> heading, int width, int height)
+struct CameraProjection {
+    float focalX;
+    float focalY;
+    float horizon;
+    float firstRayAngle;
+    float rayAngleStep;
+};
+
+CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale, int width)
 {
     const auto& camera = view.camera;
     const auto angleUnit = 2.0 * std::numbers::pi / camera.deg360();
+    const auto halfVisual = camera.degHalfVisual();
+    const auto projectionWidth = camera.getXProjRes();
+    const auto projectionHeight = camera.getYProjRes();
+    const auto outerRay = std::max(halfVisual, projectionWidth - halfVisual);
+    const auto horizonRow = (projectionHeight + camera.getSlope()) / 2;
+    return {
+        static_cast<float>(1.0 / std::tan(outerRay * angleUnit)),
+        static_cast<float>(2.0 * wallProjectionScale / view.map.getCellDy() / projectionHeight),
+        1.0f - 2.0f * horizonRow / projectionHeight,
+        static_cast<float>(-halfVisual * angleUnit),
+        static_cast<float>(angleUnit * projectionWidth / width),
+    };
+}
+
+std::array<GLfloat, 16> worldToClip(
+    const RenderSceneView& view, std::pair<float, float> heading, const CameraProjection& projection)
+{
+    const auto& camera = view.camera;
     const auto [forwardX, forwardZ] = heading;
-    const auto focalX = static_cast<float>(1.0 / std::tan(camera.degHalfVisual() * angleUnit));
-    const auto focalY = focalX * width / height;
-    const auto horizon = -static_cast<float>(camera.getSlope()) / height;
+    const auto focalX = projection.focalX;
+    const auto focalY = projection.focalY;
+    const auto horizon = projection.horizon;
     const auto [x, z] = camera.getPosition();
     const auto y = view.map.getCellDy() * camera.getCenterProj();
     const auto along = static_cast<float>(forwardX * x + forwardZ * z);
@@ -377,7 +459,7 @@ void main() {
     linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource);
 }
 
-void linkPanoramaProgram(DrawResources& resources)
+void linkCompositeProgram(DrawResources& resources)
 {
     constexpr auto vertexSource = R"(#version 330 core
 const vec2 corners[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
@@ -385,23 +467,38 @@ void main() {
     gl_Position = vec4(corners[gl_VertexID], 0, 1);
 }
 )";
-    // Match Texture::fillBuffer's pixel offset and wrapping.
     constexpr auto fragmentSource = R"(#version 330 core
+uniform sampler2D worldColor;
 uniform sampler2D panorama;
+uniform int hasPanorama;
 uniform int rayOffset;
 uniform int projectionWidth;
-uniform int frameHeight;
+uniform float focalX;
+uniform float firstRayAngle;
+uniform float rayAngleStep;
 out vec4 color;
 void main() {
-    ivec2 size = textureSize(panorama, 0);
-    int sampleWidth = min(projectionWidth, size.x);
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    int x = (pixel.x + rayOffset) % sampleWidth;
-    int y = (frameHeight - 1 - pixel.y) % size.y;
-    color = vec4(texelFetch(panorama, ivec2(x, y), 0).rgb, 1.0);
+    ivec2 frameSize = textureSize(worldColor, 0);
+
+    // The ray caster advances by a constant angle for every column.
+    float angle = firstRayAngle + rayAngleStep * float(pixel.x);
+    float sourceX = (0.5 + 0.5 * focalX * tan(angle)) * float(frameSize.x);
+    int column = clamp(int(sourceX), 0, frameSize.x - 1);
+    vec4 world = texelFetch(worldColor, ivec2(column, pixel.y), 0);
+
+    vec3 background = vec3(0.06, 0.08, 0.1);
+    if (world.a < 1.0 && hasPanorama != 0) {
+        // The panorama follows Texture::fillBuffer in the final viewport.
+        ivec2 skySize = textureSize(panorama, 0);
+        int x = (pixel.x + rayOffset) % min(projectionWidth, skySize.x);
+        int y = (frameSize.y - 1 - pixel.y) % skySize.y;
+        background = texelFetch(panorama, ivec2(x, y), 0).rgb;
+    }
+    color = vec4(world.rgb + (1.0 - world.a) * background, 1.0);
 }
 )";
-    linkProgram(resources.gl, resources.panoramaProgram, vertexSource, fragmentSource);
+    linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
 }
 
 const GpuTexture* bindWorldTexture(
@@ -457,14 +554,18 @@ struct OpenGLRenderer::Impl {
     FrameBuffer frame;
     const WorldMap* world = nullptr;
     std::vector<WorldDraw> worldDraws;
+    const double wallProjectionScale;
     GLint matrixLocation = -1;
     GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
-    GLint frameHeightLocation = -1;
+    GLint hasPanoramaLocation = -1;
+    GLint focalXLocation = -1;
+    GLint firstRayAngleLocation = -1;
+    GLint rayAngleStepLocation = -1;
 
-    Impl()
+    explicit Impl(double projectionScale) : wallProjectionScale(projectionScale)
     {
         linkWorldProgram(resources);
         matrixLocation = gl.getUniformLocation(resources.worldProgram.name, "worldToClip");
@@ -474,13 +575,34 @@ struct OpenGLRenderer::Impl {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
 
-        linkPanoramaProgram(resources);
-        rayOffsetLocation = gl.getUniformLocation(resources.panoramaProgram.name, "rayOffset");
-        projectionWidthLocation = gl.getUniformLocation(resources.panoramaProgram.name, "projectionWidth");
-        frameHeightLocation = gl.getUniformLocation(resources.panoramaProgram.name, "frameHeight");
-        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || frameHeightLocation < 0) {
-            throw std::runtime_error("Could not find the OpenGL panorama shader uniforms.");
+        linkCompositeProgram(resources);
+        const auto program = resources.compositeProgram.name;
+        rayOffsetLocation = gl.getUniformLocation(program, "rayOffset");
+        projectionWidthLocation = gl.getUniformLocation(program, "projectionWidth");
+        hasPanoramaLocation = gl.getUniformLocation(program, "hasPanorama");
+        focalXLocation = gl.getUniformLocation(program, "focalX");
+        firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
+        rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
+        const auto panoramaLocation = gl.getUniformLocation(program, "panorama");
+        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || hasPanoramaLocation < 0
+            || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
+            || panoramaLocation < 0) {
+            throw std::runtime_error("Could not find the OpenGL composite shader uniforms.");
         }
+        gl.useProgram(program);
+        gl.uniform1i(panoramaLocation, 1);
+
+        gl.genFramebuffers(1, &resources.worldFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.worldFramebuffer);
+        glGenTextures(1, &resources.worldColor);
+        glBindTexture(GL_TEXTURE_2D, resources.worldColor);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.framebufferTexture2D(kFramebuffer, kColorAttachment, GL_TEXTURE_2D, resources.worldColor, 0);
+        gl.genRenderbuffers(1, &resources.worldDepth);
+        gl.bindRenderbuffer(kRenderbuffer, resources.worldDepth);
+        gl.framebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, resources.worldDepth);
+        gl.bindFramebuffer(kFramebuffer, 0);
 
         gl.genVertexArrays(1, &resources.vertexArray);
         gl.bindVertexArray(resources.vertexArray);
@@ -498,7 +620,7 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_DITHER);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
-        glClearColor(0.06f, 0.08f, 0.1f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
     void uploadWorld(const WorldMap& map)
@@ -522,18 +644,23 @@ struct OpenGLRenderer::Impl {
         world = &map;
     }
 
-    void drawPanorama(const RenderSceneView& scene, int height)
+    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection)
     {
-        const auto projectionWidth = scene.camera.getXProjRes();
-        if (projectionWidth <= 0 ||
-            !bindWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY)) {
-            return;
-        }
+        gl.bindFramebuffer(kFramebuffer, 0);
+        gl.useProgram(resources.compositeProgram.name);
+        gl.bindVertexArray(resources.vertexArray);
+        const auto* panorama = bindWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
+        gl.activeTexture(kTexture1);
+        glBindTexture(GL_TEXTURE_2D, panorama ? panorama->name : 0);
+        gl.activeTexture(kTexture0);
+        glBindTexture(GL_TEXTURE_2D, resources.worldColor);
 
-        gl.useProgram(resources.panoramaProgram.name);
+        gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
         gl.uniform1i(rayOffsetLocation, scene.camera.getAlpha());
-        gl.uniform1i(projectionWidthLocation, projectionWidth);
-        gl.uniform1i(frameHeightLocation, height);
+        gl.uniform1i(projectionWidthLocation, scene.camera.getXProjRes());
+        gl.uniform1f(focalXLocation, projection.focalX);
+        gl.uniform1f(firstRayAngleLocation, projection.firstRayAngle);
+        gl.uniform1f(rayAngleStepLocation, projection.rayAngleStep);
         glDisable(GL_DEPTH_TEST);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glEnable(GL_DEPTH_TEST);
@@ -637,7 +764,8 @@ struct OpenGLRenderer::Impl {
 
         setAlphaMode(AlphaMode::TranslucentTexels);
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        // Accumulate premultiplied color and coverage for compositing over the panorama.
+        gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         for (const auto& draw : blended) {
             glBindTexture(GL_TEXTURE_2D, draw.texture);
@@ -669,15 +797,16 @@ struct OpenGLRenderer::Impl {
             frame.resize(width, height);
         }
 
+        resources.bindWorldTarget(width, height);
         gl.bindVertexArray(resources.vertexArray);
         glViewport(0, 0, width, height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        drawPanorama(scene, height);
 
         gl.useProgram(resources.worldProgram.name);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
-        const auto matrix = worldToClip(scene, heading, width, height);
+        const auto projection = cameraProjection(scene, wallProjectionScale, width);
+        const auto matrix = worldToClip(scene, heading, projection);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ] : worldDraws) {
@@ -694,6 +823,7 @@ struct OpenGLRenderer::Impl {
 
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        compositeFrame(scene, projection);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -715,7 +845,10 @@ struct OpenGLRenderer::Impl {
     }
 };
 
-OpenGLRenderer::OpenGLRenderer() : m_impl(std::make_unique<Impl>()) {}
+OpenGLRenderer::OpenGLRenderer(double wallProjectionScale)
+    : m_impl(std::make_unique<Impl>(wallProjectionScale))
+{
+}
 OpenGLRenderer::~OpenGLRenderer() = default;
 
 const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height)

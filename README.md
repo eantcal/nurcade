@@ -158,6 +158,8 @@ The player defaults to the software ray caster. Pass `--renderer=opengl` to
 try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
 transparent walls, and billboard sprites with color-key cutouts or texture alpha.
 Open areas show the level's horizon texture, which scrolls as the camera turns.
+The OpenGL renderer uses the ray caster's wall height scale and horizontal angle
+mapping to align the two views.
 Use `--renderer=software` to select the classic renderer explicitly.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the

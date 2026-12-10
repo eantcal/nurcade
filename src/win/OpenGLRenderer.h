@@ -11,7 +11,8 @@ struct RenderSceneView;
 
 class OpenGLRenderer {
 public:
-    OpenGLRenderer();
+    // Use the same wall projection scale as the software renderer for this viewport.
+    explicit OpenGLRenderer(double wallProjectionScale);
     ~OpenGLRenderer();
 
     OpenGLRenderer(const OpenGLRenderer&) = delete;

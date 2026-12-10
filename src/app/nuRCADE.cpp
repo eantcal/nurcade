@@ -6788,7 +6788,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	if (options.renderer == RendererBackend::OpenGL) {
 		try {
-			g_openGLRenderer = std::make_unique<OpenGLRenderer>();
+			g_openGLRenderer = std::make_unique<OpenGLRenderer>(SCALE);
 			const auto driver = "nuRCADE OpenGL " + g_openGLRenderer->driverDescription() + "\n";
 			OutputDebugStringA(driver.c_str());
 			SetWindowTextA(g_hWnd, "nuRCADE Player [OpenGL]");

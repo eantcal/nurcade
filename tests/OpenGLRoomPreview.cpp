@@ -31,6 +31,8 @@ namespace {
 
 constexpr int kWidth = 768;
 constexpr int kHeight = 576;
+constexpr double kTransparencyProjectionScale = 42'568.0;
+constexpr double kOpaqueRoomProjectionScale = 36'864.0;
 
 struct RoomMaterial {
     MapCell::TextureKey key;
@@ -167,6 +169,69 @@ void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const c
     }
 }
 
+void verifyWallProjection()
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 2,
+        "grid": { "columns": 5, "rows": 5, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
+        "textures": { "01": { "file": "wall.png" } },
+        "blocks": { "00": {}, "01": { "walls": [{ "texture": "01" }] } },
+        "cells": [
+            ["00", "00", "00", "00", "00"],
+            ["00", "00", "00", "00", "00"],
+            ["00", "00", "00", "01", "00"],
+            ["00", "00", "00", "00", "00"],
+            ["00", "00", "00", "00", "00"]
+        ]
+    })";
+    WorldMap map;
+    if (!WorldJsonLoader{}.loadFromString(world, map).success) {
+        throw std::runtime_error("Could not load the wall projection test map.");
+    }
+    const Color wallColor = makeColor(51, 153, 223);
+    auto wall = std::make_shared<Texture>(64, 64);
+    std::fill_n(wall->pixels(), 64 * 64, wallColor);
+    map.applyTexture(0x01, std::move(wall));
+    auto sky = std::make_shared<Texture>(1, 1);
+    sky->setPixel(0, 0, makeColor(20, 40, 60));
+    map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, std::move(sky));
+
+    constexpr double scale = 40'000.0;
+    Player camera(96, 112, 60, kWidth, kHeight);
+    camera.setAlpha(-camera.degHalfVisual());
+    RaycastEngine software(scale);
+    software.setDepthShadingLevel(1.0);
+    OpenGLRenderer opengl(scale);
+    const RenderSceneView scene{ camera, map };
+
+    const auto isWall = [wallColor](Color pixel) { return (pixel & 0x00ffffffu) == wallColor; };
+    for (const int slope : { 0, 29 }) {
+        camera.setSlope(slope);
+        software.renderToFrameBuffer(scene, kWidth, kHeight);
+        const auto& expected = software.frameBuffer();
+        const auto& actual = opengl.render(scene, kWidth, kHeight);
+        const auto leftEdge = [&](const FrameBuffer& frame) {
+            const auto* row = frame.pixels() + (kHeight / 2) * kWidth;
+            return std::find_if(row, row + kWidth, isWall) - row;
+        };
+        const auto topEdge = [&](const FrameBuffer& frame) {
+            constexpr int x = 4 * kWidth / 5;
+            for (int y = 0; y < kHeight; ++y) {
+                if (isWall(frame.pixel(x, y))) {
+                    return y;
+                }
+            }
+            return kHeight;
+        };
+        if (leftEdge(expected) == kWidth || std::abs(leftEdge(actual) - leftEdge(expected)) > 2
+            || topEdge(expected) == kHeight || std::abs(topEdge(actual) - topEdge(expected)) > 2) {
+            throw std::runtime_error("OpenGL wall edges differ from the software projection.");
+        }
+    }
+    std::cout << "Verified horizontal and vertical wall edges against the software renderer.\n";
+}
+
 void verifyPanorama(OpenGLRenderer& renderer)
 {
     const std::array<Cell, 9> cells{};
@@ -239,7 +304,7 @@ void renderCutoutRoom(const std::filesystem::path& output)
     const auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
     const std::array sprites{ colorKeyRoom::makeSprite() };
 
-    OpenGLRenderer renderer;
+    OpenGLRenderer renderer(kTransparencyProjectionScale);
     std::cout << "OpenGL " << renderer.driverDescription() << '\n';
     const auto& emptyRoom = renderer.render({ camera, map }, kWidth, kHeight);
     expectPixel(emptyRoom, kCenter, kOpening, colorKeyRoom::kWallColor, "wall through the hole");
@@ -263,12 +328,15 @@ void renderGlassRoom(const std::filesystem::path& output)
     installTextures(map, Panel::Glass, SpriteTexture::Translucent);
     const auto camera = makeCamera(kWidth, kHeight);
     std::array sprites{ makeSprite() };
-    OpenGLRenderer renderer;
+    OpenGLRenderer renderer(kTransparencyProjectionScale);
     std::cout << "OpenGL " << renderer.driverDescription() << '\n';
 
     const auto& emptyRoom = renderer.render({ camera, map }, kWidth, kHeight);
     expectPixel(emptyRoom, kCenter, kOpening, blendColor(kGlassColor, kWallColor, kHalfAlpha),
         "glass blending with the back wall", tolerance);
+    const auto clearColor = makeColor(26, 20, 15);
+    expectPixel(emptyRoom, kCenter, kOpening / 2, blendColor(kGlassColor, clearColor, kHalfAlpha),
+        "glass blending with the clear background", tolerance);
     expectPixel(emptyRoom, kSideOpening, kOpening, kWallColor, "back wall through alpha-zero opening");
     const auto& layered = renderer.render({ camera, map, sprites }, kWidth, kHeight);
     const auto overWall = blendColor(kSpriteColor, kWallColor, kHalfAlpha);
@@ -320,7 +388,8 @@ int wmain(int argc, wchar_t* argv[])
                 "[output.png | --cutout output.png | --glass output.png | --export-room directory]");
         }
 
-        OpenGLRenderer renderer;
+        verifyWallProjection();
+        OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);
         const auto [column, row] = map.getPlayerCellPos();
