@@ -710,15 +710,7 @@ void RaycastEngine::renderSprites(
 			continue;
 		}
 
-		const auto& frames = sprite.activeFrames();
-		const auto viewIndex = frames.selectViewIndex(
-			input.cameraX,
-			input.cameraY,
-			sprite.x,
-			sprite.y,
-			sprite.facingRadians);
-
-		const auto* frame = frames.frameForView(viewIndex);
+		const auto* frame = sprite.frameForCamera(camera.getX(), camera.getY());
 		if (!frame) {
 			continue;
 		}

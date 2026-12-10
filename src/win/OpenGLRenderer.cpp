@@ -850,7 +850,8 @@ struct OpenGLRenderer::Impl {
             return;
         }
         bindSpriteBuffers();
-        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        const auto cameraX = scene.camera.getX();
+        const auto cameraY = scene.camera.getY();
         const auto [forwardX, forwardZ] = heading;
 
         for (const auto& sprite : scene.sprites) {
@@ -858,10 +859,7 @@ struct OpenGLRenderer::Impl {
                 continue;
             }
 
-            const auto& frames = sprite.activeFrames();
-            const auto direction = frames.selectViewIndex(
-                cameraX, cameraZ, sprite.x, sprite.y, sprite.facingRadians);
-            const auto* spriteFrame = frames.frameForView(direction);
+            const auto* spriteFrame = sprite.frameForCamera(cameraX, cameraY);
             if (!spriteFrame) {
                 continue;
             }

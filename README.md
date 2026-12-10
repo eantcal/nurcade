@@ -157,6 +157,7 @@ You can also pass a world package directly:
 The player defaults to the software ray caster. Pass `--renderer=opengl` to
 try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
 transparent walls, and billboard sprites with color-key cutouts or texture alpha.
+Both renderers select the same directional view for the sprite's current animation frame.
 Transparent wall faces show their interior material when viewed from behind.
 Animated doors use the same opening state and texture frames as the ray caster.
 Locked door overlays follow the shared keyring.

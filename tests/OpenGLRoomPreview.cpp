@@ -587,6 +587,74 @@ void verifyDistanceShading()
     std::cout << "Verified distance shading on walls, floor, ceiling, and a translucent sprite in both renderers.\n";
 }
 
+void verifyDirectionalSprites()
+{
+    const std::array<Cell, 49> cells{};
+    WorldMap map;
+    if (!map.setCells(cells.data(), 7, 7)) {
+        throw std::runtime_error("Could not create the directional sprite test map.");
+    }
+    map.resizeCell(64, 64);
+    auto background = std::make_shared<Texture>(1, 1);
+    background->setPixel(0, 0, makeColor(34, 33, 22));
+    map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, std::move(background));
+
+    const std::array colors{
+        makeColor(226, 35, 40), makeColor(36, 215, 72), makeColor(48, 71, 225), makeColor(221, 193, 47),
+        makeColor(221, 64, 190), makeColor(43, 207, 204), makeColor(196, 128, 40), makeColor(121, 58, 206)
+    };
+    constexpr MapCell::TextureResourceKey firstKey = 0x110;
+    std::vector<SpriteFrame> directions;
+    for (std::size_t view = 0; view < colors.size(); ++view) {
+        const auto key = firstKey + static_cast<MapCell::TextureResourceKey>(view);
+        auto texture = std::make_shared<Texture>(1, 1);
+        texture->setPixel(0, 0, colors[view]);
+        map.applyTexture(key, std::move(texture));
+        directions.push_back({ key });
+    }
+
+    auto sprites = std::array{ colorKeyRoom::makeSprite() };
+    auto& sprite = sprites.front();
+    sprite.x = 224.0;
+    sprite.y = 224.0;
+    sprite.animations.emplace_back("walk", DirectionalSpriteFrames{},
+        std::vector{ DirectionalSpriteFrames({ { firstKey } }), DirectionalSpriteFrames(std::move(directions)) },
+        100.0, true);
+    if (!sprite.setAnimation("walk")) {
+        throw std::runtime_error("Could not select the directional sprite animation.");
+    }
+    sprite.advanceAnimation(0.125);
+
+    auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
+    constexpr double scale = 24'576.0;
+    OpenGLRenderer opengl(scale);
+    RaycastEngine software(scale);
+    software.setDepthShadingLevel(1.0);
+    constexpr double fullTurn = 2.0 * std::numbers::pi;
+    const auto verify = [&](double x, double y, std::size_t expectedView, const char* description) {
+        camera.setPos({ x, y });
+        const auto yaw = std::atan2(sprite.y - y, sprite.x - x);
+        camera.setAlpha(static_cast<int>(std::lround(camera.deg360() * yaw / fullTurn)) - camera.degHalfVisual());
+        const RenderSceneView scene{ camera, map, sprites };
+        software.renderToFrameBuffer(scene, kWidth, kHeight);
+        expectPixel(software.frameBuffer(), kCenter, kHeight / 2, colors[expectedView], description);
+        const auto& frame = opengl.render(scene, kWidth, kHeight);
+        expectPixel(frame, kCenter, kHeight / 2, colors[expectedView], description);
+    };
+
+    // The fractional camera position crosses a sector edge before the ray caster's integer position does.
+    verify(324.5, 265.9, 0, "direction just before the front-right boundary");
+    verify(324.5, 266.1, 1, "direction just after the front-right boundary");
+
+    sprite.facingRadians = std::numbers::pi / 2.0;
+    for (std::size_t view = 0; view < colors.size(); ++view) {
+        const auto angle = sprite.facingRadians + fullTurn * view / colors.size();
+        verify(sprite.x + 100.0 * std::cos(angle), sprite.y + 100.0 * std::sin(angle),
+            view, "directional frame of the active animation");
+    }
+    std::cout << "Verified eight directions and a sector boundary in both renderers.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -745,6 +813,7 @@ int wmain(int argc, wchar_t* argv[])
         verifyDoorFrames();
         verifyLockedDoorOverlay();
         verifyDistanceShading();
+        verifyDirectionalSprites();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);

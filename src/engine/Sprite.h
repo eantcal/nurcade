@@ -192,6 +192,12 @@ struct Sprite {
         return frames;
     }
 
+    const SpriteFrame* frameForCamera(int cameraX, int cameraY) const noexcept
+    {
+        const auto& active = activeFrames();
+        return active.frameForView(active.selectViewIndex(cameraX, cameraY, x, y, facingRadians));
+    }
+
     void advanceAnimation(double deltaSeconds) noexcept
     {
         if (deltaSeconds <= 0.0) {
