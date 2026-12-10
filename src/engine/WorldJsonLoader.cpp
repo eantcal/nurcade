@@ -850,16 +850,17 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 						|| !readSegmentHeight(node, "bottom", segment.bottom)
 						|| !readSegmentHeight(node, "top", segment.top)
 						|| segment.top <= segment.bottom
-						|| (node.contains("collision") && node["collision"] != false)
+						|| (node.contains("collision") && !node["collision"].is_boolean())
 						|| !tryParseHexByte(readString(node, "texture", {}), segment.textureKey)
 						|| !segment.textureKey || MapCell::isTransparentTexture(segment.textureKey)
 						|| std::none_of(textureList.begin(), textureList.end(), [&segment](const auto& item) {
 							MapCell::TextureKey key{};
 							return !item.second.empty() && tryParseHexByte(item.first, key) && key == segment.textureKey;
 						})) {
-						result.errors.push_back(label + " has an invalid decorative segment.");
+						result.errors.push_back(label + " has an invalid segment.");
 						continue;
 					}
+					segment.collision = readBool(node, "collision", false);
 					block.wallSegments.push_back(segment);
 				}
 			}

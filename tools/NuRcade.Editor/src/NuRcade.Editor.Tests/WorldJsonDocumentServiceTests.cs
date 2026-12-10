@@ -537,7 +537,7 @@ public sealed class WorldJsonDocumentServiceTests
     }
 
     [TestMethod]
-    public void EditorSavesDecorativeDiagonalAsVersionThreeAndExportsLegacyRoom()
+    public void EditorSavesSolidDiagonalAsVersionThreeAndReportsLegacyOmission()
     {
         var directory = Directory.CreateTempSubdirectory("nurcade-diagonal-");
         try {
@@ -555,6 +555,11 @@ public sealed class WorldJsonDocumentServiceTests
             var block = editor.SelectedBlock!;
             block.AddWallSegmentCommand.Execute(null);
             block.SelectedWallSegment!.FromX = 0.25;
+            Assert.IsFalse(block.SelectedWallSegment.Collision);
+            block.SelectedWallSegment.Collision = true;
+            CollectionAssert.AreEqual(
+                new[] { "Block 00 (): 1 collision barrier(s) removed (movement and line of sight)." },
+                editor.DescribeWorldVersion2Omissions().ToArray());
             editor.SaveWorldJsonTo(modernPath);
             editor.ExportWorldVersion2To(legacyPath);
 
@@ -564,6 +569,7 @@ public sealed class WorldJsonDocumentServiceTests
             Assert.IsTrue(legacy.Success, string.Join(Environment.NewLine, legacy.Errors));
             Assert.AreEqual(3, modern.Document!.Version);
             Assert.AreEqual(0.25, modern.Document.Blocks["00"].WallSegments!.Single().From[0]);
+            Assert.IsTrue(modern.Document.Blocks["00"].WallSegments!.Single().Collision);
             Assert.AreEqual(2, legacy.Document!.Version);
             Assert.IsNull(legacy.Document.Blocks["00"].WallSegments);
             Assert.AreEqual("01", legacy.Document.Blocks["00"].Floor!.Texture);

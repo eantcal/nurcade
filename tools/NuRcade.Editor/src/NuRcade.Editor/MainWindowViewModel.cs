@@ -2502,6 +2502,28 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         ValidationMessages.Add($"Exported version 2 world JSON to {path}.");
     }
 
+    public IEnumerable<string> DescribeWorldVersion2Omissions()
+    {
+        if (Document is not { } document) {
+            yield break;
+        }
+
+        foreach (var (id, block) in document.Blocks) {
+            if (block.WallSegments is not { Count: > 0 } segments) {
+                continue;
+            }
+            var barriers = segments.Count(segment => segment.Collision);
+            var decorations = segments.Count - barriers;
+            var blockLabel = $"Block {id} ({block.Name})";
+            if (barriers > 0) {
+                yield return $"{blockLabel}: {barriers} collision barrier(s) removed (movement and line of sight).";
+            }
+            if (decorations > 0) {
+                yield return $"{blockLabel}: {decorations} decorative wall segment(s) removed.";
+            }
+        }
+    }
+
     /// <summary>
     /// True when the open world has edits that have not been written to disk.
     /// Determined by comparing the current world against the snapshot captured at
@@ -7918,15 +7940,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     private void ExportWorldVersion2()
     {
-        if (Document is not { } document) {
+        if (Document is null) {
             return;
         }
-        var omissions = document.Blocks
-            .Where(item => item.Value.WallSegments is { Count: > 0 })
-            .Select(item => $"Block {item.Key} ({item.Value.Name}): {item.Value.WallSegments!.Count}")
-            .ToArray();
+        var omissions = DescribeWorldVersion2Omissions().ToArray();
         if (omissions.Length > 0 && MessageBox.Show(
-            "The version 2 copy omits the decorative wall segments in these blocks:\n\n"
+            "The version 2 copy contains these changes:\n\n"
             + string.Join(Environment.NewLine, omissions),
             "Export version 2 world", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) {
             return;

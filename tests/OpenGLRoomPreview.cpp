@@ -171,6 +171,62 @@ void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const c
     }
 }
 
+void verifySolidDiagonalWall()
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 3, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "diagonal.png"}},
+        "blocks": {
+            "00": {},
+            "01": {"wallSegments": [
+                {"from": [0.125, 0.125], "to": [0.875, 0.875], "bottom": 0, "top": 128,
+                 "texture": "01", "collision": true}
+            ]}
+        },
+        "cells": [["00", "00", "00"], ["00", "01", "00"], ["00", "00", "00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.front());
+    }
+
+    const auto color = makeColor(52, 169, 223);
+    auto texture = std::make_shared<Texture>(1, 1);
+    texture->setPixel(0, 0, color);
+    map.applyTexture(0x01, std::move(texture));
+
+    OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
+    Player camera(0, 0, 60, kWidth, kHeight);
+    const std::array<WorldMap::Point2d, 2> views{{ { 80, 192 }, { 304, 192 } }};
+    for (std::size_t side = 0; side < views.size(); ++side) {
+        const auto origin = views[side];
+        const auto target = views[1 - side];
+        camera.setPos(origin);
+        camera.setAlpha((side == 0 ? 0 : camera.deg180()) - camera.degHalfVisual());
+        const auto& frame = renderer.render({ camera, map }, kWidth, kHeight);
+        expectPixel(frame, kWidth / 2, kHeight / 2, color, "solid diagonal wall from either side");
+        camera.moveTo(static_cast<int>(std::abs(target.first - origin.first)), map, 0);
+        if (camera.getPosition() != origin || !map.solidWallSegmentBlocks(origin, target)) {
+            throw std::runtime_error("Solid diagonal did not block movement and sight from both sides.");
+        }
+        for (int step = 0; step < 32; ++step) {
+            camera.moveTo(8, map, 0);
+        }
+        const auto [stoppedX, stoppedY] = camera.getPosition();
+        const auto direction = side == 0 ? 1.0 : -1.0;
+        if (direction * (stoppedX - origin.first) <= 0.0
+            || direction * (stoppedX - 192.0) >= 0.0
+            || !map.solidWallSegmentBlocks({ stoppedX, stoppedY }, target)
+            || map.solidWallSegmentBlocks({ origin.first, 80 }, { target.first, 80 })) {
+            throw std::runtime_error("The approach must stop at the diagonal and leave sight clear around its end.");
+        }
+    }
+    std::cout << "Verified OpenGL rendering, movement and sight on both sides of the solid diagonal.\n";
+}
+
 void verifyWallProjection()
 {
     constexpr auto world = R"({
@@ -882,6 +938,7 @@ int wmain(int argc, wchar_t* argv[])
                 "[output.png | --cutout output.png | --glass output.png | --layers directory | --export-room directory]");
         }
 
+        verifySolidDiagonalWall();
         verifyWallProjection();
         verifyDoorFrames();
         verifyLockedDoorOverlay();

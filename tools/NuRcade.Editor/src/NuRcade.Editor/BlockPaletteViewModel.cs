@@ -417,9 +417,11 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
             }
             m_selectedWallSegment = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSelectedWallSegment));
             RemoveWallSegmentCommand.RaiseCanExecuteChanged();
         }
     }
+    public bool HasSelectedWallSegment => SelectedWallSegment is not null;
     public RelayCommand AddWallSegmentCommand { get; }
     public RelayCommand RemoveWallSegmentCommand { get; }
     public ObservableCollection<BlockAnimationViewModel> Animations { get; } = [];
@@ -879,6 +881,7 @@ public sealed class BlockWallSegmentViewModel(WorldWallSegment segment, Action c
     public int Bottom { get => segment.Bottom; set { segment.Bottom = value; changed(); } }
     public int Top { get => segment.Top; set { segment.Top = value; changed(); } }
     public string Texture { get => segment.Texture; set { segment.Texture = value.Trim(); changed(); } }
+    public bool Collision { get => segment.Collision; set { segment.Collision = value; changed(); } }
 }
 
 public sealed class BlockWallSpanViewModel : INotifyPropertyChanged

@@ -186,18 +186,21 @@ center opening. It checks blending and occlusion with the sprite on either side.
 The layered room compares both renderers with two transparent cells in sequence
 and with a raised wall behind a lower wall.
 
-### Decorative wall segments
+### Diagonal wall segments
 
 Select a block in the editor and use **Block → Add diagonal**. The inspector
 edits the segment endpoints, bottom and top heights, and texture key. Endpoint
 coordinates range from 0 to 1 within the cell, with X increasing east and Y
 increasing south. Heights use the same world units as wall spans. OpenGL draws
-both sides of the segment, and players and actors can walk through it.
+both sides of the segment. Turn on **Collision** for a segment that should
+block movement and line of sight in the map plane. Each endpoint stays finite,
+so a character with enough clearance can go around it.
 
 The first save with a segment creates a version 3 world through **Save As**.
 Open that file with `--renderer=opengl`. To use the same map with the tagged
 classic player, choose **File → Export world as version 2**. The editor lists
-the block IDs whose segments will be omitted. Save the export beside the
+omitted segments by block and identifies which omissions remove a collision
+barrier. Save the export beside the
 source world to use the same relative asset paths.
 
 ### Compare the demo elevator

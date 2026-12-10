@@ -70,6 +70,11 @@ bool SpriteCollection::move(
     if (!canPlaceSprite(*sprite, nextX, nextY, map, collisionMode)) {
         return false;
     }
+    if (collisionMode == CollisionMode::BlockSolidWalls
+        && map.solidWallSegmentBlocks({ sprite->x, sprite->y }, { nextX, nextY },
+            std::max(0.0, sprite->collisionRadius))) {
+        return false;
+    }
 
     sprite->x = nextX;
     sprite->y = nextY;

@@ -17,6 +17,7 @@
 
 #pragma warning (disable: 4786)
 #include <math.h>
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <utility>
@@ -221,6 +222,9 @@ public:
 
 	bool isSolidCellHit(int row, int column, Cell cell) const noexcept;
 
+	// Tests the path in the map plane. A positive radius sweeps the mover's footprint.
+	bool solidWallSegmentBlocks(Point2d from, Point2d to, double radius = 0.0) const noexcept;
+
 	bool isDoorOpenAt(int row, int column) const noexcept;
 
 	double doorOpenAmountAt(int row, int column) const noexcept;
@@ -324,6 +328,12 @@ public:
 			}
 		}
 
+		const auto hasSolidSegment = [](const nu::rcade::BlockDefinition& definition) {
+			return std::any_of(definition.wallSegments.begin(), definition.wallSegments.end(),
+				[](const auto& segment) { return segment.collision; });
+		};
+		m_solidSegmentBlockCount += static_cast<int>(hasSolidSegment(block))
+			- static_cast<int>(hasSolidSegment(m_blocks[id]));
 		m_blocks[id] = std::move(block);
 		m_blockPresent[id] = true;
 	}
@@ -434,6 +444,7 @@ private:
 	std::vector<std::vector<DoorRuntimeState>> m_doorStates;
 	std::vector<std::string> m_doorKeyring;
 	bool m_hasBlockIds = false;
+	int m_solidSegmentBlockCount = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;

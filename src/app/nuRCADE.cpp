@@ -1822,10 +1822,13 @@ namespace {
 			player);
 	}
 
-	bool solidWallBlocksShot(double targetDistance, int targetRay) noexcept
+	bool solidWallBlocksShot(const Sprite& target, double targetDistance, int targetRay) noexcept
 	{
 		if (!theWorldMap || !the3DEngine) {
 			return false;
+		}
+		if (theWorldMap->solidWallSegmentBlocks(g_player->getPosition(), { target.x, target.y })) {
+			return true;
 		}
 
 		const auto hit = RayCaster(*g_player)
@@ -1868,6 +1871,10 @@ namespace {
 	{
 		if (!theWorldMap) {
 			return false;
+		}
+
+		if (theWorldMap->solidWallSegmentBlocks({ originX, originY }, { targetX, targetY })) {
+			return true;
 		}
 
 		const auto dx = targetX - originX;
@@ -2314,7 +2321,7 @@ namespace {
 			}
 
 			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(distance, targetRay)) {
+			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
 				continue;
 			}
 
@@ -2361,7 +2368,7 @@ namespace {
 			}
 
 			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(distance, targetRay)) {
+			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
 				continue;
 			}
 

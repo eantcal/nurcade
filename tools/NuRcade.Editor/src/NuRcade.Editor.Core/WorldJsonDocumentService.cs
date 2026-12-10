@@ -317,8 +317,8 @@ public static class WorldJsonDocumentService
             errors.Add($"Block '{blockId}' wallSegments requires world version 3.");
         }
         foreach (var segment in block.WallSegments ?? []) {
-            if (segment is null || !segment.HasValidGeometry() || segment.Collision) {
-                errors.Add($"Block '{blockId}' has an invalid decorative wall segment.");
+            if (segment is null || !segment.HasValidGeometry()) {
+                errors.Add($"Block '{blockId}' has an invalid wall segment.");
             }
             else if (segment.Texture?.Length != 2
                 || !byte.TryParse(segment.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var texture)

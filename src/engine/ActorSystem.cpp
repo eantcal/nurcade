@@ -107,7 +107,7 @@ bool canOccupyPatrolPosition(
         }
     }
 
-    return true;
+    return !map.solidWallSegmentBlocks({ sprite.x, sprite.y }, { x, y }, radius);
 }
 
 void setSpriteFacingFromPatrolDirection(
@@ -277,8 +277,10 @@ void ActorSystem::updateChasingActor(
 
     const auto engageRadius = detectionRadius;
     const auto disengageRadius = engageRadius + hysteresis;
+    const auto visiblePastSegments = !map.solidWallSegmentBlocks({ sprite->x, sprite->y }, { playerX, playerY });
     const auto shouldStartChase = noiseAlertActive
         || (playerCanStartChase
+        && visiblePastSegments
         && (engageRadius <= 0.0 || distance <= engageRadius));
     const auto shouldKeepNoiseChase =
         noiseAlertActive && playerCanKeepChase;
@@ -286,6 +288,7 @@ void ActorSystem::updateChasingActor(
         shouldKeepNoiseChase
         || ((actor.state == ActorState::Chasing || actor.state == ActorState::Attacking)
         && playerCanKeepChase
+        && visiblePastSegments
         && (engageRadius <= 0.0 || distance <= disengageRadius));
 
     if (!shouldStartChase && !shouldKeepChase) {

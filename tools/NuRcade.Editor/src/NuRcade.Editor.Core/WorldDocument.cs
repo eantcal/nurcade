@@ -161,7 +161,7 @@ public sealed class WorldWallSegment
     public required string Texture { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Collision { get; init; }
+    public bool Collision { get; set; }
 
     public bool HasValidGeometry() =>
         From is { Length: 2 } && To is { Length: 2 }

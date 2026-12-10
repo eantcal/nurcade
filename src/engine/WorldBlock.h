@@ -112,6 +112,7 @@ namespace nu::rcade {
 		int32_t bottom;
 		int32_t top;
 		MapCell::TextureKey textureKey;
+		bool collision = false;
 	};
 
 	struct BlockDefinition {
