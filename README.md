@@ -155,8 +155,8 @@ You can also pass a world package directly:
 ### Experimental OpenGL renderer
 
 The player defaults to the software ray caster. Pass `--renderer=opengl` to
-try the Windows OpenGL 3.3 core renderer. It currently draws static opaque
-world geometry. Use `--renderer=software` to select the classic renderer explicitly.
+try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
+color-key walls and billboard sprites. Use `--renderer=software` to select the classic renderer explicitly.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
 mesh tests. From a build's executable directory:
@@ -164,6 +164,7 @@ mesh tests. From a build's executable directory:
 ```powershell
 .\nuRCADEOpenGLPreview.exe --export-room .\room-preview
 .\nuRCADEPlayer.exe --renderer=opengl .\room-preview\room.world.json
+.\nuRCADEOpenGLPreview.exe --cutout .\cutout-room.png
 ```
 
 ### Optional neural text-to-speech

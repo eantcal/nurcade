@@ -71,7 +71,7 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
 }
 
-TEST(WorldMeshBuilderTests, HonorsWallHeightsAndOmitsDisabledOrNonOpaqueSurfaces)
+TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)
 {
     using namespace nu::rcade;
 
@@ -87,17 +87,23 @@ TEST(WorldMeshBuilderTests, HonorsWallHeightsAndOmitsDisabledOrNonOpaqueSurfaces
     solid.faceTextureKeys[static_cast<std::size_t>(WallFace::North)] = MapCell::TRANSPARENT_TEXTURE_KEY;
     solid.faceTextureKeys[static_cast<std::size_t>(WallFace::South)] = 0x02;
     block.walls.push_back(solid);
-    block.walls.emplace_back(0x03, 0, 96, WallSpanKind::Transparent, false);
+    WallSpan perforated{ 0x03, 0, 96, WallSpanKind::Transparent, false };
+    perforated.facesEnabled.fill(false);
+    perforated.facesEnabled[static_cast<std::size_t>(WallFace::North)] = true;
+    block.walls.push_back(perforated);
     map.setBlockDefinition(1, block);
     map.setBlockId(0, 0, 1);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(2u, mesh.quads.size());
-    EXPECT_EQ(nullptr, findQuad(mesh, 0x03));
+    ASSERT_EQ(3u, mesh.quads.size());
+    const auto* cutoutQuad = findQuad(mesh, 0x03);
+    ASSERT_NE(nullptr, cutoutQuad);
+    EXPECT_TRUE(cutoutQuad->cutout);
     EXPECT_EQ(nullptr, findQuad(mesh, MapCell::TRANSPARENT_TEXTURE_KEY));
 
     const auto* southFace = findQuad(mesh, 0x02);
     ASSERT_NE(nullptr, southFace);
+    EXPECT_FALSE(southFace->cutout);
     expectVertex(mesh, *southFace, 0, { 0, 12, 96, 0, 1 });
     expectVertex(mesh, *southFace, 1, { 64, 12, 96, 1, 1 });
     expectVertex(mesh, *southFace, 2, { 64, 72, 96, 1, 0 });

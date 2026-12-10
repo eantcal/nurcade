@@ -27,7 +27,8 @@ struct CellBounds {
 void appendQuad(
     WorldMesh& mesh,
     MapCell::TextureKey texture,
-    const std::array<WorldMeshVertex, 4>& vertices)
+    const std::array<WorldMeshVertex, 4>& vertices,
+    bool cutout = false)
 {
     if (!texture || MapCell::isTransparentTexture(texture)) {
         return;
@@ -38,7 +39,7 @@ void appendQuad(
     }
 
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.quads.push_back({ texture, mesh.indices.size() });
+    mesh.quads.push_back({ texture, mesh.indices.size(), cutout });
     mesh.vertices.insert(mesh.vertices.end(), vertices.begin(), vertices.end());
     mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
 }
@@ -70,13 +71,14 @@ void appendHorizontalSurface(
 
 void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& span)
 {
-    if (span.kind != WallSpanKind::Solid || span.top <= span.bottom) {
+    if (span.top <= span.bottom) {
         return;
     }
 
     const auto [west, east, north, south] = bounds;
     const auto bottom = static_cast<float>(span.bottom);
     const auto top = static_cast<float>(span.top);
+    const bool cutout = span.kind == WallSpanKind::Transparent;
 
     // Counterclockwise viewed from outside, with U increasing from left to right.
     appendQuad(mesh, span.textureForFace(WallFace::North), {{
@@ -84,25 +86,25 @@ void appendWallSpan(WorldMesh& mesh, const CellBounds& bounds, const WallSpan& s
         { west, bottom, north, 1, 1 },
         { west, top, north, 1, 0 },
         { east, top, north, 0, 0 },
-    }});
+    }}, cutout);
     appendQuad(mesh, span.textureForFace(WallFace::East), {{
         { east, bottom, south, 0, 1 },
         { east, bottom, north, 1, 1 },
         { east, top, north, 1, 0 },
         { east, top, south, 0, 0 },
-    }});
+    }}, cutout);
     appendQuad(mesh, span.textureForFace(WallFace::South), {{
         { west, bottom, south, 0, 1 },
         { east, bottom, south, 1, 1 },
         { east, top, south, 1, 0 },
         { west, top, south, 0, 0 },
-    }});
+    }}, cutout);
     appendQuad(mesh, span.textureForFace(WallFace::West), {{
         { west, bottom, north, 0, 1 },
         { west, bottom, south, 1, 1 },
         { west, top, south, 1, 0 },
         { west, top, north, 0, 0 },
-    }});
+    }}, cutout);
 }
 
 } // namespace

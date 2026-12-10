@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <numbers>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,7 @@ constexpr GLenum kLinkStatus = 0x8B82;
 constexpr GLenum kArrayBuffer = 0x8892;
 constexpr GLenum kElementArrayBuffer = 0x8893;
 constexpr GLenum kStaticDraw = 0x88E4;
+constexpr GLenum kStreamDraw = 0x88E0;
 constexpr GLenum kBgra = 0x80E1;
 
 template<class Proc>
@@ -184,6 +186,8 @@ struct OpenGLFunctions {
     GlProc<void, GLuint> useProgram = loadGlProc<decltype(useProgram)>("glUseProgram");
     GlProc<GLint, GLuint, const char*> getUniformLocation =
         loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
+    GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
+    GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
         loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
     GlProc<void, GLsizei, GLuint*> genVertexArrays = loadGlProc<decltype(genVertexArrays)>("glGenVertexArrays");
@@ -201,6 +205,11 @@ struct OpenGLFunctions {
         loadGlProc<decltype(vertexAttribPointer)>("glVertexAttribPointer");
 };
 
+struct GpuTexture {
+    GLuint name = 0;
+    bool hasAlpha = false;
+};
+
 struct DrawResources {
     const OpenGLFunctions& gl;
     GLuint vertexShader = 0;
@@ -208,12 +217,16 @@ struct DrawResources {
     GLuint program = 0;
     GLuint vertexArray = 0;
     std::array<GLuint, 2> buffers{};
-    std::array<GLuint, 256> textures{};
+    GLuint spriteVertexArray = 0;
+    GLuint spriteBuffer = 0;
+    std::unordered_map<MapCell::TextureResourceKey, GpuTexture> textures;
 
     void clearTextures() noexcept
     {
-        glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
-        textures.fill(0);
+        for (const auto& entry : textures) {
+            glDeleteTextures(1, &entry.second.name);
+        }
+        textures.clear();
     }
 
     ~DrawResources()
@@ -222,19 +235,26 @@ struct DrawResources {
         clearTextures();
         gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
         gl.deleteVertexArrays(1, &vertexArray);
+        gl.deleteBuffers(1, &spriteBuffer);
+        gl.deleteVertexArrays(1, &spriteVertexArray);
         if (program) gl.deleteProgram(program);
         if (fragmentShader) gl.deleteShader(fragmentShader);
         if (vertexShader) gl.deleteShader(vertexShader);
     }
 };
 
+std::pair<float, float> cameraHeading(const Player& camera)
+{
+    const auto unit = 2.0 * std::numbers::pi / camera.deg360();
+    const auto yaw = (camera.getAlpha() + camera.degHalfVisual()) * unit;
+    return { static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)) };
+}
+
 std::array<GLfloat, 16> worldToClip(const RenderSceneView& view, int width, int height)
 {
     const auto& camera = view.camera;
     const auto angleUnit = 2.0 * std::numbers::pi / camera.deg360();
-    const auto yaw = (camera.getAlpha() + camera.degHalfVisual()) * angleUnit;
-    const auto forwardX = static_cast<float>(std::cos(yaw));
-    const auto forwardZ = static_cast<float>(std::sin(yaw));
+    const auto [forwardX, forwardZ] = cameraHeading(camera);
     const auto focalX = static_cast<float>(1.0 / std::tan(camera.degHalfVisual() * angleUnit));
     const auto focalY = focalX * width / height;
     const auto horizon = -static_cast<float>(camera.getSlope()) / height;
@@ -285,9 +305,18 @@ void main() {
     constexpr auto fragmentSource = R"(#version 330 core
 in vec2 texcoord;
 uniform sampler2D albedo;
+uniform int cutoutMode;
+uniform vec3 colorKey;
 out vec4 color;
 void main() {
-    color = vec4(texture(albedo, texcoord).rgb, 1.0);
+    vec4 texel = texture(albedo, texcoord);
+    if (cutoutMode == 1 && all(lessThan(abs(texel.rgb - colorKey), vec3(0.5 / 255.0)))) {
+        discard;
+    }
+    if (cutoutMode == 2 && texel.a == 0.0) {
+        discard;
+    }
+    color = vec4(texel.rgb, 1.0);
 })";
 
     const auto& gl = resources.gl;
@@ -306,23 +335,40 @@ void main() {
     }
 }
 
-void bindWorldTexture(DrawResources& resources, const WorldMap& map, MapCell::TextureKey key)
+const GpuTexture* bindWorldTexture(
+    DrawResources& resources,
+    const WorldMap& map,
+    MapCell::TextureResourceKey key)
 {
-    auto& name = resources.textures[key];
-    if (name) {
-        glBindTexture(GL_TEXTURE_2D, name);
-        return;
+    const auto found = resources.textures.find(key);
+    if (found != resources.textures.end()) {
+        glBindTexture(GL_TEXTURE_2D, found->second.name);
+        return &found->second;
     }
+
     const auto* texture = map.getTexture(key);
     if (!texture || texture->empty()) {
-        throw std::runtime_error("Missing OpenGL texture key " + std::to_string(key));
+        return nullptr;
     }
-    glGenTextures(1, &name);
-    glBindTexture(GL_TEXTURE_2D, name);
+
+    auto& cached = resources.textures[key];
+    cached.hasAlpha = texture->hasAlpha();
+    glGenTextures(1, &cached.name);
+    glBindTexture(GL_TEXTURE_2D, cached.name);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
         kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
+    return &cached;
+}
+
+void setVertexLayout(const OpenGLFunctions& gl)
+{
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex), nullptr);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
+        reinterpret_cast<const void*>(offsetof(WorldMeshVertex, u)));
 }
 
 } // namespace
@@ -335,13 +381,17 @@ struct OpenGLRenderer::Impl {
     const WorldMap* world = nullptr;
     std::vector<WorldMeshQuad> quads;
     GLint matrixLocation = -1;
+    GLint cutoutModeLocation = -1;
+    GLint colorKeyLocation = -1;
 
     Impl()
     {
         linkRoomProgram(resources);
         matrixLocation = gl.getUniformLocation(resources.program, "worldToClip");
-        if (matrixLocation < 0) {
-            throw std::runtime_error("Could not find the OpenGL projection uniform.");
+        cutoutModeLocation = gl.getUniformLocation(resources.program, "cutoutMode");
+        colorKeyLocation = gl.getUniformLocation(resources.program, "colorKey");
+        if (matrixLocation < 0 || cutoutModeLocation < 0 || colorKeyLocation < 0) {
+            throw std::runtime_error("Could not find the OpenGL room shader uniforms.");
         }
 
         gl.genVertexArrays(1, &resources.vertexArray);
@@ -349,11 +399,13 @@ struct OpenGLRenderer::Impl {
         gl.genBuffers(static_cast<GLsizei>(resources.buffers.size()), resources.buffers.data());
         gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
         gl.bindBuffer(kElementArrayBuffer, resources.buffers[1]);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex), nullptr);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
-            reinterpret_cast<const void*>(offsetof(WorldMeshVertex, u)));
+        setVertexLayout(gl);
+
+        gl.genVertexArrays(1, &resources.spriteVertexArray);
+        gl.bindVertexArray(resources.spriteVertexArray);
+        gl.genBuffers(1, &resources.spriteBuffer);
+        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+        setVertexLayout(gl);
 
         glDisable(GL_DITHER);
         glEnable(GL_DEPTH_TEST);
@@ -374,6 +426,68 @@ struct OpenGLRenderer::Impl {
             mesh.indices.size() * sizeof(std::uint32_t), mesh.indices.data(), kStaticDraw);
         quads = std::move(mesh.quads);
         world = &map;
+    }
+
+    void setCutout(const GpuTexture& texture, bool cutout, Color key = 0)
+    {
+        if (!cutout) {
+            gl.uniform1i(cutoutModeLocation, 0);
+        }
+        else if (texture.hasAlpha) {
+            // Alpha-zero texels are holes. Blending partial alpha is a separate pass.
+            gl.uniform1i(cutoutModeLocation, 2);
+        }
+        else {
+            gl.uniform1i(cutoutModeLocation, 1);
+            // Match the software renderer's packed RGB comparison on BGRA textures.
+            gl.uniform3f(colorKeyLocation, colorBlue(key) / 255.0f,
+                colorGreen(key) / 255.0f, colorRed(key) / 255.0f);
+        }
+    }
+
+    void drawSprites(const RenderSceneView& scene)
+    {
+        if (scene.sprites.empty()) {
+            return;
+        }
+        gl.bindVertexArray(resources.spriteVertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
+        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        const auto [forwardX, forwardZ] = cameraHeading(scene.camera);
+
+        for (const auto& sprite : scene.sprites) {
+            if (!sprite.visible || sprite.scale <= 0.0) {
+                continue;
+            }
+
+            const auto& frames = sprite.activeFrames();
+            const auto direction = frames.selectViewIndex(
+                cameraX, cameraZ, sprite.x, sprite.y, sprite.facingRadians);
+            const auto* spriteFrame = frames.frameForView(direction);
+            if (!spriteFrame) {
+                continue;
+            }
+            const auto* texture = bindWorldTexture(resources, scene.map, spriteFrame->textureKey);
+            if (!texture) {
+                continue;
+            }
+
+            const auto x = static_cast<float>(sprite.x);
+            const auto z = static_cast<float>(sprite.y);
+            const auto bottom = static_cast<float>(sprite.verticalOffset);
+            const auto size = static_cast<float>(sprite.scale);
+            const auto rightX = -forwardZ * size * 0.5f;
+            const auto rightZ = forwardX * size * 0.5f;
+            const std::array<WorldMeshVertex, 4> corners{{
+                { x - rightX, bottom,        z - rightZ, 0, 1 },
+                { x + rightX, bottom,        z + rightZ, 1, 1 },
+                { x - rightX, bottom + size, z - rightZ, 0, 0 },
+                { x + rightX, bottom + size, z + rightZ, 1, 0 },
+            }};
+            gl.bufferData(kArrayBuffer, sizeof(corners), corners.data(), kStreamDraw);
+            setCutout(*texture, true, sprite.transparentColor);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(corners.size()));
+        }
     }
 
     const FrameBuffer& render(const RenderSceneView& scene, int width, int height)
@@ -398,10 +512,16 @@ struct OpenGLRenderer::Impl {
         glViewport(0, 0, width, height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         for (const auto& quad : quads) {
-            bindWorldTexture(resources, scene.map, quad.textureKey);
+            const auto* texture = bindWorldTexture(resources, scene.map, quad.textureKey);
+            if (!texture) {
+                throw std::runtime_error("Missing OpenGL texture key " + std::to_string(quad.textureKey));
+            }
+            setCutout(*texture, quad.cutout);
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(WorldMeshQuad::kIndexCount), GL_UNSIGNED_INT,
                 reinterpret_cast<const void*>(quad.firstIndex * sizeof(std::uint32_t)));
         }
+
+        drawSprites(scene);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);

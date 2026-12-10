@@ -11,6 +11,7 @@
 // floating-point result), re-run the benchmark and update kGoldenFrameHash.
 
 #include "BenchmarkScene.h"
+#include "ColorKeyRoom.h"
 #include "RaycastEngine.h"
 #include "WorldJsonLoader.h"
 
@@ -18,8 +19,6 @@
 
 #include <array>
 #include <cstdint>
-#include <memory>
-#include <utility>
 
 namespace {
 
@@ -80,75 +79,28 @@ TEST(RenderRegressionTests, BenchmarkSceneProducesVariedOutput)
 
 TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
 {
-    constexpr auto room = R"({
-        "format": "nurcade.world",
-        "version": 2,
-        "grid": { "columns": 5, "rows": 3, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64 },
-        "playerStart": { "xCell": 3.25, "yCell": 1.25, "facingDegrees": 0 },
-        "textures": {
-            "01": { "name": "wall", "file": "wall.png" },
-            "02": { "name": "cutout", "file": "cutout.png" }
-        },
-        "blocks": {
-            "00": { "name": "open" },
-            "01": {
-                "name": "wall",
-                "walls": [{ "kind": "solid", "texture": "01", "bottom": 0, "top": 64 }]
-            },
-            "02": {
-                "name": "cutout",
-                "walls": [{ "kind": "transparent", "texture": "02", "bottom": 0, "top": 64 }]
-            }
-        },
-        "cells": [
-            ["01", "01", "01", "01", "01"],
-            ["01", "00", "02", "00", "01"],
-            ["01", "01", "01", "01", "01"]
-        ]
-    })";
-
     WorldMap map;
-    const auto loaded = WorldJsonLoader{}.loadFromString(room, map);
+    const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
     ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
 
-    const auto panelColor = makeColor(0, 0, 220);
-    const auto spriteColor = makeColor(220, 0, 0);
-    const auto wallColor = makeColor(0, 220, 0);
-    constexpr MapCell::TextureResourceKey spriteKey = 0x105;
-    map.applyTexture(0x01, bench::makeCheckerTexture(64, wallColor, wallColor));
-    auto panel = std::make_shared<Texture>(64, 64);
-    // The top half stays black, the legacy color key. The bottom half is opaque.
-    for (uint32_t y = 32; y < panel->height(); ++y) {
-        for (uint32_t x = 0; x < panel->width(); ++x) {
-            panel->setPixel(x, y, panelColor);
-        }
-    }
-    map.applyTexture(0x02, panel);
-    map.applyTexture(spriteKey, bench::makeCheckerTexture(64, spriteColor, spriteColor));
+    colorKeyRoom::installTextures(map);
 
     constexpr int width = 96;
     constexpr int height = 72;
-    Player player(0, 0, 60, width, height);
-    player.setPos({ 96.0, 96.0 });
-    player.setAlpha(player.deg360() - player.degHalfVisual()); // Look east.
+    const auto player = colorKeyRoom::makeCamera(width, height);
     RaycastEngine engine(4096);
     engine.setDepthShadingLevel(1.0);
-    Sprite sprite;
-    sprite.x = 224.0;
-    sprite.y = 96.0;
-    sprite.scale = 64.0;
-    sprite.frames = DirectionalSpriteFrames({ { spriteKey } });
-    const std::array<Sprite, 1> sprites{ std::move(sprite) };
+    const std::array sprites{ colorKeyRoom::makeSprite() };
 
     engine.renderToFrameBuffer({ player, map, sprites }, width, height);
 
     const auto& frame = engine.frameBuffer();
-    EXPECT_EQ(spriteColor, frame.pixel(width / 2, height / 2 - 8));
-    EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
+    EXPECT_EQ(colorKeyRoom::kSpriteColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(colorKeyRoom::kPanelColor, frame.pixel(width / 2, height / 2 + 8));
 
     engine.renderToFrameBuffer({ player, map }, width, height);
-    EXPECT_EQ(wallColor, frame.pixel(width / 2, height / 2 - 8));
-    EXPECT_EQ(panelColor, frame.pixel(width / 2, height / 2 + 8));
+    EXPECT_EQ(colorKeyRoom::kWallColor, frame.pixel(width / 2, height / 2 - 8));
+    EXPECT_EQ(colorKeyRoom::kPanelColor, frame.pixel(width / 2, height / 2 + 8));
 
     EXPECT_TRUE(map.hasPlayerStart());
     EXPECT_DOUBLE_EQ(3.25, map.getPlayerCellPos().first);

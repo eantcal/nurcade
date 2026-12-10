@@ -17,7 +17,7 @@ public:
     OpenGLRenderer(const OpenGLRenderer&) = delete;
     OpenGLRenderer& operator=(const OpenGLRenderer&) = delete;
 
-    // Draws the static opaque world and returns a top-down BGRA frame for the Windows presenter.
+    // Draws world surfaces and billboard sprites with cutouts and returns a top-down BGRA frame for the Windows presenter.
     const FrameBuffer& render(const RenderSceneView& scene, int width, int height);
     void invalidateWorld() noexcept;
     std::string driverDescription() const;

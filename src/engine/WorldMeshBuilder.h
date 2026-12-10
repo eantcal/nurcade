@@ -25,6 +25,7 @@ struct WorldMeshQuad {
 
     MapCell::TextureKey textureKey;
     std::size_t firstIndex;
+    bool cutout;
 };
 
 struct WorldMesh {
@@ -35,7 +36,7 @@ struct WorldMesh {
 
 class WorldMeshBuilder {
 public:
-    // Builds the static, opaque geometry of structured blocks in the loaded layer.
-    // Transparent spans, animated materials and the packed-cell fallback are deferred.
+    // Builds the static geometry of structured blocks and marks transparent wall spans as cutouts.
+    // Animated materials and the packed-cell fallback are deferred.
     WorldMesh build(const WorldMap& map) const;
 };

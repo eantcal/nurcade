@@ -1,6 +1,7 @@
 // This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
 // Licensed under the MIT License. See COPYING file in the project root.
 
+#include "ColorKeyRoom.h"
 #include "FrameBuffer.h"
 #include "OpaqueRoom.h"
 #include "OpenGLRenderer.h"
@@ -153,11 +154,52 @@ void exportRoom(const WorldMap& map, const std::filesystem::path& directory)
     }
 }
 
+void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const char* description)
+{
+    if ((frame.pixel(x, y) & 0x00ffffffu) != expected) {
+        throw std::runtime_error(std::string("Wrong color for ") + description
+            + ": expected " + std::to_string(expected)
+            + ", got " + std::to_string(frame.pixel(x, y) & 0x00ffffffu));
+    }
+}
+
+void renderCutoutRoom(const std::filesystem::path& output)
+{
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(colorKeyRoom::kWorld, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.empty() ? "Could not load the cutout room." : loaded.errors.front());
+    }
+    colorKeyRoom::installTextures(map);
+    const auto camera = colorKeyRoom::makeCamera(kWidth, kHeight);
+    const std::array sprites{ colorKeyRoom::makeSprite() };
+
+    OpenGLRenderer renderer;
+    std::cout << "OpenGL " << renderer.driverDescription() << '\n';
+    constexpr int center = kWidth / 2;
+    constexpr int throughHole = kHeight / 2 - kHeight / 9;
+    constexpr int behindPanel = kHeight / 2 + kHeight / 9;
+    const auto& emptyRoom = renderer.render({ camera, map }, kWidth, kHeight);
+    expectPixel(emptyRoom, center, throughHole, colorKeyRoom::kWallColor, "wall through the hole");
+    expectPixel(emptyRoom, center, behindPanel, colorKeyRoom::kPanelColor, "opaque panel without sprite");
+
+    const auto& populatedRoom = renderer.render({ camera, map, sprites }, kWidth, kHeight);
+    expectPixel(populatedRoom, center, throughHole, colorKeyRoom::kSpriteColor, "sprite through the hole");
+    expectPixel(populatedRoom, center, behindPanel, colorKeyRoom::kPanelColor, "panel in front of sprite");
+    expectPixel(populatedRoom, center - kWidth / 6, throughHole, colorKeyRoom::kWallColor, "sprite color-key border");
+    writePng(output, populatedRoom.width(), populatedRoom.height(), populatedRoom.pixels());
+    std::cout << "Verified wall and sprite color keys and sprite occlusion. Wrote " << output.string() << '\n';
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t* argv[])
 {
     try {
+        if (argc == 3 && std::wstring_view(argv[1]) == L"--cutout") {
+            renderCutoutRoom(argv[2]);
+            return 0;
+        }
         WorldMap map;
         const auto loaded = WorldJsonLoader{}.loadFromString(opaqueRoom::kWorld, map);
         if (!loaded.success || !map.hasPlayerStart()) {
@@ -169,8 +211,8 @@ int wmain(int argc, wchar_t* argv[])
             exportRoom(map, argv[2]);
             return 0;
         }
-        if (argc > 2 || (argc == 2 && std::wstring_view(argv[1]) == L"--export-room")) {
-            throw std::invalid_argument("Usage: nuRCADEOpenGLPreview [output.png | --export-room directory]");
+        if (argc > 2 || (argc == 2 && std::wstring_view(argv[1]).starts_with(L"--"))) {
+            throw std::invalid_argument("Usage: nuRCADEOpenGLPreview [output.png | --cutout output.png | --export-room directory]");
         }
 
         OpenGLRenderer renderer;
