@@ -6,6 +6,7 @@
 #include "OpaqueRoom.h"
 #include "OpenGLRenderer.h"
 #include "Player.h"
+#include "RaycastEngine.h"
 #include "RenderSceneView.h"
 #include "WorldJsonLoader.h"
 
@@ -166,6 +167,46 @@ void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const c
     }
 }
 
+void verifyPanorama(OpenGLRenderer& renderer)
+{
+    const std::array<Cell, 9> cells{};
+    WorldMap map;
+    if (!map.setCells(cells.data(), 3, 3)) {
+        throw std::runtime_error("Could not create the open panorama test map.");
+    }
+    map.resizeCell(64, 64);
+    Player camera(96, 96, 60, 80, 50);
+    RaycastEngine software(500000);
+    constexpr int width = 173;
+    constexpr int height = 72;
+    const RenderSceneView scene{ camera, map };
+
+    // Exercise both the texture-width and projection-width limits on horizontal wrapping.
+    for (const int textureWidth : { 37, 128 }) {
+        auto sky = std::make_shared<Texture>(textureWidth, 23);
+        for (std::uint32_t y = 0; y < sky->height(); ++y) {
+            for (std::uint32_t x = 0; x < sky->width(); ++x) {
+                sky->setPixel(x, y, makeColor(2 * x, 7 * y, x + y));
+            }
+        }
+        map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, std::move(sky));
+        renderer.invalidateWorld();
+
+        for (const int alpha : { 0, -17 }) {
+            camera.setAlpha(alpha);
+            software.renderToFrameBuffer(scene, width, height);
+            const auto& actual = renderer.render(scene, width, height);
+            const auto& expected = software.frameBuffer();
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    expectPixel(actual, x, y, expected.pixel(x, y), "panorama sampling");
+                }
+            }
+        }
+    }
+    std::cout << "Verified panorama pixels against the software renderer.\n";
+}
+
 Color blendColor(Color source, Color background, int alpha)
 {
     const auto channel = [alpha](int src, int dst) {
@@ -294,6 +335,7 @@ int wmain(int argc, wchar_t* argv[])
         const std::filesystem::path output = argc > 1 ? argv[1] : L"nurcade-opengl-room.png";
         writePng(output, frame.width(), frame.height(), frame.pixels());
         std::cout << "Rendered the room to " << output.string() << '\n';
+        verifyPanorama(renderer);
         return 0;
     }
     catch (const std::exception& error) {

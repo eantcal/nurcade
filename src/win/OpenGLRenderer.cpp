@@ -233,11 +233,23 @@ enum class AlphaMode : GLint {
     TranslucentTexels,
 };
 
+struct ShaderProgram {
+    GLuint vertex = 0;
+    GLuint fragment = 0;
+    GLuint name = 0;
+
+    void release(const OpenGLFunctions& gl) const noexcept
+    {
+        if (name) gl.deleteProgram(name);
+        if (fragment) gl.deleteShader(fragment);
+        if (vertex) gl.deleteShader(vertex);
+    }
+};
+
 struct DrawResources {
     const OpenGLFunctions& gl;
-    GLuint vertexShader = 0;
-    GLuint fragmentShader = 0;
-    GLuint program = 0;
+    ShaderProgram worldProgram;
+    ShaderProgram panoramaProgram;
     GLuint vertexArray = 0;
     std::array<GLuint, 2> buffers{};
     GLuint spriteVertexArray = 0;
@@ -260,9 +272,8 @@ struct DrawResources {
         gl.deleteVertexArrays(1, &vertexArray);
         gl.deleteBuffers(1, &spriteBuffer);
         gl.deleteVertexArrays(1, &spriteVertexArray);
-        if (program) gl.deleteProgram(program);
-        if (fragmentShader) gl.deleteShader(fragmentShader);
-        if (vertexShader) gl.deleteShader(vertexShader);
+        panoramaProgram.release(gl);
+        worldProgram.release(gl);
     }
 };
 
@@ -315,7 +326,24 @@ void compileShader(const OpenGLFunctions& gl, GLuint& shader, GLenum type, const
     }
 }
 
-void linkRoomProgram(DrawResources& resources)
+void linkProgram(const OpenGLFunctions& gl, ShaderProgram& program, const char* vertexSource, const char* fragmentSource)
+{
+    compileShader(gl, program.vertex, kVertexShader, vertexSource);
+    compileShader(gl, program.fragment, kFragmentShader, fragmentSource);
+    program.name = gl.createProgram();
+    gl.attachShader(program.name, program.vertex);
+    gl.attachShader(program.name, program.fragment);
+    gl.linkProgram(program.name);
+    GLint status = GL_FALSE;
+    gl.getProgramiv(program.name, kLinkStatus, &status);
+    if (!status) {
+        std::array<char, 2048> log{};
+        gl.getProgramInfoLog(program.name, static_cast<GLsizei>(log.size()), nullptr, log.data());
+        throw std::runtime_error(std::string("Shader program link failed: ") + log.data());
+    }
+}
+
+void linkWorldProgram(DrawResources& resources)
 {
     constexpr auto vertexSource = R"(#version 330 core
 layout(location = 0) in vec3 position;
@@ -346,20 +374,34 @@ void main() {
     color = vec4(texel.rgb, alphaMode == 3 ? texel.a : 1.0);
 })";
 
-    const auto& gl = resources.gl;
-    compileShader(gl, resources.vertexShader, kVertexShader, vertexSource);
-    compileShader(gl, resources.fragmentShader, kFragmentShader, fragmentSource);
-    resources.program = gl.createProgram();
-    gl.attachShader(resources.program, resources.vertexShader);
-    gl.attachShader(resources.program, resources.fragmentShader);
-    gl.linkProgram(resources.program);
-    GLint status = GL_FALSE;
-    gl.getProgramiv(resources.program, kLinkStatus, &status);
-    if (!status) {
-        std::array<char, 2048> log{};
-        gl.getProgramInfoLog(resources.program, static_cast<GLsizei>(log.size()), nullptr, log.data());
-        throw std::runtime_error(std::string("Shader program link failed: ") + log.data());
-    }
+    linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource);
+}
+
+void linkPanoramaProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+const vec2 corners[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
+void main() {
+    gl_Position = vec4(corners[gl_VertexID], 0, 1);
+}
+)";
+    // Match Texture::fillBuffer's pixel offset and wrapping.
+    constexpr auto fragmentSource = R"(#version 330 core
+uniform sampler2D panorama;
+uniform int rayOffset;
+uniform int projectionWidth;
+uniform int frameHeight;
+out vec4 color;
+void main() {
+    ivec2 size = textureSize(panorama, 0);
+    int sampleWidth = min(projectionWidth, size.x);
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    int x = (pixel.x + rayOffset) % sampleWidth;
+    int y = (frameHeight - 1 - pixel.y) % size.y;
+    color = vec4(texelFetch(panorama, ivec2(x, y), 0).rgb, 1.0);
+}
+)";
+    linkProgram(resources.gl, resources.panoramaProgram, vertexSource, fragmentSource);
 }
 
 const GpuTexture* bindWorldTexture(
@@ -418,15 +460,26 @@ struct OpenGLRenderer::Impl {
     GLint matrixLocation = -1;
     GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
+    GLint rayOffsetLocation = -1;
+    GLint projectionWidthLocation = -1;
+    GLint frameHeightLocation = -1;
 
     Impl()
     {
-        linkRoomProgram(resources);
-        matrixLocation = gl.getUniformLocation(resources.program, "worldToClip");
-        alphaModeLocation = gl.getUniformLocation(resources.program, "alphaMode");
-        colorKeyLocation = gl.getUniformLocation(resources.program, "colorKey");
+        linkWorldProgram(resources);
+        matrixLocation = gl.getUniformLocation(resources.worldProgram.name, "worldToClip");
+        alphaModeLocation = gl.getUniformLocation(resources.worldProgram.name, "alphaMode");
+        colorKeyLocation = gl.getUniformLocation(resources.worldProgram.name, "colorKey");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0) {
-            throw std::runtime_error("Could not find the OpenGL room shader uniforms.");
+            throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
+        }
+
+        linkPanoramaProgram(resources);
+        rayOffsetLocation = gl.getUniformLocation(resources.panoramaProgram.name, "rayOffset");
+        projectionWidthLocation = gl.getUniformLocation(resources.panoramaProgram.name, "projectionWidth");
+        frameHeightLocation = gl.getUniformLocation(resources.panoramaProgram.name, "frameHeight");
+        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || frameHeightLocation < 0) {
+            throw std::runtime_error("Could not find the OpenGL panorama shader uniforms.");
         }
 
         gl.genVertexArrays(1, &resources.vertexArray);
@@ -467,6 +520,23 @@ struct OpenGLRenderer::Impl {
             worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f });
         }
         world = &map;
+    }
+
+    void drawPanorama(const RenderSceneView& scene, int height)
+    {
+        const auto projectionWidth = scene.camera.getXProjRes();
+        if (projectionWidth <= 0 ||
+            !bindWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY)) {
+            return;
+        }
+
+        gl.useProgram(resources.panoramaProgram.name);
+        gl.uniform1i(rayOffsetLocation, scene.camera.getAlpha());
+        gl.uniform1i(projectionWidthLocation, projectionWidth);
+        gl.uniform1i(frameHeightLocation, height);
+        glDisable(GL_DEPTH_TEST);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glEnable(GL_DEPTH_TEST);
     }
 
     void setAlphaMode(AlphaMode mode)
@@ -599,14 +669,16 @@ struct OpenGLRenderer::Impl {
             frame.resize(width, height);
         }
 
-        gl.useProgram(resources.program);
         gl.bindVertexArray(resources.vertexArray);
+        glViewport(0, 0, width, height);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        drawPanorama(scene, height);
+
+        gl.useProgram(resources.worldProgram.name);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
         const auto matrix = worldToClip(scene, heading, width, height);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
-        glViewport(0, 0, width, height);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ] : worldDraws) {
             const auto* texture = bindWorldTexture(resources, scene.map, quad.textureKey);

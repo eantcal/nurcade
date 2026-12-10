@@ -157,6 +157,7 @@ You can also pass a world package directly:
 The player defaults to the software ray caster. Pass `--renderer=opengl` to
 try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
 transparent walls, and billboard sprites with color-key cutouts or texture alpha.
+Open areas show the level's horizon texture, which scrolls as the camera turns.
 Use `--renderer=software` to select the classic renderer explicitly.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
