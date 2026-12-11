@@ -200,6 +200,7 @@ public static class EditorSceneExporter
     private static EditorMapDocument CloneStructure(EditorMapDocument document)
     {
         var clone = new EditorMapDocument {
+            WorldVersion = document.WorldVersion,
             CellWidth = document.CellWidth,
             CellHeight = document.CellHeight,
             Brightness = document.Brightness,

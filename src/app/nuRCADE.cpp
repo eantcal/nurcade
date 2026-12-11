@@ -748,6 +748,7 @@ namespace {
 	enum class RendererBackend { Software, OpenGL };
 
 	std::optional<RendererBackend> g_requestedRenderer;
+	int g_worldFormatVersion = 2;
 
 	RendererBackend activeRendererBackend() noexcept
 	{
@@ -1821,10 +1822,13 @@ namespace {
 			player);
 	}
 
-	bool solidWallBlocksShot(double targetDistance, int targetRay) noexcept
+	bool solidWallBlocksShot(const Sprite& target, double targetDistance, int targetRay) noexcept
 	{
 		if (!theWorldMap || !the3DEngine) {
 			return false;
+		}
+		if (theWorldMap->solidWallSegmentBlocks(g_player->getPosition(), { target.x, target.y })) {
+			return true;
 		}
 
 		const auto hit = RayCaster(*g_player)
@@ -1867,6 +1871,10 @@ namespace {
 	{
 		if (!theWorldMap) {
 			return false;
+		}
+
+		if (theWorldMap->solidWallSegmentBlocks({ originX, originY }, { targetX, targetY })) {
+			return true;
 		}
 
 		const auto dx = targetX - originX;
@@ -2313,7 +2321,7 @@ namespace {
 			}
 
 			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(distance, targetRay)) {
+			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
 				continue;
 			}
 
@@ -2360,7 +2368,7 @@ namespace {
 			}
 
 			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(distance, targetRay)) {
+			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
 				continue;
 			}
 
@@ -5486,7 +5494,8 @@ namespace {
 		}
 	}
 
-	void loadLayerTransitionsFromWorldFile(const std::string& worldPath)
+	void loadLayerTransitionsFromWorldDocument(
+		const std::string& worldPath, const nlohmann::json& document)
 	{
 		g_layerTransitions.clear();
 		g_gameGoal = {};
@@ -5497,16 +5506,7 @@ namespace {
 		g_layerTransitionArmed = true;
 		g_elevatorShake = {};
 
-		std::ifstream input(worldPath);
-		if (!input.is_open()) {
-			return;
-		}
-
-		nlohmann::json document;
-		try {
-			input >> document;
-		}
-		catch (...) {
+		if (!document.is_object()) {
 			return;
 		}
 
@@ -5978,6 +5978,11 @@ bool Setup3DEngine(const std::string& worldPath,
 		return false;
 	}
 
+	if (loadResult.version == 3 && !g_openGLRenderer) {
+		MessageBoxA(g_hWnd, "Version 3 worlds require OpenGL.", g_szAppTitle, MB_OK | MB_ICONERROR);
+		return false;
+	}
+
 	if (!loadResult.activeLayerId.empty()) {
 		g_activeLayerId = loadResult.activeLayerId;
 	}
@@ -6437,6 +6442,7 @@ bool Setup3DEngine(const std::string& worldPath,
 	g_lastDoorEffectColumn = -1;
 	setBackgroundMusicFromScene(scene, worldDir.empty() ? projectDir : worldDir);
 	loadPlayerStatusHudFrames(worldDir.empty() ? projectDir : worldDir);
+	g_worldFormatVersion = loadResult.version;
 
 	return true;
 }
@@ -6451,23 +6457,10 @@ static
 bool LoadProjectIntoEngine(const std::string& projectPath)
 {
 	const auto loadingDifferentProject = g_currentProjectPath != projectPath;
-	if (loadingDifferentProject) {
-		g_activeLayerId.clear();
-		g_runtimeSpriteConsumedByKey.clear();
-		g_runtimeSpriteExplodedByKey.clear();
-		g_runtimeSpriteExplosiveHealthByKey.clear();
-		g_runtimeActorStateByKey.clear();
-		g_playerKeyIds.clear();
-		g_autoCheckpoint = {};
-		g_playerLifeState = PlayerLifeState::Alive;
-		g_playerDeathElapsedSeconds = 0.0;
-		g_playerDeathMessageShown = false;
-		g_gameCompleted = false;
-		g_gameCompletedMessageShown = false;
-	}
 
 	SceneLoader sceneLoader;
-	auto sceneResult = sceneLoader.loadFromFile(projectPath, g_activeLayerId);
+	auto sceneResult = sceneLoader.loadFromFile(
+		projectPath, loadingDifferentProject ? std::string{} : g_activeLayerId);
 	if (!sceneResult.success) {
 		std::string message = "Failed to load project file:\n" + projectPath;
 		for (const auto& error : sceneResult.errors) {
@@ -6492,7 +6485,30 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		worldDir = directoryOf(worldPath);
 	}
 
-	loadLayerTransitionsFromWorldFile(worldPath);
+	std::ifstream worldInput(worldPath);
+	const auto worldDocument = nlohmann::json::parse(worldInput, nullptr, false);
+	if (!g_openGLRenderer && worldDocument.contains("version") && worldDocument["version"] == 3) {
+		MessageBoxA(g_hWnd, "Version 3 worlds require OpenGL. Select OpenGL and open the world again.",
+			g_szAppTitle, MB_OK | MB_ICONERROR);
+		return false;
+	}
+
+	if (loadingDifferentProject) {
+		g_activeLayerId.clear();
+		g_runtimeSpriteConsumedByKey.clear();
+		g_runtimeSpriteExplodedByKey.clear();
+		g_runtimeSpriteExplosiveHealthByKey.clear();
+		g_runtimeActorStateByKey.clear();
+		g_playerKeyIds.clear();
+		g_autoCheckpoint = {};
+		g_playerLifeState = PlayerLifeState::Alive;
+		g_playerDeathElapsedSeconds = 0.0;
+		g_playerDeathMessageShown = false;
+		g_gameCompleted = false;
+		g_gameCompletedMessageShown = false;
+	}
+
+	loadLayerTransitionsFromWorldDocument(worldPath, worldDocument);
 	if (!g_activeLayerId.empty()) {
 		sceneResult = sceneLoader.loadFromFile(projectPath, g_activeLayerId);
 		if (!sceneResult.success) {
@@ -6832,7 +6848,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		? LoadDefaultWorldIntoEngine()
 		: LoadProjectOrWorldIntoEngine(options.projectPath);
 	if (!loaded) {
-		return FALSE;
+		return 1;
 	}
 	if (options.testTextToSpeech) {
 		pushEventMessage("Neural speech test", true);
@@ -7613,6 +7629,9 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 	const auto requested = std::exchange(g_requestedRenderer, std::nullopt);
 	if (requested && *requested != activeRendererBackend()) {
 		try {
+			if (*requested == RendererBackend::Software && g_worldFormatVersion == 3) {
+				throw std::runtime_error("Version 3 worlds require OpenGL.");
+			}
 			// Validate the first frame before changing the active renderer or its menu selection.
 			if (*requested == RendererBackend::OpenGL) {
 				auto candidate = makeOpenGLRenderer();

@@ -186,6 +186,36 @@ center opening. It checks blending and occlusion with the sprite on either side.
 The layered room compares both renderers with two transparent cells in sequence
 and with a raised wall behind a lower wall.
 
+### Diagonal wall segments
+
+Select a block in the editor and use **Block → Add diagonal**. The inspector
+edits the segment endpoints, bottom and top heights, and texture key. Endpoint
+coordinates range from 0 to 1 within the cell, with X increasing east and Y
+increasing south. Heights use the same world units as wall spans. OpenGL draws
+both sides of the segment. Turn on **Collision** for a segment that should
+block movement and line of sight in the map plane. Each endpoint stays finite,
+so a character with enough clearance can go around it.
+
+The first save with a segment creates a version 3 world through **Save As**.
+Open that file with `--renderer=opengl`. To use the same map with the tagged
+classic player, choose **File → Export world as version 2**. The editor lists
+omitted segments by block and identifies which omissions remove a collision
+barrier. Save the export beside the
+source world to use the same relative asset paths.
+
+### Ramps
+
+In the editor, select a block with a floor texture and enable **Block → Ramp →
+Sloped floor**. Choose the uphill direction and enter the rise in world units.
+The ramp occupies one cell and starts at that block's floor height. Match the
+neighboring floor to the low end, then set the floor at the high end to the
+base height plus the rise. The player can cross edges where the floor heights
+match. For a wider ramp, place the same block in parallel cells.
+
+Save the ramp world as version 3 and play it with `--renderer=opengl`. **File →
+Export world as version 2** lists each ramp it removes. The exported cell keeps
+its floor texture and low-edge height as a flat floor.
+
 ### Compare the demo elevator
 
 From the repository root, use PowerShell 7 to create a checkpoint at the

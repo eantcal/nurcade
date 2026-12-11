@@ -20,6 +20,113 @@
 
 namespace {
 
+	using Point2d = WorldMap::Point2d;
+
+	Point2d difference(Point2d a, Point2d b) noexcept
+	{
+		return { a.first - b.first, a.second - b.second };
+	}
+
+	double dot(Point2d a, Point2d b) noexcept
+	{
+		return a.first * b.first + a.second * b.second;
+	}
+
+	Point2d offsetFromSegment(Point2d point, Point2d from, Point2d to) noexcept
+	{
+		const auto direction = difference(to, from);
+		const auto offset = difference(point, from);
+		const auto lengthSquared = dot(direction, direction);
+		const auto fraction = lengthSquared > 0.0
+			? std::clamp(dot(offset, direction) / lengthSquared, 0.0, 1.0)
+			: 0.0;
+		return { offset.first - fraction * direction.first, offset.second - fraction * direction.second };
+	}
+
+	bool segmentsIntersect(Point2d a, Point2d b, Point2d c, Point2d d) noexcept
+	{
+		const auto overlap = [](double a0, double a1, double b0, double b1) {
+			return std::min(a0, a1) <= std::max(b0, b1) && std::min(b0, b1) <= std::max(a0, a1);
+		};
+		const auto side = [](Point2d from, Point2d to, Point2d point) {
+			const auto direction = difference(to, from);
+			const auto offset = difference(point, from);
+			return direction.first * offset.second - direction.second * offset.first;
+		};
+		return overlap(a.first, b.first, c.first, d.first)
+			&& overlap(a.second, b.second, c.second, d.second)
+			&& side(a, b, c) * side(a, b, d) <= 0.0
+			&& side(c, d, a) * side(c, d, b) <= 0.0;
+	}
+
+	bool wallBlocksPath(Point2d from, Point2d to, Point2d wallFrom, Point2d wallTo, double radius) noexcept
+	{
+		if (radius <= 0.0) {
+			return segmentsIntersect(from, to, wallFrom, wallTo);
+		}
+
+		const auto radiusSquared = radius * radius;
+		const auto startOffset = offsetFromSegment(from, wallFrom, wallTo);
+		if (dot(startOffset, startOffset) <= radiusSquared) {
+			// A mover placed in contact with a wall can still move away or slide along it.
+			return dot(startOffset, difference(to, from)) < 0.0;
+		}
+
+		if (segmentsIntersect(from, to, wallFrom, wallTo)) {
+			return true;
+		}
+
+		// Once the segments are disjoint, the closest pair includes an endpoint.
+		const auto endOffset = offsetFromSegment(to, wallFrom, wallTo);
+		const auto firstTip = offsetFromSegment(wallFrom, from, to);
+		const auto secondTip = offsetFromSegment(wallTo, from, to);
+		return dot(endOffset, endOffset) <= radiusSquared
+			|| dot(firstTip, firstTip) <= radiusSquared
+			|| dot(secondTip, secondTip) <= radiusSquared;
+	}
+
+	double floorHeight(const nu::rcade::BlockDefinition* block, double u, double v) noexcept
+	{
+		if (!block || !block->floor.present) {
+			return 0.0;
+		}
+		const double base = block->floor.height;
+		if (!block->ramp) {
+			return base;
+		}
+		const auto& ramp = *block->ramp;
+		switch (ramp.uphill) {
+		case nu::rcade::WallFace::North: return base + ramp.rise * (1.0 - v);
+		case nu::rcade::WallFace::East: return base + ramp.rise * u;
+		case nu::rcade::WallFace::South: return base + ramp.rise * v;
+		case nu::rcade::WallFace::West: return base + ramp.rise * (1.0 - u);
+		}
+		return base;
+	}
+
+	struct CellRange {
+		int firstCol;
+		int lastCol;
+		int firstRow;
+		int lastRow;
+	};
+
+	CellRange sweptCellRange(const WorldMap& map, Point2d from, Point2d to, double radius) noexcept
+	{
+		const auto cellIndex = [](double coordinate, double size, int count) {
+			return static_cast<int>(std::clamp(coordinate / size, 0.0, static_cast<double>(count - 1)));
+		};
+		const auto width = static_cast<double>(map.getCellDx());
+		const auto depth = static_cast<double>(map.getCellDy());
+		// Include the cells that end on the leading boundary as segments can have endpoints on cell edges.
+		return {
+			std::max(0, cellIndex(std::min(from.first, to.first) - radius, width, map.getColCount()) - 1),
+			cellIndex(std::max(from.first, to.first) + radius, width, map.getColCount()),
+			std::max(0, cellIndex(std::min(from.second, to.second) - radius, depth, map.getRowCount()) - 1),
+			cellIndex(std::max(from.second, to.second) + radius, depth, map.getRowCount())
+		};
+	}
+
 	std::string normalizeDoorKey(std::string key)
 	{
 		std::string normalized;
@@ -165,6 +272,85 @@ bool WorldMap::setMapInfo(const Cell* array, uint32_t rows, uint32_t cols)
 
 
 /* -------------------------------------------------------------------------- */
+
+bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) const noexcept
+{
+	if (m_solidSegmentBlockCount == 0 || !m_hasBlockIds || getRowCount() == 0 || getColCount() == 0) {
+		return false;
+	}
+
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
+	const auto width = static_cast<double>(getCellDx());
+	const auto depth = static_cast<double>(getCellDy());
+
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto* block = blockAtCell(row, col);
+			if (block == nullptr) {
+				continue;
+			}
+			const auto toWorld = [row, col, width, depth](const auto& point) -> Point2d {
+				return { (col + static_cast<double>(point[0])) * width, (row + static_cast<double>(point[1])) * depth };
+			};
+			for (const auto& segment : block->wallSegments) {
+				if (segment.collision
+					&& wallBlocksPath(from, to, toWorld(segment.from), toWorld(segment.to), radius)) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+double WorldMap::groundHeightAt(double x, double y) const noexcept
+{
+	if (!m_hasRampTerrain || x < 0.0 || y < 0.0 || x >= getMaxX() || y >= getMaxY()) {
+		return 0.0;
+	}
+	const auto u = x / getCellDx();
+	const auto v = y / getCellDy();
+	const auto column = static_cast<int>(u);
+	const auto row = static_cast<int>(v);
+	return floorHeight(blockAtCell(row, column), u - column, v - row);
+}
+
+std::array<double, 4> WorldMap::floorCornerHeights(int row, int column) const noexcept
+{
+	if (row < 0 || column < 0 || row >= getRowCount() || column >= getColCount()) {
+		return {};
+	}
+	const auto* block = blockAtCell(row, column);
+	return { floorHeight(block, 0, 0), floorHeight(block, 0, 1),
+		floorHeight(block, 1, 1), floorHeight(block, 1, 0) };
+}
+
+bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
+{
+	if (!m_hasRampTerrain || getRowCount() == 0 || getColCount() == 0) {
+		return false;
+	}
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
+	const auto width = static_cast<double>(getCellDx());
+	const auto depth = static_cast<double>(getCellDy());
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto current = floorCornerHeights(row, col);
+			const auto east = floorCornerHeights(row, col + 1);
+			const auto south = floorCornerHeights(row + 1, col);
+			const Point2d corner{ (col + 1) * width, (row + 1) * depth };
+			if (col + 1 < getColCount() && (current[3] != east[0] || current[2] != east[1])
+				&& wallBlocksPath(from, to, { corner.first, row * depth }, corner, radius)) {
+				return true;
+			}
+			if (row + 1 < getRowCount() && (current[1] != south[0] || current[2] != south[3])
+				&& wallBlocksPath(from, to, { col * width, corner.second }, corner, radius)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
 
 bool WorldMap::isSolidCellHit(int row, int column, Cell cell) const noexcept
 {

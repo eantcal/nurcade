@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace NuRcade.Editor.Core;
 
@@ -12,7 +14,6 @@ public sealed class WorldJsonLoadResult
 
 public static class WorldJsonDocumentService
 {
-    public const int SchemaVersion = 2;
     public const string EmptyBlockId = "00";
 
     private static readonly JsonSerializerOptions ReadOptions = new() {
@@ -22,8 +23,19 @@ public static class WorldJsonDocumentService
     private static readonly JsonSerializerOptions WriteOptions = new() {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver {
+            Modifiers = { OmitEmptyWorldLayers }
+        }
     };
+
+    private static void OmitEmptyWorldLayers(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Type == typeof(WorldDocument)) {
+            typeInfo.Properties.Single(property => property.Name == "layers").ShouldSerialize =
+                (_, value) => value is List<WorldLayerDefinition> { Count: > 0 };
+        }
+    }
 
     public static WorldJsonLoadResult Load(string path)
     {
@@ -74,6 +86,13 @@ public static class WorldJsonDocumentService
 
     public static void Save(WorldDocument document, string path)
     {
+        if (document.Version == 3 || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
+            var errors = new List<string>();
+            Validate(document, errors);
+            if (errors.Count != 0) {
+                throw new InvalidDataException(string.Join(Environment.NewLine, errors));
+            }
+        }
         File.WriteAllText(path, Serialize(document));
     }
 
@@ -88,8 +107,8 @@ public static class WorldJsonDocumentService
             errors.Add($"Unsupported world format: {document.Format}");
         }
 
-        if (document.Version != SchemaVersion) {
-            errors.Add($"Unsupported world version: {document.Version} (expected {SchemaVersion}).");
+        if (document.Version is not (2 or 3)) {
+            errors.Add($"Unsupported world version: {document.Version} (expected 2 or 3).");
         }
 
         if (document.Grid.Columns <= 0 || document.Grid.Rows <= 0) {
@@ -291,8 +310,35 @@ public static class WorldJsonDocumentService
     {
         ValidateSurface(document, block.Floor, blockId, "floor", errors);
         ValidateSurface(document, block.Ceiling, blockId, "ceiling", errors);
+        if (block.Ramp is { } ramp) {
+            if (document.Version != 3) {
+                errors.Add($"Block '{blockId}' ramp requires world version 3.");
+            }
+            if (!IsKnownFace(ramp.Uphill) || ramp.Rise <= 0 || block.Floor is not { } floor
+                || floor.Height > int.MaxValue - ramp.Rise || floor.Texture?.Length != 2
+                || !byte.TryParse(floor.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+                || key is 0 or 0xff || !document.Textures.TryGetValue(floor.Texture, out var texture)
+                || (string.IsNullOrWhiteSpace(texture.File) && string.IsNullOrWhiteSpace(texture.Name))) {
+                errors.Add($"Block '{blockId}' ramp requires a textured floor, a cardinal uphill direction and a valid positive rise.");
+            }
+        }
         ValidateDoor(document, block.Door, blockId, errors);
         ValidateBlockAnimations(document, block, blockId, errors);
+
+        if (block.WallSegments is not null && document.Version != 3) {
+            errors.Add($"Block '{blockId}' wallSegments requires world version 3.");
+        }
+        foreach (var segment in block.WallSegments ?? []) {
+            if (segment is null || !segment.HasValidGeometry()) {
+                errors.Add($"Block '{blockId}' has an invalid wall segment.");
+            }
+            else if (segment.Texture?.Length != 2
+                || !byte.TryParse(segment.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var texture)
+                || texture is 0 or 0xff
+                || !document.Textures.ContainsKey(segment.Texture)) {
+                errors.Add($"Block '{blockId}' references invalid wall segment texture '{segment.Texture}'.");
+            }
+        }
 
         foreach (var wall in block.Walls) {
             if (string.IsNullOrWhiteSpace(wall.Texture)

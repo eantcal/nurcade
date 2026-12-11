@@ -62,7 +62,9 @@ Player::Cell Player::moveTo(int offset, WorldMap& wMap, int deg)
 
 		retVal = wMap[r][c];
 
-		if (canOccupy(wMap, nextX, nextY)) {
+		if (canOccupy(wMap, nextX, nextY)
+			&& !wMap.terrainStepBlocksMovement({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))
+			&& !wMap.solidWallSegmentBlocks({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))) {
 			m_x = nextX;
 			m_y = nextY;
 		}

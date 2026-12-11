@@ -1,4 +1,6 @@
+#include "ActorSystem.h"
 #include "OpaqueRoom.h"
+#include "SpriteCollection.h"
 #include "WorldJsonLoader.h"
 #include "WorldMeshBuilder.h"
 
@@ -69,6 +71,105 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 0, { 128, 0, 96, 0, 1 });
     expectVertex(mesh, *westFace, 1, { 128, 0, 192, 1, 1 });
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
+}
+
+TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
+{
+    const std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 2, "rows": 2, "cellWidth": 64, "cellDepth": 96, "defaultWallHeight": 96},
+        "textures": {"01": {"file": "wall.png"}},
+        "blocks": {
+            "00": {},
+            "01": {"wallSegments": [
+                {"from": [0.25, 0.25], "to": [0.75, 0.75], "bottom": 4, "top": 80, "texture": "01"}
+            ]}
+        },
+        "cells": [["00", "00"], ["00", "01"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_EQ(3, loaded.version);
+    EXPECT_FALSE(map.isSolidAtWorld(96, 144));
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    ASSERT_EQ(2u, mesh.quads.size());
+    EXPECT_EQ(0x01, mesh.quads[0].textureKey);
+    EXPECT_FALSE(mesh.quads[0].cutout);
+    expectVertex(mesh, mesh.quads[0], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.quads[0], 1, { 112, 4, 168, 1, 1 });
+    expectVertex(mesh, mesh.quads[0], 2, { 112, 80, 168, 1, 0 });
+    expectVertex(mesh, mesh.quads[1], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.quads[1], 1, { 80, 80, 120, 0, 0 });
+    expectVertex(mesh, mesh.quads[1], 2, { 112, 80, 168, 1, 0 });
+
+    auto invalidWorld = world;
+    invalidWorld.replace(invalidWorld.find("\"version\": 3"), 12, "\"version\": 2");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(invalidWorld, map).success);
+    invalidWorld = world;
+    invalidWorld.insert(invalidWorld.find("\"bottom\""), "\"collision\": \"yes\", ");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(invalidWorld, map).success);
+}
+
+TEST(WorldMeshBuilderTests, SolidSegmentBlocksSweptMovementAndSightFromBothSides)
+{
+    WorldMap map;
+    const Cell cells[]{ 0, 0, 0, 0 };
+    ASSERT_TRUE(map.setCells(cells, 2, 2));
+    map.resizeCell(64, 96);
+    nu::rcade::BlockDefinition block;
+    block.wallSegments.push_back({ { 0.25f, 0.25f }, { 0.75f, 0.75f }, 0, 96, 0x01, true });
+    map.setBlockDefinition(1, block);
+    map.setBlockId(1, 1, 1);
+
+    const WorldMap::Point2d west{ 70, 144 };
+    const WorldMap::Point2d east{ 120, 144 };
+    EXPECT_TRUE(map.solidWallSegmentBlocks(west, east));
+    EXPECT_TRUE(map.solidWallSegmentBlocks(east, west));
+    EXPECT_FALSE(map.solidWallSegmentBlocks(west, { 85, 144 }));
+    EXPECT_FALSE(map.solidWallSegmentBlocks(east, { 110, 144 }));
+    EXPECT_FALSE(map.solidWallSegmentBlocks({ 70, 105 }, { 120, 105 }, 8));
+    EXPECT_FALSE(map.solidWallSegmentBlocks({ 100, 145 }, { 120, 145 }, 8));
+    EXPECT_TRUE(map.solidWallSegmentBlocks({ 100, 145 }, { 92, 145 }, 8));
+
+    // The path clears the tip, but an actor's footprint clips it.
+    EXPECT_FALSE(map.solidWallSegmentBlocks({ 70, 115 }, { 120, 115 }));
+    EXPECT_TRUE(map.solidWallSegmentBlocks({ 70, 115 }, { 120, 115 }, 8));
+
+    Player player(70, 144, 60, 160, 120);
+    player.setAlpha(-player.degHalfVisual());
+    player.moveTo(50, map, 0);
+    EXPECT_EQ(west, player.getPosition());
+    player.setPos(east);
+    player.moveTo(-50, map, 0);
+    EXPECT_EQ(east, player.getPosition());
+
+    SpriteCollection sprites;
+    Sprite sprite;
+    sprite.x = west.first;
+    sprite.y = west.second;
+    sprite.collisionRadius = 8;
+    const auto index = sprites.add(sprite);
+    EXPECT_FALSE(sprites.move(index, 50, 0, map));
+    std::vector<SpriteActor> actors(1);
+    actors[0].spriteIndex = index;
+    actors[0].chasePlayer = true;
+    actors[0].detectionRadiusCells = 3;
+    actors[0].stoppingDistanceCells = 0;
+    actors[0].speedCellsPerSecond = 1;
+    ActorSystem{}.update(player, sprites, map, actors, 0.1);
+    EXPECT_EQ(ActorState::Idle, actors[0].state);
+
+    block.wallSegments.front().collision = false;
+    map.setBlockDefinition(1, block);
+    EXPECT_FALSE(map.solidWallSegmentBlocks(west, east));
+    ActorSystem{}.update(player, sprites, map, actors, 0.1);
+    EXPECT_EQ(ActorState::Chasing, actors[0].state);
+    player.moveTo(-50, map, 0);
+    EXPECT_NEAR(west.first, player.getX(), 1e-9);
+    EXPECT_NEAR(west.second, player.getY(), 1e-9);
 }
 
 TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)

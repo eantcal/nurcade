@@ -171,6 +171,136 @@ void expectPixel(const FrameBuffer& frame, int x, int y, Color expected, const c
     }
 }
 
+void verifySolidDiagonalWall()
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 3, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "diagonal.png"}},
+        "blocks": {
+            "00": {},
+            "01": {"wallSegments": [
+                {"from": [0.125, 0.125], "to": [0.875, 0.875], "bottom": 0, "top": 128,
+                 "texture": "01", "collision": true}
+            ]}
+        },
+        "cells": [["00", "00", "00"], ["00", "01", "00"], ["00", "00", "00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.front());
+    }
+
+    const auto color = makeColor(52, 169, 223);
+    auto texture = std::make_shared<Texture>(1, 1);
+    texture->setPixel(0, 0, color);
+    map.applyTexture(0x01, std::move(texture));
+
+    OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
+    Player camera(0, 0, 60, kWidth, kHeight);
+    const std::array<WorldMap::Point2d, 2> views{{ { 80, 192 }, { 304, 192 } }};
+    for (std::size_t side = 0; side < views.size(); ++side) {
+        const auto origin = views[side];
+        const auto target = views[1 - side];
+        camera.setPos(origin);
+        camera.setAlpha((side == 0 ? 0 : camera.deg180()) - camera.degHalfVisual());
+        const auto& frame = renderer.render({ camera, map }, kWidth, kHeight);
+        expectPixel(frame, kWidth / 2, kHeight / 2, color, "solid diagonal wall from either side");
+        camera.moveTo(static_cast<int>(std::abs(target.first - origin.first)), map, 0);
+        if (camera.getPosition() != origin || !map.solidWallSegmentBlocks(origin, target)) {
+            throw std::runtime_error("Solid diagonal did not block movement and sight from both sides.");
+        }
+        for (int step = 0; step < 32; ++step) {
+            camera.moveTo(8, map, 0);
+        }
+        const auto [stoppedX, stoppedY] = camera.getPosition();
+        const auto direction = side == 0 ? 1.0 : -1.0;
+        if (direction * (stoppedX - origin.first) <= 0.0
+            || direction * (stoppedX - 192.0) >= 0.0
+            || !map.solidWallSegmentBlocks({ stoppedX, stoppedY }, target)
+            || map.solidWallSegmentBlocks({ origin.first, 80 }, { target.first, 80 })) {
+            throw std::runtime_error("The approach must stop at the diagonal and leave sight clear around its end.");
+        }
+    }
+    std::cout << "Verified OpenGL rendering, movement and sight on both sides of the solid diagonal.\n";
+}
+
+void verifyRamp()
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 5, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "floor.png"}, "02": {"file": "ramp.png"}, "03": {"file": "strip.png"}},
+        "blocks": {
+            "00": {"floor": {"texture": "01", "height": 0}},
+            "01": {"floor": {"texture": "02", "height": 0}, "ramp": {"uphill": "east", "rise": 32}},
+            "02": {"floor": {"texture": "01", "height": 32}},
+            "03": {"floor": {"texture": "01", "height": 32},
+                   "walls": [{"texture": "03", "bottom": 92, "top": 100, "collision": false}]}
+        },
+        "cells": [["00", "00", "00", "00", "00"], ["00", "00", "01", "02", "03"], ["00", "00", "00", "00", "00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.front());
+    }
+
+    const auto floorColor = makeColor(77, 89, 84);
+    const auto rampColor = makeColor(49, 171, 126);
+    const auto stripColor = makeColor(205, 126, 40);
+    const std::array colors{ floorColor, rampColor, stripColor };
+    for (std::size_t i = 0; i < colors.size(); ++i) {
+        auto texture = std::make_shared<Texture>(1, 1);
+        texture->setPixel(0, 0, colors[i]);
+        map.applyTexture(static_cast<MapCell::TextureKey>(i + 1), std::move(texture));
+    }
+
+    OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
+    Player camera(192, 192, 60, kWidth, kHeight, 0, 0.5);
+    camera.setAlpha(-camera.degHalfVisual());
+    const std::array<double, 5> heights{ 0.0, 16.0, 32.0, 16.0, 0.0 };
+    const std::array<double, 5> positions{ 192.0, 320.0, 448.0, 320.0, 192.0 };
+    for (std::size_t stop = 0; stop < positions.size(); ++stop) {
+        if (stop != 0) {
+            for (int step = 0; step < 16; ++step) {
+                camera.moveTo(stop <= 2 ? 8 : -8, map, 0);
+            }
+        }
+        const auto [x, y] = camera.getPosition();
+        if (std::abs(x - positions[stop]) > 0.01 || std::abs(y - 192.0) > 0.01
+            || std::abs(map.groundHeightAt(x, y) - heights[stop]) > 0.01) {
+            throw std::runtime_error("Player did not traverse the ramp and landings at the expected heights.");
+        }
+        const auto& frame = renderer.render({ camera, map }, kWidth, kHeight);
+        const auto atStrip = (frame.pixel(kWidth / 2, kHeight / 2) & 0x00ffffffu) == stripColor;
+        if (atStrip != (stop == 2)) {
+            throw std::runtime_error("OpenGL camera did not rise to the height marker only on the high landing.");
+        }
+        if (stop == 0) {
+            const auto pixels = static_cast<std::size_t>(frame.width()) * frame.height();
+            const auto hit = std::find_if(frame.pixels(), frame.pixels() + pixels, [rampColor](Color pixel) {
+                return (pixel & 0x00ffffffu) == rampColor;
+            });
+            if (hit == frame.pixels() + pixels) {
+                throw std::runtime_error("OpenGL did not draw the textured ramp.");
+            }
+        }
+    }
+
+    const WorldMap::Point2d side{ 320, 80 };
+    camera.setPos(side);
+    camera.setAlpha(camera.deg90() - camera.degHalfVisual());
+    camera.moveTo(100, map, 0);
+    if (camera.getPosition() != side) {
+        throw std::runtime_error("Player was able to enter the ramp across a vertical side.");
+    }
+    std::cout << "Traversed OpenGL ramp in both directions: ground heights 0, 16, 32, 16, 0.\n";
+}
+
 void verifyWallProjection()
 {
     constexpr auto world = R"({
@@ -882,6 +1012,8 @@ int wmain(int argc, wchar_t* argv[])
                 "[output.png | --cutout output.png | --glass output.png | --layers directory | --export-room directory]");
         }
 
+        verifySolidDiagonalWall();
+        verifyRamp();
         verifyWallProjection();
         verifyDoorFrames();
         verifyLockedDoorOverlay();

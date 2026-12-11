@@ -159,6 +159,27 @@ public static class WorldPreview3DBuilder
                         ++wallCount;
                         ++spanIndex;
                     }
+
+                    foreach (var segment in block.WallSegments ?? []) {
+                        if (!segment.HasValidGeometry()) {
+                            continue;
+                        }
+                        var fromX = x0 + CellSize * segment.From[0];
+                        var fromZ = z0 + CellSize * segment.From[1];
+                        var toX = x0 + CellSize * segment.To[0];
+                        var toZ = z0 + CellSize * segment.To[1];
+                        var bottom = NormalizeHeight(segment.Bottom, defaultWallHeight);
+                        var top = NormalizeHeight(segment.Top, defaultWallHeight);
+                        var material = materials.Surface(segment.Texture, 0, Colors.Gray, 1.0);
+                        hitTargets[AddQuad(
+                            model,
+                            new Point3D(fromX, bottom, fromZ),
+                            new Point3D(toX, bottom, toZ),
+                            new Point3D(toX, top, toZ),
+                            new Point3D(fromX, top, fromZ),
+                            material)] = cellTarget;
+                        ++wallCount;
+                    }
                 }
             }
         }
@@ -399,7 +420,8 @@ public static class WorldPreview3DBuilder
         int defaultWallHeight,
         PreviewMaterialLibrary materials)
     {
-        var height = NormalizeHeight(block.Floor?.Height ?? 0, defaultWallHeight);
+        double HeightAt(double x, double z) => NormalizeHeight(
+            (block.Floor?.Height ?? 0) + (block.Ramp?.HeightOffset(x, z) ?? 0), defaultWallHeight);
         var material = materials.Surface(
             block.Floor?.Texture,
             cell.Fields.FloorTexture,
@@ -408,10 +430,10 @@ public static class WorldPreview3DBuilder
 
         return AddQuad(
             model,
-            new Point3D(x0, height, z0),
-            new Point3D(x0, height, z1),
-            new Point3D(x1, height, z1),
-            new Point3D(x1, height, z0),
+            new Point3D(x0, HeightAt(0, 0), z0),
+            new Point3D(x0, HeightAt(0, 1), z1),
+            new Point3D(x1, HeightAt(1, 1), z1),
+            new Point3D(x1, HeightAt(1, 0), z0),
             material);
     }
 
@@ -891,7 +913,7 @@ public static class WorldPreview3DBuilder
             ?? string.Empty;
     }
 
-    private static double NormalizeHeight(int height, int defaultWallHeight)
+    private static double NormalizeHeight(double height, int defaultWallHeight)
     {
         return height / (double)Math.Max(1, defaultWallHeight);
     }
