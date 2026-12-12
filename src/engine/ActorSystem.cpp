@@ -101,13 +101,12 @@ bool canOccupyPatrolPosition(
 
     for (const auto& sample : samples) {
         if (!isInsidePatrolRadius(actor, sample.first, sample.second, patrolRadius)
-            || map.isSolidAtWorld(sample.first, sample.second)
             || hasTransparentWallAtWorld(map, sample.first, sample.second)) {
             return false;
         }
     }
 
-    return !map.solidWallSegmentBlocks({ sprite.x, sprite.y }, { x, y }, radius);
+    return !map.blocksMovement({ sprite.x, sprite.y }, { x, y }, radius);
 }
 
 void setSpriteFacingFromPatrolDirection(

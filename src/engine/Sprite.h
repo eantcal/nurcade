@@ -131,6 +131,7 @@ struct Sprite {
     double animationTimeSeconds = 0.0;
     size_t animationFrameIndex = 0;
     double verticalOffset = 0.0;
+    bool followsGround = false;
 
     const SpriteAnimationClip* animation(const std::string& name) const noexcept
     {

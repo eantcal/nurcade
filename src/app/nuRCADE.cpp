@@ -51,7 +51,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "nuRCADE-resource.h"
 #include "ActorSystem.h"
 #include "BackgroundMusicPlayer.h"
-#include "RayCaster.h"
+#include "SimulationClock.h"
 #include "Player.h"
 #include "RaycastEngine.h"
 #include "RenderSceneView.h"
@@ -134,7 +134,7 @@ static ATOM WRCstRegisterClass(HINSTANCE hInstance);
 LRESULT CALLBACK  WndProc(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK  About(HWND, UINT, WPARAM, LPARAM);
 
-static void MovePlayer();
+static void MovePlayer(double deltaSeconds);
 static void Render3DEnvironment();
 static bool LoadProjectIntoEngine(const std::string& projectPath);
 static bool LoadProjectOrWorldIntoEngine(const std::string& path);
@@ -143,7 +143,7 @@ static bool SwitchToActiveLayer(
 	const SceneLoader::PlayerStart* targetPlayerStart,
 	bool preservePlayerStats);
 static bool OpenProjectFromMenu(HWND hWnd);
-static void UpdateActors();
+static void UpdateActors(double deltaSeconds);
 static void UpdateLayerTransition(double deltaSeconds);
 static void hideElevatorSelectionPanel() noexcept;
 static void ToggleBackgroundMusic();
@@ -157,17 +157,21 @@ static void AdjustBackgroundMusicVolume(int deltaPercent);
 static void ResetBackgroundMusicVolume();
 static void SetProjectionWindowScale(double scale, bool fitToScreen);
 
-static bool g_FullScreenModeActive = false;
+static bool g_fullscreen = false;
+static WINDOWPLACEMENT g_windowedPlacement{ sizeof(WINDOWPLACEMENT) };
+static LONG_PTR g_windowedStyle = 0;
+static HMENU g_windowedMenu = nullptr;
 static BOOL g_bActive = FALSE;   // Is application active?
 static Cell g_current_cell_of_player = 0;
 
 std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<Player> g_player;
-std::unique_ptr<RaycastEngine> the3DEngine;
+std::unique_ptr<RaycastEngine> g_softwareRenderer;
+OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
 SpriteCollection g_sceneSprites;
 ActorSystem g_actorSystem;
 std::vector<SpriteActor> g_spriteActors;
-ULONGLONG g_lastActorUpdateMs = 0;
+bool g_resetSimulationClock = false;
 bool g_playerMovingThisFrame = false;
 bool g_weaponFireWasPressed = false;
 bool g_weaponReloadWasPressed = false;
@@ -471,7 +475,7 @@ bool g_showPerfHud = true;
 
 // Hardware-accelerated presenter (Direct2D). When ready, it replaces the
 // DirectDraw + GDI StretchDIBits present path; otherwise the legacy path is
-// used. Only enabled in windowed mode (fullscreen uses DirectDraw exclusive).
+// used for both the regular window and the borderless fullscreen window.
 D2dPresenter g_presenter;
 std::unique_ptr<OpenGLRenderer> g_openGLRenderer;
 
@@ -767,7 +771,8 @@ namespace {
 	{
 		const bool openGL = activeRendererBackend() == RendererBackend::OpenGL;
 		SetWindowTextA(g_hWnd, openGL ? "nuRCADE Player [OpenGL]" : g_szAppTitle);
-		if (const auto menu = GetMenu(g_hWnd)) {
+		g_presenter.init(g_hWnd, openGL);
+		if (const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd)) {
 			CheckMenuItem(menu, ID_VIEW_RENDERER_SOFTWARE, MF_BYCOMMAND | (openGL ? MF_UNCHECKED : MF_CHECKED));
 			CheckMenuItem(menu, ID_VIEW_RENDERER_OPENGL, MF_BYCOMMAND | (openGL ? MF_CHECKED : MF_UNCHECKED));
 			DrawMenuBar(g_hWnd);
@@ -776,7 +781,7 @@ namespace {
 
 	struct CommandLineOptions {
 		std::string projectPath;
-		RendererBackend renderer = RendererBackend::Software;
+		RendererBackend renderer = RendererBackend::OpenGL;
 		std::string rendererError;
 		bool backgroundMusicEnabled = true;
 		bool soundEffectsEnabled = true;
@@ -1014,7 +1019,7 @@ namespace {
 
 	void resizeWindowForProjectionScale(double scale)
 	{
-		if (!g_hWnd || g_FullScreenModeActive) {
+		if (!g_hWnd || g_fullscreen) {
 			return;
 		}
 
@@ -1087,7 +1092,7 @@ namespace {
 			return;
 		}
 
-		const auto menu = GetMenu(g_hWnd);
+		const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd);
 		if (!menu) {
 			return;
 		}
@@ -1806,103 +1811,6 @@ namespace {
 			* kPi * 2.0;
 	}
 
-	int radiansToRay(const Player& player, double radians) noexcept
-	{
-		while (radians < 0.0) {
-			radians += kPi * 2.0;
-		}
-
-		while (radians >= kPi * 2.0) {
-			radians -= kPi * 2.0;
-		}
-
-		return normalizeRay(
-			static_cast<int>(std::round(
-				radians * static_cast<double>(player.deg360()) / (kPi * 2.0))),
-			player);
-	}
-
-	bool solidWallBlocksShot(const Sprite& target, double targetDistance, int targetRay) noexcept
-	{
-		if (!theWorldMap || !the3DEngine) {
-			return false;
-		}
-		if (theWorldMap->solidWallSegmentBlocks(g_player->getPosition(), { target.x, target.y })) {
-			return true;
-		}
-
-		const auto hit = RayCaster(*g_player)
-			.castSolidWallRay(*theWorldMap, targetRay);
-		return hit.found && hit.distance + 1.0 < targetDistance;
-	}
-
-	bool worldCellBlocksLineOfSight(double x, double y) noexcept
-	{
-		if (!theWorldMap) {
-			return false;
-		}
-
-		if (x < 0.0 || y < 0.0
-			|| x >= theWorldMap->getMaxX()
-			|| y >= theWorldMap->getMaxY()) {
-			return true;
-		}
-
-		const auto column = static_cast<int>(x / theWorldMap->getCellDx());
-		const auto row = static_cast<int>(y / theWorldMap->getCellDy());
-		const auto* block = theWorldMap->blockAtCell(row, column);
-		if (block != nullptr) {
-			if (block->door.enabled) {
-				return block->door.blocksWhenClosed
-					&& !theWorldMap->isDoorOpenAt(row, column);
-			}
-
-			return block->hasAnySolidSpan;
-		}
-
-		return MapCell::hasSolidWall(theWorldMap->cellAtWorld(x, y));
-	}
-
-	bool solidWallBlocksSegment(
-		double originX,
-		double originY,
-		double targetX,
-		double targetY) noexcept
-	{
-		if (!theWorldMap) {
-			return false;
-		}
-
-		if (theWorldMap->solidWallSegmentBlocks({ originX, originY }, { targetX, targetY })) {
-			return true;
-		}
-
-		const auto dx = targetX - originX;
-		const auto dy = targetY - originY;
-		const auto distance = std::sqrt(dx * dx + dy * dy);
-		if (distance <= 1.0) {
-			return false;
-		}
-
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		const auto step = maxDouble(1.0, cellSize * 0.125);
-		const auto stepX = dx / distance * step;
-		const auto stepY = dy / distance * step;
-		const auto sampleCount =
-			static_cast<int>(std::floor(distance / step));
-
-		for (int sample = 1; sample < sampleCount; ++sample) {
-			if (worldCellBlocksLineOfSight(
-				originX + stepX * static_cast<double>(sample),
-				originY + stepY * static_cast<double>(sample))) {
-				return true;
-			}
-		}
-
-		return false;
-	}
 
 	double targetDistanceAlongSegment(
 		double originX,
@@ -1941,7 +1849,7 @@ namespace {
 
 	void storeRuntimeActorState(const SpriteActor& actor) noexcept
 	{
-		if (actor.persistenceKey.empty() || !the3DEngine) {
+		if (actor.persistenceKey.empty() || !g_player) {
 			return;
 		}
 
@@ -2043,7 +1951,7 @@ namespace {
 
 	void alertActorsFromWeaponNoise(const ViewWeapon& weapon) noexcept
 	{
-		if (!the3DEngine || !theWorldMap || g_spriteActors.empty()) {
+		if (!g_player || !theWorldMap || g_spriteActors.empty()) {
 			return;
 		}
 
@@ -2110,7 +2018,7 @@ namespace {
 		double destinationX,
 		double destinationY) noexcept
 	{
-		if (!the3DEngine || !theWorldMap) {
+		if (!g_player || !theWorldMap) {
 			return false;
 		}
 
@@ -2171,7 +2079,7 @@ namespace {
 
 	Player::Cell movePlayerRespectingDestructibleProps(int offset, int degrees = 0)
 	{
-		if (!the3DEngine || !theWorldMap) {
+		if (!g_player || !theWorldMap) {
 			return 0;
 		}
 
@@ -2264,7 +2172,7 @@ namespace {
 
 	void applyViewWeaponDamage() noexcept
 	{
-		if (!the3DEngine || !theWorldMap || !g_activeViewWeapon) {
+		if (!g_player || !theWorldMap || !g_activeViewWeapon) {
 			return;
 		}
 
@@ -2320,8 +2228,7 @@ namespace {
 				continue;
 			}
 
-			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
+			if (theWorldMap->blocksLineOfSight(player.getPosition(), { sprite->x, sprite->y })) {
 				continue;
 			}
 
@@ -2367,8 +2274,7 @@ namespace {
 				continue;
 			}
 
-			const auto targetRay = radiansToRay(player, spriteRadians);
-			if (solidWallBlocksShot(*sprite, distance, targetRay)) {
+			if (theWorldMap->blocksLineOfSight(player.getPosition(), { sprite->x, sprite->y })) {
 				continue;
 			}
 
@@ -2564,7 +2470,7 @@ namespace {
 	bool isValidSpriteIndex(size_t spriteIndex) noexcept
 	{
 		return spriteIndex != kInvalidSpriteIndex
-			&& the3DEngine
+			&& g_player
 			&& spriteIndex < g_sceneSprites.all().size();
 	}
 
@@ -2593,7 +2499,7 @@ namespace {
 		double originX,
 		double originY) noexcept
 	{
-		if (!the3DEngine || !theWorldMap) {
+		if (!g_player || !theWorldMap) {
 			return;
 		}
 
@@ -2705,7 +2611,7 @@ namespace {
 
 	void triggerRuntimeExplosion(RuntimeSpriteInfo& info) noexcept
 	{
-		if (!the3DEngine
+		if (!g_player
 			|| !isRuntimeDamageReactive(info)
 			|| info.consumed
 			|| info.explosionActive) {
@@ -2778,7 +2684,7 @@ namespace {
 
 	void updateRuntimeExplosions(double deltaSeconds) noexcept
 	{
-		if (!the3DEngine || deltaSeconds <= 0.0) {
+		if (!g_player || deltaSeconds <= 0.0) {
 			return;
 		}
 
@@ -2806,7 +2712,7 @@ namespace {
 
 	bool isPlayerStandingOnProp(const char* spriteIdentity, double radiusCells) noexcept
 	{
-		if (!the3DEngine || !theWorldMap || spriteIdentity == nullptr) {
+		if (!g_player || !theWorldMap || spriteIdentity == nullptr) {
 			return false;
 		}
 
@@ -2842,7 +2748,7 @@ namespace {
 
 	void updatePlayerPropViewLift() noexcept
 	{
-		if (!the3DEngine || g_elevatorShake.active
+		if (!g_player || g_elevatorShake.active
 			|| g_pendingLayerTransition.active) {
 			return;
 		}
@@ -3085,7 +2991,7 @@ namespace {
 
 	void saveAutoCheckpoint(bool announce) noexcept
 	{
-		if (!the3DEngine || g_playerCombatStats.health <= 0.0
+		if (!g_player || g_playerCombatStats.health <= 0.0
 			|| g_playerLifeState != PlayerLifeState::Alive || g_gameCompleted) {
 			return;
 		}
@@ -3341,7 +3247,7 @@ namespace {
 
 	void applyCheckpointToCurrentScene(const GameCheckpoint& checkpoint) noexcept
 	{
-		if (!the3DEngine) {
+		if (!g_player) {
 			return;
 		}
 
@@ -3432,7 +3338,7 @@ namespace {
 
 	void restoreAutoCheckpoint() noexcept
 	{
-		if (!g_autoCheckpoint.valid || !the3DEngine) {
+		if (!g_autoCheckpoint.valid || !g_player) {
 			g_playerCombatStats.health = maxDouble(
 				1.0,
 				g_playerCombatStats.maxHealth * 0.35);
@@ -3459,7 +3365,7 @@ namespace {
 		g_playerLifeState = PlayerLifeState::Alive;
 		g_playerDeathElapsedSeconds = 0.0;
 		g_playerDeathMessageShown = false;
-		g_lastActorUpdateMs = GetTickCount64();
+		g_resetSimulationClock = true;
 		pushEventMessage("Recovery data restored", true);
 	}
 
@@ -3516,7 +3422,7 @@ namespace {
 	void updateGameCompletionState() noexcept
 	{
 		if (g_gameCompleted || !g_gameGoal.configured
-			|| !the3DEngine || !theWorldMap
+			|| !g_player || !theWorldMap
 			|| g_activeLayerId != g_gameGoal.layerId) {
 			return;
 		}
@@ -3596,7 +3502,7 @@ namespace {
 
 	void updateSavePointInteraction()
 	{
-		if (!the3DEngine || !theWorldMap
+		if (!g_player || !theWorldMap
 			|| g_playerLifeState != PlayerLifeState::Alive
 			|| g_gameOver || g_gameCompleted) {
 			return;
@@ -3653,7 +3559,7 @@ namespace {
 
 	void updatePlayerPickups()
 	{
-		if (!the3DEngine || !theWorldMap || g_runtimeSpriteInfos.empty()) {
+		if (!g_player || !theWorldMap || g_runtimeSpriteInfos.empty()) {
 			return;
 		}
 
@@ -3719,7 +3625,7 @@ namespace {
 						&& pickedWeapon.weapon.refillAmmoToMax();
 					if (!wasNewlyUnlocked
 						&& weaponIndex == g_activePlayerWeaponIndex
-						&& the3DEngine != nullptr) {
+						&& g_player != nullptr) {
 						g_activeViewWeapon = std::make_unique<ViewWeapon>(pickedWeapon.weapon);
 						g_weaponAutoReloadPending = false;
 					}
@@ -3825,7 +3731,7 @@ namespace {
 			return false;
 		}
 
-		return !solidWallBlocksSegment(sprite.x, sprite.y, playerX, playerY);
+		return !theWorldMap->blocksLineOfSight({ sprite.x, sprite.y }, { playerX, playerY });
 	}
 
 	void applyDamageToPlayer(double damage) noexcept
@@ -3942,7 +3848,7 @@ namespace {
 
 	void updateActorMeleeAttacks() noexcept
 	{
-		if (!the3DEngine || !theWorldMap) {
+		if (!g_player || !theWorldMap) {
 			return;
 		}
 
@@ -3984,7 +3890,7 @@ namespace {
 
 	void updateActorRangedAttacks(double deltaSeconds) noexcept
 	{
-		if (!the3DEngine || !theWorldMap || deltaSeconds <= 0.0) {
+		if (!g_player || !theWorldMap || deltaSeconds <= 0.0) {
 			return;
 		}
 
@@ -4238,7 +4144,7 @@ namespace {
 		int top,
 		int size) noexcept
 	{
-		if (!theWorldMap || !the3DEngine) {
+		if (!theWorldMap || !g_player) {
 			return;
 		}
 
@@ -4796,7 +4702,7 @@ namespace {
 		int renderHeight) noexcept
 	{
 		if (!hdc
-			|| !the3DEngine
+			|| !g_player
 			|| !theWorldMap
 			|| clientWidth <= 0
 			|| clientHeight <= 0
@@ -5195,24 +5101,39 @@ namespace {
 
 /* -------------------------------------------------------------------------- */
 
-static
-void ChangeToFullScreen()
+static void ToggleFullscreen(HWND window)
 {
-	DEVMODE dmSettings;
-	memset(&dmSettings, 0, sizeof(dmSettings));
-
-	if (!EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &dmSettings)) {
-		MessageBox(NULL, "Could Not Enum Display Settings", "Error", MB_OK);
+	constexpr UINT frameChanged = SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE;
+	if (g_fullscreen) {
+		SetWindowLongPtr(window, GWL_STYLE, g_windowedStyle);
+		SetMenu(window, g_windowedMenu);
+		g_windowedMenu = nullptr;
+		g_fullscreen = false;
+		SetWindowPlacement(window, &g_windowedPlacement);
+		SetWindowPos(window, nullptr, 0, 0, 0, 0, frameChanged | SWP_NOMOVE | SWP_NOSIZE);
+		DrawMenuBar(window);
 		return;
 	}
 
-	dmSettings.dmPelsWidth = X_RES;
-	dmSettings.dmPelsHeight = Y_RES;
+	MONITORINFO info{ sizeof(MONITORINFO) };
+	const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+	if (!GetMonitorInfo(monitor, &info) || !GetWindowPlacement(window, &g_windowedPlacement)) {
+		return;
+	}
 
-	int result = ChangeDisplaySettings(&dmSettings, CDS_FULLSCREEN);
-
-	if (result != DISP_CHANGE_SUCCESSFUL) {
-		MessageBox(NULL, "Display Mode Not Compatible", "Error", MB_OK);
+	g_windowedStyle = GetWindowLongPtr(window, GWL_STYLE);
+	g_windowedMenu = GetMenu(window);
+	if (!SetMenu(window, nullptr)) {
+		g_windowedMenu = nullptr;
+		return;
+	}
+	g_fullscreen = true;
+	SetWindowLongPtr(window, GWL_STYLE,
+		(g_windowedStyle & ~(WS_OVERLAPPEDWINDOW | WS_BORDER)) | WS_POPUP);
+	const auto& bounds = info.rcMonitor;
+	if (!SetWindowPos(window, nullptr, bounds.left, bounds.top,
+		bounds.right - bounds.left, bounds.bottom - bounds.top, frameChanged)) {
+		ToggleFullscreen(window);
 	}
 }
 
@@ -5795,7 +5716,7 @@ namespace {
 
 	bool activatePlayerWeapon(size_t weaponIndex, bool syncCurrent = true)
 	{
-		if (!the3DEngine || weaponIndex >= g_playerWeapons.size()) {
+		if (!g_player || weaponIndex >= g_playerWeapons.size()) {
 			return false;
 		}
 
@@ -5928,7 +5849,7 @@ namespace {
 }
 
 static
-bool Setup3DEngine(const std::string& worldPath,
+bool SetupWorld(const std::string& worldPath,
 	const std::string& worldDir,
 	const SceneLoader::Scene* scene,
 	const std::string& projectDir,
@@ -6085,12 +6006,7 @@ bool Setup3DEngine(const std::string& worldPath,
 
 	SpriteCollection sceneSprites;
 	g_player = std::move(camera);
-	the3DEngine = std::make_unique<RaycastEngine>(SCALE);
 	g_activeViewWeapon.reset();
-	if (scene != nullptr) {
-		the3DEngine->setBrightness(scene->brightness);
-		the3DEngine->setDepthShadingLevel(scene->depthShading);
-	}
 
 	if (scene == nullptr) {
 		std::vector<SpriteFrame> spriteViews;
@@ -6381,6 +6297,7 @@ bool Setup3DEngine(const std::string& worldPath,
 			g_runtimeSpriteInfos.push_back(std::move(runtimeInfo));
 
 			if (isActor) {
+				sprite->followsGround = !instance.passThroughWalls;
 				SpriteActor actor;
 				actor.spriteIndex = spriteIndex;
 				actor.persistenceKey = actorPersistenceKey;
@@ -6422,11 +6339,15 @@ bool Setup3DEngine(const std::string& worldPath,
 
 	theWorldMap = std::move(worldMap);
 	g_sceneSprites = std::move(sceneSprites);
+	g_sceneLighting = scene
+		? OpenGLLighting{ scene->brightness, (std::max)(1.0, scene->depthShading) }
+		: OpenGLLighting{ 1.0, 100.0 };
+	g_softwareRenderer.reset();
 	if (g_openGLRenderer) {
 		g_openGLRenderer->invalidateWorld();
 	}
 	syncWorldDoorKeyring();
-	g_lastActorUpdateMs = GetTickCount64();
+	g_resetSimulationClock = true;
 	g_playerMovingThisFrame = false;
 	g_weaponFireWasPressed = false;
 	g_weaponReloadWasPressed = false;
@@ -6530,18 +6451,16 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	}
 
 	auto previousWorldMap = std::move(theWorldMap);
-	auto previousEngine = std::move(the3DEngine);
 	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
-	if (!Setup3DEngine(
+	if (!SetupWorld(
 		worldPath,
 		worldDir,
 		&sceneResult.scene,
 		projectDir,
 		g_activeLayerId)) {
 		theWorldMap = std::move(previousWorldMap);
-		the3DEngine = std::move(previousEngine);
 		g_player = std::move(previousPlayer);
 		g_activeViewWeapon = std::move(previousViewWeapon);
 		return false;
@@ -6706,7 +6625,7 @@ void RefillPlayerAmmo()
 
 	if (g_activePlayerWeaponIndex < g_playerWeapons.size()
 		&& g_playerWeapons[g_activePlayerWeaponIndex].unlocked
-		&& the3DEngine) {
+		&& g_player) {
 		g_activeViewWeapon = std::make_unique<ViewWeapon>(
 			g_playerWeapons[g_activePlayerWeaponIndex].weapon);
 	}
@@ -6858,6 +6777,10 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	g_bActive = TRUE;
 
+	using Clock = std::chrono::steady_clock;
+	using Ms = std::chrono::duration<double, std::milli>;
+	SimulationClock simulation;
+	auto lastFrameTick = Clock::now();
 	for (;;) {
 		if (!g_bActive) {
 			const auto gotMessage = GetMessage(&msg, NULL, 0U, 0U);
@@ -6867,6 +6790,8 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
+			simulation.reset();
+			lastFrameTick = Clock::now();
 			continue;
 		}
 
@@ -6880,12 +6805,12 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		}
 
 		if (g_bActive) {
-			using Clock = std::chrono::steady_clock;
-			using Ms = std::chrono::duration<double, std::milli>;
-
-			static Clock::time_point lastFrameTick = Clock::now();
 			const auto frameTick = Clock::now();
-			const double interFrameMs = Ms(frameTick - lastFrameTick).count();
+			const auto resetSimulation = std::exchange(g_resetSimulationClock, false);
+			if (resetSimulation) {
+				simulation.reset();
+			}
+			const double interFrameMs = resetSimulation ? 0.0 : Ms(frameTick - lastFrameTick).count();
 			lastFrameTick = frameTick;
 			// Skip the very first (huge) interval so the average settles cleanly.
 			if (interFrameMs > 0.0 && interFrameMs < 1000.0) {
@@ -6896,8 +6821,11 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			}
 
 			const auto updateBegin = Clock::now();
-			MovePlayer();
-			UpdateActors();
+			const auto steps = simulation.advance(interFrameMs / 1000.0);
+			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
+				MovePlayer(SimulationClock::stepSeconds);
+				UpdateActors(SimulationClock::stepSeconds);
+			}
 			emaUpdate(g_frameStats.updateMs, Ms(Clock::now() - updateBegin).count());
 
 			try {
@@ -6932,7 +6860,7 @@ ATOM WRCstRegisterClass(HINSTANCE hInstance)
 	wcex.hIcon = LoadIcon(hInstance, (LPCTSTR)IDI_NURCADE);
 	wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
 	wcex.hbrBackground = 0; //(HBRUSH)(COLOR_WINDOW+1);
-	wcex.lpszMenuName = g_FullScreenModeActive ? 0 : (LPCSTR)IDC_NURCADE;
+	wcex.lpszMenuName = (LPCSTR)IDC_NURCADE;
 	wcex.lpszClassName = g_szAppWinClass;
 	wcex.hIconSm = LoadIcon(wcex.hInstance, (LPCTSTR)IDI_SMALL);
 
@@ -6995,11 +6923,10 @@ bool SwitchToActiveLayer(
 	const auto previousActivePlayerWeaponIndex = g_activePlayerWeaponIndex;
 
 	auto previousWorldMap = std::move(theWorldMap);
-	auto previousEngine = std::move(the3DEngine);
 	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
-	if (!Setup3DEngine(
+	if (!SetupWorld(
 		g_currentWorldPath,
 		g_currentWorldDir,
 		&sceneResult.scene,
@@ -7008,7 +6935,6 @@ bool SwitchToActiveLayer(
 		targetPlayerStart,
 		preservePlayerStats)) {
 		theWorldMap = std::move(previousWorldMap);
-		the3DEngine = std::move(previousEngine);
 		g_player = std::move(previousPlayer);
 		g_activeViewWeapon = std::move(previousViewWeapon);
 		g_playerCombatStats = previousStats;
@@ -7203,7 +7129,7 @@ static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 static
 void UpdateLayerTransition(double deltaSeconds)
 {
-	if (!the3DEngine || !theWorldMap) {
+	if (!g_player || !theWorldMap) {
 		return;
 	}
 
@@ -7338,25 +7264,10 @@ void UpdateLayerTransition(double deltaSeconds)
 /* -------------------------------------------------------------------------- */
 
 static
-void UpdateActors()
+void UpdateActors(double deltaSeconds)
 {
-	if (!the3DEngine || !theWorldMap) {
-		g_lastActorUpdateMs = GetTickCount64();
+	if (!g_player || !theWorldMap) {
 		return;
-	}
-
-	const auto now = GetTickCount64();
-	if (g_lastActorUpdateMs == 0) {
-		g_lastActorUpdateMs = now;
-		return;
-	}
-
-	auto deltaSeconds =
-		static_cast<double>(now - g_lastActorUpdateMs) / 1000.0;
-	g_lastActorUpdateMs = now;
-
-	if (deltaSeconds > 0.1) {
-		deltaSeconds = 0.1;
 	}
 
 	std::vector<size_t> actorSpriteIndices;
@@ -7421,11 +7332,11 @@ void UpdateActors()
 /* -------------------------------------------------------------------------- */
 
 static
-void MovePlayer()
+void MovePlayer(double deltaSeconds)
 {
 	g_playerMovingThisFrame = false;
 
-	if (g_playerLifeState != PlayerLifeState::Alive || g_gameCompleted) {
+	if (!g_player || !theWorldMap || g_playerLifeState != PlayerLifeState::Alive || g_gameCompleted) {
 		return;
 	}
 
@@ -7442,21 +7353,10 @@ void MovePlayer()
 		return;
 	}
 
-	// Progressive-turn state, retained across frames.
-	static ULONGLONG turnLastTickMs = 0;
+	// Progressive-turn state, retained across simulation steps.
 	static int turnDir = 0;                 // -1 left, +1 right, 0 idle
 	static double turnRateDegPerSec = 0.0;  // current ramped rate
 	static double turnAccumUnits = 0.0;     // fractional angle-unit carryover
-
-	const ULONGLONG turnNowMs = GetTickCount64();
-	double turnDt = 0.0;
-	if (turnLastTickMs != 0) {
-		turnDt = static_cast<double>(turnNowMs - turnLastTickMs) / 1000.0;
-		if (turnDt > 0.1) {
-			turnDt = 0.1;  // clamp long stalls so a hitch can't fling the view around
-		}
-	}
-	turnLastTickMs = turnNowMs;
 
 	const bool shift_pressed = pollKey(VK_LSHIFT) || pollKey(VK_RSHIFT) || pollKey(VK_SHIFT);
 	int speedFact = SPEED_FACTOR;
@@ -7467,14 +7367,14 @@ void MovePlayer()
 		turnDir = 0;
 		turnRateDegPerSec = 0.0;
 		turnAccumUnits = 0.0;
-		if (the3DEngine && theWorldMap && pollKey(VK_LEFT)) {
+		if (pollKey(VK_LEFT)) {
 			g_current_cell_of_player =
 				movePlayerRespectingDestructibleProps(
 					KEYBSTEP,
 					-g_player->deg90());
 			g_playerMovingThisFrame = true;
 		}
-		else if (the3DEngine && theWorldMap && pollKey(VK_RIGHT)) {
+		else if (pollKey(VK_RIGHT)) {
 			g_current_cell_of_player =
 				movePlayerRespectingDestructibleProps(
 					-KEYBSTEP,
@@ -7484,10 +7384,10 @@ void MovePlayer()
 	}
 	else {
 		int requestedTurnDir = 0;
-		if (the3DEngine && pollKey(VK_LEFT)) {
+		if (pollKey(VK_LEFT)) {
 			requestedTurnDir = -1;
 		}
-		else if (the3DEngine && pollKey(VK_RIGHT)) {
+		else if (pollKey(VK_RIGHT)) {
 			requestedTurnDir = 1;
 		}
 
@@ -7508,7 +7408,7 @@ void MovePlayer()
 				turnAccumUnits = 0.0;
 			}
 			else {
-				turnRateDegPerSec += turnAccelDegPerSec2 * turnDt;
+				turnRateDegPerSec += turnAccelDegPerSec2 * deltaSeconds;
 				if (turnRateDegPerSec > turnMaxDegPerSec) {
 					turnRateDegPerSec = turnMaxDegPerSec;
 				}
@@ -7517,7 +7417,7 @@ void MovePlayer()
 
 			const double unitsPerDegree =
 				static_cast<double>(g_player->deg360()) / 360.0;
-			turnAccumUnits += turnRateDegPerSec * turnDt * unitsPerDegree;
+			turnAccumUnits += turnRateDegPerSec * deltaSeconds * unitsPerDegree;
 
 			const int stepUnits = static_cast<int>(turnAccumUnits);
 			if (stepUnits > 0) {
@@ -7534,14 +7434,14 @@ void MovePlayer()
 
 	bool move_up_down = false;
 
-	if (the3DEngine && theWorldMap && pollKey(VK_UP)) {
+	if (pollKey(VK_UP)) {
 		g_current_cell_of_player =
 			movePlayerRespectingDestructibleProps(KEYBSTEP * speedFact);
 
 		move_up_down = true;
 		g_playerMovingThisFrame = true;
 	}
-	else if (the3DEngine && theWorldMap && pollKey(VK_DOWN)) {
+	else if (pollKey(VK_DOWN)) {
 		g_current_cell_of_player =
 			movePlayerRespectingDestructibleProps(-KEYBSTEP * speedFact);
 
@@ -7549,19 +7449,19 @@ void MovePlayer()
 		g_playerMovingThisFrame = true;
 	}
 
-	if (the3DEngine && pollKey(VK_PRIOR)) {
+	if (pollKey(VK_PRIOR)) {
 		g_player->setSlope(
 			g_player->getSlope() + KEYBSTEP);
 	}
-	else if (the3DEngine && pollKey(VK_NEXT)) {
+	else if (pollKey(VK_NEXT)) {
 		g_player->setSlope(
 			g_player->getSlope() - KEYBSTEP);
 	}
 
-	if (the3DEngine && pollKey(VK_END)) {
+	if (pollKey(VK_END)) {
 		g_player->setCenterProj(double(0.90));
 	}
-	else if (the3DEngine && pollKey(VK_HOME)) {
+	else if (pollKey(VK_HOME)) {
 		g_player->setCenterProj(double(0.10));
 	}
 
@@ -7577,7 +7477,7 @@ void MovePlayer()
 	}
 
 	if (auto* weapon = g_activeViewWeapon.get()) {
-		const bool firePressed = pollKey(VK_SPACE) || pollKey(VK_LBUTTON);
+		const bool firePressed = pollKey(VK_SPACE);
 		const bool reloadPressed = pollKey('R');
 
 		const auto automaticFire = weapon->automaticFire();
@@ -7619,13 +7519,17 @@ void MovePlayer()
 
 static const FrameBuffer& renderSoftwareFrame(const RenderSceneView& scene, int width, int height)
 {
-	the3DEngine->renderToFrameBuffer(scene, width, height);
-	return the3DEngine->frameBuffer();
+	if (!g_softwareRenderer) {
+		g_softwareRenderer = std::make_unique<RaycastEngine>(SCALE);
+		g_softwareRenderer->setBrightness(g_sceneLighting.brightness);
+		g_softwareRenderer->setDepthShadingLevel(g_sceneLighting.depthShading);
+	}
+	g_softwareRenderer->renderToFrameBuffer(scene, width, height);
+	return g_softwareRenderer->frameBuffer();
 }
 
 static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int width, int height)
 {
-	const OpenGLLighting lighting{ the3DEngine->brightness(), the3DEngine->getDepthShadingLevel() };
 	const auto requested = std::exchange(g_requestedRenderer, std::nullopt);
 	if (requested && *requested != activeRendererBackend()) {
 		try {
@@ -7635,7 +7539,7 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 			// Validate the first frame before changing the active renderer or its menu selection.
 			if (*requested == RendererBackend::OpenGL) {
 				auto candidate = makeOpenGLRenderer();
-				const auto& frame = candidate->render(scene, width, height, lighting);
+				const auto& frame = candidate->render(scene, width, height, g_sceneLighting);
 				g_openGLRenderer = std::move(candidate);
 				updateRendererMenuAndTitle();
 				return frame;
@@ -7651,7 +7555,7 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 	}
 
 	return g_openGLRenderer
-		? g_openGLRenderer->render(scene, width, height, lighting)
+		? g_openGLRenderer->render(scene, width, height, g_sceneLighting)
 		: renderSoftwareFrame(scene, width, height);
 }
 
@@ -7676,8 +7580,8 @@ void Render3DEnvironment() {
 		(std::max)(1, clientWidth - HUD_PANEL_X_RES);
 	const auto availableRenderHeight =
 		(std::max)(1, clientHeight - bottomPanelHeight);
-	auto renderWidth = (std::min)(availableRenderWidth, desiredRenderWidth);
-	auto renderHeight = (std::min)(availableRenderHeight, desiredRenderHeight);
+	auto renderWidth = g_fullscreen ? availableRenderWidth : (std::min)(availableRenderWidth, desiredRenderWidth);
+	auto renderHeight = g_fullscreen ? availableRenderHeight : (std::min)(availableRenderHeight, desiredRenderHeight);
 	if (renderWidth * RENDER_Y_RES > renderHeight * RENDER_X_RES) {
 		renderWidth = (std::max)(1, renderHeight * RENDER_X_RES / RENDER_Y_RES);
 	}
@@ -7687,7 +7591,7 @@ void Render3DEnvironment() {
 	const auto clientVideoPosX = 0;
 	const auto clientVideoPosY = 0;
 
-	if (the3DEngine && theWorldMap && renderWidth > 0 && renderHeight > 0) {
+	if (g_player && theWorldMap && renderWidth > 0 && renderHeight > 0) {
 		// Reserve a 1px ring at the edge of the viewport for the static grey border so
 		// the per-frame projection blit never overwrites it (which caused flicker).
 		// presentFrameBuffer blits with a negative DestHeight (vertical mirror for the
@@ -7716,7 +7620,7 @@ void Render3DEnvironment() {
 		const auto srcHeight = g_openGLRenderer ? innerHeight : g_player->getYProjRes();
 		const auto renderMs = g_openGLRenderer
 			? Ms(Clock::now() - renderBegin).count()
-			: the3DEngine->lastRenderProfile().totalMs;
+			: g_softwareRenderer->lastRenderProfile().totalMs;
 		emaUpdate(g_frameStats.renderMs, renderMs);
 
 		if (g_presenter.ready() && g_presenter.beginFrame()) {
@@ -7854,6 +7758,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			ResetBackgroundMusicVolume();
 			break;
 
+		case ID_VIEW_FULLSCREEN:
+			ToggleFullscreen(hWnd);
+			return 0L;
+
 		case ID_VIEW_RENDERER_SOFTWARE:
 		case ID_VIEW_RENDERER_OPENGL:
 			g_requestedRenderer = wmId == ID_VIEW_RENDERER_OPENGL ? RendererBackend::OpenGL : RendererBackend::Software;
@@ -7967,6 +7875,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_KEYDOWN:
 		// Handle any non-accelerated key commands
+		if (wParam == VK_F5) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				ToggleFullscreen(hWnd);
+			}
+			return 0L;
+		}
 		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {
 			g_completionSummary.playerName = "PLAYER";
 			submitCompletionLeaderboardName();
@@ -8024,6 +7938,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 
 		case VK_ESCAPE:
+			if (g_fullscreen) {
+				if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+					ToggleFullscreen(hWnd);
+				}
+				return 0L;
+			}
+			// A held Esc must not open the quit dialog after leaving fullscreen.
+			if ((HIWORD(lParam) & KF_REPEAT) != 0) {
+				return 0L;
+			}
+			[[fallthrough]];
 		case VK_F12:
 			SendMessage(hWnd, WM_CLOSE, 0, 0);
 			return 0L;
@@ -8033,9 +7958,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_DESTROY:
-		//delete theJoystick;
+		if (g_windowedMenu) {
+			DestroyMenu(std::exchange(g_windowedMenu, nullptr));
+		}
 		theWorldMap.reset();
-		the3DEngine.reset();
+		g_softwareRenderer.reset();
 		g_openGLRenderer.reset();
 		g_player.reset();
 		g_activeViewWeapon.reset();
@@ -8098,18 +8025,14 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 	WRCstRegisterClass(hInstance);
 
 	const DWORD exStyle = WS_EX_TOPMOST;
-	const DWORD windowStyle = g_FullScreenModeActive
-		? WS_POPUP
-		: WS_POPUPWINDOW | WS_CAPTION | WS_BORDER;
+	const DWORD windowStyle = WS_POPUPWINDOW | WS_CAPTION | WS_BORDER;
 	RECT windowRect{
 		0,
 		0,
 		static_cast<LONG>(std::round(RENDER_X_RES * g_projectionWindowScale)) + HUD_PANEL_X_RES,
 		static_cast<LONG>(std::round(RENDER_Y_RES * g_projectionWindowScale)) + HUD_PANEL_Y_RES
 	};
-	if (!g_FullScreenModeActive) {
-		AdjustWindowRectEx(&windowRect, windowStyle, TRUE, exStyle);
-	}
+	AdjustWindowRectEx(&windowRect, windowStyle, TRUE, exStyle);
 	const auto windowWidth = windowRect.right - windowRect.left;
 	const auto windowHeight = windowRect.bottom - windowRect.top;
 
@@ -8134,9 +8057,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 	ShowWindow(hWnd, nCmdShow);
 	UpdateWindow(hWnd);
 	SetFocus(hWnd);
-	if (g_FullScreenModeActive) ShowCursor(FALSE);
-
-	auto err = DdxDevice::getInstance().init(hWnd, g_FullScreenModeActive, X_RES, Y_RES);
+	auto err = DdxDevice::getInstance().init(hWnd, false, X_RES, Y_RES);
 
 	if (err != DdxDevice::error_t::Success) {
 		DbgTrace(hWnd, "DdxDevice initialization failed");
@@ -8146,11 +8067,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 
 	g_hWnd = hWnd;
 
-	// Prefer the hardware (Direct2D) presenter in windowed mode; fullscreen keeps
-	// the DirectDraw-exclusive path. Failure is non-fatal (legacy path is used).
-	if (!g_FullScreenModeActive) {
-		g_presenter.init(hWnd);
-	}
+	// A Direct2D initialization failure leaves the DirectDraw presentation path available.
+	g_presenter.init(hWnd);
 
 	updateBackgroundMusicMenu();
 	return S_OK;

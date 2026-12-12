@@ -63,6 +63,7 @@ BEGIN
     END
     POPUP "&View"
     BEGIN
+        MENUITEM "&Fullscreen\tF5",            ID_VIEW_FULLSCREEN
         POPUP "&Renderer"
         BEGIN
             MENUITEM "&Ray caster",              ID_VIEW_RENDERER_SOFTWARE, CHECKED

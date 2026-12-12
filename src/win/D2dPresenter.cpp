@@ -50,9 +50,13 @@ void D2dPresenter::releaseTargetResources() noexcept
 	m_bitmapHeight = 0;
 }
 
-bool D2dPresenter::init(HWND hWnd) noexcept
+bool D2dPresenter::init(HWND hWnd, bool presentImmediately) noexcept
 {
-	m_hWnd = hWnd;
+	releaseTargetResources();
+	if (m_renderTarget) {
+		m_renderTarget->Release();
+		m_renderTarget = nullptr;
+	}
 
 	if (!m_factory) {
 		if (FAILED(D2D1CreateFactory(
@@ -74,7 +78,7 @@ bool D2dPresenter::init(HWND hWnd) noexcept
 	const auto hwndProps = D2D1::HwndRenderTargetProperties(
 		hWnd,
 		clientSize(hWnd),
-		D2D1_PRESENT_OPTIONS_NONE);
+		presentImmediately ? D2D1_PRESENT_OPTIONS_IMMEDIATELY : D2D1_PRESENT_OPTIONS_NONE);
 
 	if (FAILED(m_factory->CreateHwndRenderTarget(
 		rtProps,

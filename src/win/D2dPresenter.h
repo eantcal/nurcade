@@ -32,7 +32,7 @@ public:
 
 	// Create the factory and an HWND render target sized to the client area.
 	// Returns false if Direct2D is unavailable (caller should fall back).
-	bool init(HWND hWnd) noexcept;
+	bool init(HWND hWnd, bool presentImmediately = false) noexcept;
 
 	bool ready() const noexcept { return m_renderTarget != nullptr; }
 
@@ -61,7 +61,6 @@ public:
 private:
 	void releaseTargetResources() noexcept;
 
-	HWND m_hWnd = nullptr;
 	ID2D1Factory* m_factory = nullptr;
 	ID2D1HwndRenderTarget* m_renderTarget = nullptr;
 	ID2D1Bitmap* m_frameBitmap = nullptr;
