@@ -224,6 +224,17 @@ Save the ramp world as version 3 and play it with `--renderer=opengl`. **File â†
 Export world as version 2** lists each ramp it removes. The exported cell keeps
 its floor texture and low-edge height as a flat floor.
 
+To try a ramp in the Armory & Infirmary courtyard, run the following from the
+repository root in PowerShell 7. The output directory must be new.
+
+```powershell
+$world = .\tests\New-DemoCourtyardRamp.ps1 -OutputDirectory .\out\courtyard-ramp
+.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe $world
+```
+
+Head north from the starting point and turn west through the first wooden
+opening. The ramp has a landing and can be crossed in either direction.
+
 ### Compare the demo elevator
 
 From the repository root, use PowerShell 7 to create a checkpoint at the
