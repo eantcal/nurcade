@@ -40,13 +40,15 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `PgUp` / `PgDn` | Look up / down (horizon slope) |
 | `Home` / `End` | Shift the projection center (look far up / down) |
 | `1`–`9` | Select weapon by slot |
-| `Space` / Left mouse | Fire the active weapon |
+| `Space` | Fire the active weapon |
 | `R` | Reload |
+| `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F7` | Toggle immortality |
 | `F8` | Toggle sound effects |
 | `F9` | Toggle background music |
 | `F10` / `F11` | Background music volume down / up |
-| `Esc` / `F12` | Quit |
+| `Esc` | Leave fullscreen or quit from the window |
+| `F12` | Quit |
 
 ## nuRCADE in Action: Screenshots
 

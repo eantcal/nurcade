@@ -157,7 +157,10 @@ static void AdjustBackgroundMusicVolume(int deltaPercent);
 static void ResetBackgroundMusicVolume();
 static void SetProjectionWindowScale(double scale, bool fitToScreen);
 
-static bool g_FullScreenModeActive = false;
+static bool g_fullscreen = false;
+static WINDOWPLACEMENT g_windowedPlacement{ sizeof(WINDOWPLACEMENT) };
+static LONG_PTR g_windowedStyle = 0;
+static HMENU g_windowedMenu = nullptr;
 static BOOL g_bActive = FALSE;   // Is application active?
 static Cell g_current_cell_of_player = 0;
 
@@ -472,7 +475,7 @@ bool g_showPerfHud = true;
 
 // Hardware-accelerated presenter (Direct2D). When ready, it replaces the
 // DirectDraw + GDI StretchDIBits present path; otherwise the legacy path is
-// used. Only enabled in windowed mode (fullscreen uses DirectDraw exclusive).
+// used for both the regular window and the borderless fullscreen window.
 D2dPresenter g_presenter;
 std::unique_ptr<OpenGLRenderer> g_openGLRenderer;
 
@@ -768,10 +771,8 @@ namespace {
 	{
 		const bool openGL = activeRendererBackend() == RendererBackend::OpenGL;
 		SetWindowTextA(g_hWnd, openGL ? "nuRCADE Player [OpenGL]" : g_szAppTitle);
-		if (!g_FullScreenModeActive) {
-			g_presenter.init(g_hWnd, openGL);
-		}
-		if (const auto menu = GetMenu(g_hWnd)) {
+		g_presenter.init(g_hWnd, openGL);
+		if (const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd)) {
 			CheckMenuItem(menu, ID_VIEW_RENDERER_SOFTWARE, MF_BYCOMMAND | (openGL ? MF_UNCHECKED : MF_CHECKED));
 			CheckMenuItem(menu, ID_VIEW_RENDERER_OPENGL, MF_BYCOMMAND | (openGL ? MF_CHECKED : MF_UNCHECKED));
 			DrawMenuBar(g_hWnd);
@@ -1018,7 +1019,7 @@ namespace {
 
 	void resizeWindowForProjectionScale(double scale)
 	{
-		if (!g_hWnd || g_FullScreenModeActive) {
+		if (!g_hWnd || g_fullscreen) {
 			return;
 		}
 
@@ -1091,7 +1092,7 @@ namespace {
 			return;
 		}
 
-		const auto menu = GetMenu(g_hWnd);
+		const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd);
 		if (!menu) {
 			return;
 		}
@@ -5100,24 +5101,39 @@ namespace {
 
 /* -------------------------------------------------------------------------- */
 
-static
-void ChangeToFullScreen()
+static void ToggleFullscreen(HWND window)
 {
-	DEVMODE dmSettings;
-	memset(&dmSettings, 0, sizeof(dmSettings));
-
-	if (!EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &dmSettings)) {
-		MessageBox(NULL, "Could Not Enum Display Settings", "Error", MB_OK);
+	constexpr UINT frameChanged = SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE;
+	if (g_fullscreen) {
+		SetWindowLongPtr(window, GWL_STYLE, g_windowedStyle);
+		SetMenu(window, g_windowedMenu);
+		g_windowedMenu = nullptr;
+		g_fullscreen = false;
+		SetWindowPlacement(window, &g_windowedPlacement);
+		SetWindowPos(window, nullptr, 0, 0, 0, 0, frameChanged | SWP_NOMOVE | SWP_NOSIZE);
+		DrawMenuBar(window);
 		return;
 	}
 
-	dmSettings.dmPelsWidth = X_RES;
-	dmSettings.dmPelsHeight = Y_RES;
+	MONITORINFO info{ sizeof(MONITORINFO) };
+	const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+	if (!GetMonitorInfo(monitor, &info) || !GetWindowPlacement(window, &g_windowedPlacement)) {
+		return;
+	}
 
-	int result = ChangeDisplaySettings(&dmSettings, CDS_FULLSCREEN);
-
-	if (result != DISP_CHANGE_SUCCESSFUL) {
-		MessageBox(NULL, "Display Mode Not Compatible", "Error", MB_OK);
+	g_windowedStyle = GetWindowLongPtr(window, GWL_STYLE);
+	g_windowedMenu = GetMenu(window);
+	if (!SetMenu(window, nullptr)) {
+		g_windowedMenu = nullptr;
+		return;
+	}
+	g_fullscreen = true;
+	SetWindowLongPtr(window, GWL_STYLE,
+		(g_windowedStyle & ~(WS_OVERLAPPEDWINDOW | WS_BORDER)) | WS_POPUP);
+	const auto& bounds = info.rcMonitor;
+	if (!SetWindowPos(window, nullptr, bounds.left, bounds.top,
+		bounds.right - bounds.left, bounds.bottom - bounds.top, frameChanged)) {
+		ToggleFullscreen(window);
 	}
 }
 
@@ -6844,7 +6860,7 @@ ATOM WRCstRegisterClass(HINSTANCE hInstance)
 	wcex.hIcon = LoadIcon(hInstance, (LPCTSTR)IDI_NURCADE);
 	wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
 	wcex.hbrBackground = 0; //(HBRUSH)(COLOR_WINDOW+1);
-	wcex.lpszMenuName = g_FullScreenModeActive ? 0 : (LPCSTR)IDC_NURCADE;
+	wcex.lpszMenuName = (LPCSTR)IDC_NURCADE;
 	wcex.lpszClassName = g_szAppWinClass;
 	wcex.hIconSm = LoadIcon(wcex.hInstance, (LPCTSTR)IDI_SMALL);
 
@@ -7461,7 +7477,7 @@ void MovePlayer(double deltaSeconds)
 	}
 
 	if (auto* weapon = g_activeViewWeapon.get()) {
-		const bool firePressed = pollKey(VK_SPACE) || pollKey(VK_LBUTTON);
+		const bool firePressed = pollKey(VK_SPACE);
 		const bool reloadPressed = pollKey('R');
 
 		const auto automaticFire = weapon->automaticFire();
@@ -7564,8 +7580,8 @@ void Render3DEnvironment() {
 		(std::max)(1, clientWidth - HUD_PANEL_X_RES);
 	const auto availableRenderHeight =
 		(std::max)(1, clientHeight - bottomPanelHeight);
-	auto renderWidth = (std::min)(availableRenderWidth, desiredRenderWidth);
-	auto renderHeight = (std::min)(availableRenderHeight, desiredRenderHeight);
+	auto renderWidth = g_fullscreen ? availableRenderWidth : (std::min)(availableRenderWidth, desiredRenderWidth);
+	auto renderHeight = g_fullscreen ? availableRenderHeight : (std::min)(availableRenderHeight, desiredRenderHeight);
 	if (renderWidth * RENDER_Y_RES > renderHeight * RENDER_X_RES) {
 		renderWidth = (std::max)(1, renderHeight * RENDER_X_RES / RENDER_Y_RES);
 	}
@@ -7742,6 +7758,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			ResetBackgroundMusicVolume();
 			break;
 
+		case ID_VIEW_FULLSCREEN:
+			ToggleFullscreen(hWnd);
+			return 0L;
+
 		case ID_VIEW_RENDERER_SOFTWARE:
 		case ID_VIEW_RENDERER_OPENGL:
 			g_requestedRenderer = wmId == ID_VIEW_RENDERER_OPENGL ? RendererBackend::OpenGL : RendererBackend::Software;
@@ -7855,6 +7875,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_KEYDOWN:
 		// Handle any non-accelerated key commands
+		if (wParam == VK_F5) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				ToggleFullscreen(hWnd);
+			}
+			return 0L;
+		}
 		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {
 			g_completionSummary.playerName = "PLAYER";
 			submitCompletionLeaderboardName();
@@ -7912,6 +7938,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 
 		case VK_ESCAPE:
+			if (g_fullscreen) {
+				if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+					ToggleFullscreen(hWnd);
+				}
+				return 0L;
+			}
+			// A held Esc must not open the quit dialog after leaving fullscreen.
+			if ((HIWORD(lParam) & KF_REPEAT) != 0) {
+				return 0L;
+			}
+			[[fallthrough]];
 		case VK_F12:
 			SendMessage(hWnd, WM_CLOSE, 0, 0);
 			return 0L;
@@ -7921,7 +7958,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_DESTROY:
-		//delete theJoystick;
+		if (g_windowedMenu) {
+			DestroyMenu(std::exchange(g_windowedMenu, nullptr));
+		}
 		theWorldMap.reset();
 		g_softwareRenderer.reset();
 		g_openGLRenderer.reset();
@@ -7986,18 +8025,14 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 	WRCstRegisterClass(hInstance);
 
 	const DWORD exStyle = WS_EX_TOPMOST;
-	const DWORD windowStyle = g_FullScreenModeActive
-		? WS_POPUP
-		: WS_POPUPWINDOW | WS_CAPTION | WS_BORDER;
+	const DWORD windowStyle = WS_POPUPWINDOW | WS_CAPTION | WS_BORDER;
 	RECT windowRect{
 		0,
 		0,
 		static_cast<LONG>(std::round(RENDER_X_RES * g_projectionWindowScale)) + HUD_PANEL_X_RES,
 		static_cast<LONG>(std::round(RENDER_Y_RES * g_projectionWindowScale)) + HUD_PANEL_Y_RES
 	};
-	if (!g_FullScreenModeActive) {
-		AdjustWindowRectEx(&windowRect, windowStyle, TRUE, exStyle);
-	}
+	AdjustWindowRectEx(&windowRect, windowStyle, TRUE, exStyle);
 	const auto windowWidth = windowRect.right - windowRect.left;
 	const auto windowHeight = windowRect.bottom - windowRect.top;
 
@@ -8022,9 +8057,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 	ShowWindow(hWnd, nCmdShow);
 	UpdateWindow(hWnd);
 	SetFocus(hWnd);
-	if (g_FullScreenModeActive) ShowCursor(FALSE);
-
-	auto err = DdxDevice::getInstance().init(hWnd, g_FullScreenModeActive, X_RES, Y_RES);
+	auto err = DdxDevice::getInstance().init(hWnd, false, X_RES, Y_RES);
 
 	if (err != DdxDevice::error_t::Success) {
 		DbgTrace(hWnd, "DdxDevice initialization failed");
@@ -8034,11 +8067,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 
 	g_hWnd = hWnd;
 
-	// Prefer the hardware (Direct2D) presenter in windowed mode; fullscreen keeps
-	// the DirectDraw-exclusive path. Failure is non-fatal (legacy path is used).
-	if (!g_FullScreenModeActive) {
-		g_presenter.init(hWnd);
-	}
+	// A Direct2D initialization failure leaves the DirectDraw presentation path available.
+	g_presenter.init(hWnd);
 
 	updateBackgroundMusicMenu();
 	return S_OK;
