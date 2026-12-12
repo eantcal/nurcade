@@ -541,6 +541,29 @@ TEST(WorldJsonLoaderTests, ParsesShippedDemoWorldWithVariableHeights)
         << "demo.world.json should ship with at least one >1-block-high wall span";
 }
 
+TEST(WorldJsonLoaderTests, DoorWithoutAnimationKeepsEachSpanTexture)
+{
+    const auto path = std::string(NURCADE_REPO_DIR) + "/res/worlds/demo_embedded/demo.world.json";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromFile(path, map, "level_1");
+    ASSERT_TRUE(loaded.success);
+
+    for (const int row : { 2, 4 }) {
+        SCOPED_TRACE(row);
+        const auto* portal = map.blockAtCell(row, 7);
+        ASSERT_NE(nullptr, portal);
+        ASSERT_TRUE(portal->door.enabled);
+        ASSERT_EQ(2u, portal->walls.size());
+        EXPECT_EQ(nu::rcade::WallSpanKind::Transparent, portal->walls[0].kind);
+        EXPECT_EQ(0x03, map.textureForWallSpanAt(row, 7, portal->walls[0], nu::rcade::WallFace::West));
+        EXPECT_EQ(nu::rcade::WallSpanKind::Solid, portal->walls[1].kind);
+        EXPECT_EQ(0x02, map.textureForWallSpanAt(row, 7, portal->walls[1], nu::rcade::WallFace::West));
+
+        map.forceDoorOpenAt(row, 7);
+        EXPECT_EQ(0x02, map.textureForWallSpanAt(row, 7, portal->walls[1], nu::rcade::WallFace::West));
+    }
+}
+
 TEST(WorldJsonLoaderTests, ShippedDemoWorldLoadsWithExpectedDimensions)
 {
     const std::string jsonPath =

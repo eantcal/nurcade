@@ -918,11 +918,6 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		}
 
 		block.door = buildDoor(entry.value(), entry.key(), result);
-		if (block.door.enabled
-			&& block.door.animationTextureKeys.empty()
-			&& !block.walls.empty()) {
-			block.door.animationTextureKeys.push_back(block.walls.front().textureKey);
-		}
 		buildBlockAnimations(entry.value(), entry.key(), block, result);
 
 		parsedBlocks[blockId] = std::move(block);
