@@ -11,6 +11,8 @@
 
 void presentFrameBuffer(int videoPosX,
     int videoPosY,
+    int destWidth,
+    int destHeight,
     const FrameBuffer& frameBuffer,
     int sourceWidth,
     int sourceHeight);

@@ -471,7 +471,7 @@ struct FrameStats {
 };
 
 FrameStats g_frameStats;
-bool g_showPerfHud = true;
+bool g_showPerfHud = false;
 
 // Hardware-accelerated presenter (Direct2D). When ready, it replaces the
 // DirectDraw + GDI StretchDIBits present path; otherwise the legacy path is
@@ -4692,6 +4692,129 @@ namespace {
 		}
 	}
 
+	void drawOverlayLabel(HDC hdc, RECT bounds, const std::string& text, COLORREF color,
+		bool alignRight = false) noexcept
+	{
+		constexpr LONG padding = 8;
+		SIZE textSize{};
+		if (GetTextExtentPoint32A(hdc, text.c_str(), static_cast<int>(text.size()), &textSize)) {
+			const auto width = (std::min)(bounds.right - bounds.left, textSize.cx + 2 * padding);
+			if (alignRight) {
+				bounds.left = bounds.right - width;
+			}
+			else {
+				bounds.right = bounds.left + width;
+			}
+		}
+		fillRect(hdc, bounds, RGB(15, 19, 23));
+		bounds.left += padding;
+		bounds.right -= padding;
+		SetBkMode(hdc, TRANSPARENT);
+		SetTextColor(hdc, color);
+		DrawTextA(hdc, text.c_str(), static_cast<int>(text.size()), &bounds,
+			DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+	}
+
+	void drawPanoramicHud(HDC hdc, const RECT& viewport) noexcept
+	{
+		const auto width = static_cast<int>(viewport.right - viewport.left);
+		const auto height = static_cast<int>(viewport.bottom - viewport.top);
+		if (width < 240 || height < 180) {
+			return;
+		}
+		const auto margin = std::clamp(height / 50, 8, 28);
+		const auto left = viewport.left + margin;
+		const auto top = viewport.top + margin;
+		const auto right = viewport.right - margin;
+		const auto bottom = viewport.bottom - margin;
+		const auto panelWidth = std::clamp(width / 4, 100, 260);
+		constexpr LONG lineHeight = 24;
+		constexpr COLORREF labelColor = RGB(245, 245, 245);
+		constexpr COLORREF accentColor = RGB(255, 220, 88);
+
+		LONG diagnosticTop = top;
+		if (g_gameGoal.configured) {
+			const auto& key = g_gameGoal.requiredKey;
+			const auto objective = !key.empty() && !playerHasKeyId(key)
+				? "Find the " + key + " key"
+				: "Reach " + elevatorLayerDisplayName(g_gameGoal.layerId);
+			drawOverlayLabel(hdc, { left, top, left + panelWidth, top + lineHeight }, objective, accentColor);
+			diagnosticTop += lineHeight + 4;
+		}
+		if (g_showPerfHud) {
+			char performance[64];
+			std::snprintf(performance, sizeof(performance), "FPS %.0f  (%.2f ms)",
+				g_frameStats.fps, g_frameStats.frameMs);
+			drawOverlayLabel(hdc,
+				{ left, diagnosticTop, left + panelWidth, diagnosticTop + lineHeight },
+				performance, labelColor);
+		}
+		if (g_minimapUnlocked) {
+			const auto size = (std::min)(panelWidth, std::clamp(height / 6, 90, 180));
+			const auto clip = SaveDC(hdc);
+			if (clip != 0) {
+				IntersectClipRect(hdc, right - size, top, right, top + size);
+				drawRuntimeMinimap(hdc, right - size, top, size);
+				RestoreDC(hdc, clip);
+			}
+		}
+
+		const auto energy = formatDouble(g_playerCombatStats.health, 0)
+			+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0);
+		drawOverlayLabel(hdc, { left, bottom - 2 * lineHeight, left + panelWidth, bottom - lineHeight },
+			"ENERGY " + energy, g_playerCombatStats.health < g_playerCombatStats.maxHealth * 0.35
+				? RGB(255, 170, 70) : labelColor);
+		drawOverlayLabel(hdc, { left, bottom - lineHeight, left + panelWidth, bottom },
+			"LIVES " + std::to_string(g_playerLivesRemaining), accentColor);
+
+		if (theWorldMap->messageLog().enabled) {
+			const auto now = GetTickCount64();
+			const auto messageWidth = std::clamp(width / 3, 100, 400);
+			const auto maxMessages = std::clamp(theWorldMap->messageLog().maxLines, 1, 2);
+			auto messageBottom = bottom - 2 * lineHeight - 8;
+			auto message = g_eventLog.rbegin();
+			for (int i = 0; i < maxMessages && message != g_eventLog.rend(); ++i, ++message) {
+				if (now - message->timeMs > 4000) {
+					break;
+				}
+				drawOverlayLabel(hdc, { left, messageBottom - lineHeight, left + messageWidth, messageBottom },
+					message->text, labelColor);
+				messageBottom -= lineHeight + 4;
+			}
+		}
+
+		auto keyBottom = bottom;
+		if (g_activeViewWeapon && g_activeViewWeapon->usesAmmo()) {
+			const auto& weapon = *g_activeViewWeapon;
+			drawOverlayLabel(hdc, { right - panelWidth, bottom - lineHeight, right, bottom },
+				"AMMO " + std::to_string(weapon.ammoInMagazine()) + "/" + std::to_string(weapon.totalAmmo()),
+				weapon.ammoInMagazine() > 0 ? labelColor : RGB(255, 170, 70), true);
+			keyBottom -= lineHeight + 6;
+		}
+		constexpr LONG keySize = 26;
+		constexpr LONG keySpacing = keySize + 4;
+		const auto keyCount = g_playerKeyIds.size();
+		if (keyCount > static_cast<size_t>(panelWidth / keySpacing)) {
+			drawOverlayLabel(hdc, { right - panelWidth, keyBottom - lineHeight, right, keyBottom },
+				"KEYS " + std::to_string(keyCount), accentColor, true);
+			return;
+		}
+		auto keyX = right - static_cast<LONG>(keyCount) * keySpacing + 4;
+		for (size_t i = 0; i < keyCount; ++i) {
+			const auto& keyId = g_playerKeyIds[i];
+			const RECT slot{ keyX, keyBottom - keySize, keyX + keySize, keyBottom };
+			const auto color = colorForKeyId(keyId);
+			drawHudIconSlot(hdc, slot, color, false);
+			if (const auto* texture = keyHudTextureForId(keyId)) {
+				drawHudTextureIcon(hdc, *texture, slot);
+			}
+			else {
+				drawHudKeyFallbackIcon(hdc, slot, color);
+			}
+			keyX += keySpacing;
+		}
+	}
+
 	void drawRuntimeHud(
 		HDC hdc,
 		int videoPosX,
@@ -4699,7 +4822,8 @@ namespace {
 		int clientWidth,
 		int clientHeight,
 		int renderWidth,
-		int renderHeight) noexcept
+		int renderHeight,
+		bool panoramic) noexcept
 	{
 		if (!hdc
 			|| !g_player
@@ -4739,7 +4863,7 @@ namespace {
 		};
 
 		PenHandle viewportPen(CreatePen(PS_SOLID, 1, RGB(95, 95, 95)));
-		if (viewportPen) {
+		if (!panoramic && viewportPen) {
 			SelectObjectScope penSelect(hdc, viewportPen.get());
 			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
 			Rectangle(hdc, viewport.left, viewport.top, viewport.right, viewport.bottom);
@@ -4764,6 +4888,15 @@ namespace {
 				viewport.top + renderHeight / 2 - 8,
 				message,
 				RGB(255, 210, 210));
+		}
+
+		if (panoramic) {
+			if (!g_gameCompleted && !g_gameOver && g_playerLifeState == PlayerLifeState::Alive) {
+				drawPanoramicHud(hdc, viewport);
+			}
+			drawElevatorSelectionPanel(hdc, viewport);
+			drawSavePointPanel(hdc, viewport);
+			return;
 		}
 
 		const auto margin = 14;
@@ -7528,7 +7661,8 @@ static const FrameBuffer& renderSoftwareFrame(const RenderSceneView& scene, int 
 	return g_softwareRenderer->frameBuffer();
 }
 
-static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int width, int height)
+static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int width, int height,
+	OpenGLProjection projection)
 {
 	const auto requested = std::exchange(g_requestedRenderer, std::nullopt);
 	if (requested && *requested != activeRendererBackend()) {
@@ -7539,7 +7673,7 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 			// Validate the first frame before changing the active renderer or its menu selection.
 			if (*requested == RendererBackend::OpenGL) {
 				auto candidate = makeOpenGLRenderer();
-				const auto& frame = candidate->render(scene, width, height, g_sceneLighting);
+				const auto& frame = candidate->render(scene, width, height, g_sceneLighting, projection);
 				g_openGLRenderer = std::move(candidate);
 				updateRendererMenuAndTitle();
 				return frame;
@@ -7555,7 +7689,7 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 	}
 
 	return g_openGLRenderer
-		? g_openGLRenderer->render(scene, width, height, g_sceneLighting)
+		? g_openGLRenderer->render(scene, width, height, g_sceneLighting, projection)
 		: renderSoftwareFrame(scene, width, height);
 }
 
@@ -7571,22 +7705,25 @@ void Render3DEnvironment() {
 	const auto desiredRenderHeight = static_cast<int>(
 		std::round(RENDER_Y_RES * g_projectionWindowScale));
 	// Bottom teletype panel height is configured per-world (0 when the log is disabled).
+	const bool panoramic = g_fullscreen && g_openGLRenderer;
 	int bottomPanelHeight = 0;
-	if (theWorldMap && theWorldMap->messageLog().enabled) {
+	if (!panoramic && theWorldMap && theWorldMap->messageLog().enabled) {
 		const auto lines = clampInt(theWorldMap->messageLog().maxLines, 1, 4);
 		bottomPanelHeight = lines * EVENT_LOG_LINE_HEIGHT + 16;
 	}
 	const auto availableRenderWidth =
-		(std::max)(1, clientWidth - HUD_PANEL_X_RES);
+		(std::max)(1, clientWidth - (panoramic ? 0 : HUD_PANEL_X_RES));
 	const auto availableRenderHeight =
 		(std::max)(1, clientHeight - bottomPanelHeight);
 	auto renderWidth = g_fullscreen ? availableRenderWidth : (std::min)(availableRenderWidth, desiredRenderWidth);
 	auto renderHeight = g_fullscreen ? availableRenderHeight : (std::min)(availableRenderHeight, desiredRenderHeight);
-	if (renderWidth * RENDER_Y_RES > renderHeight * RENDER_X_RES) {
-		renderWidth = (std::max)(1, renderHeight * RENDER_X_RES / RENDER_Y_RES);
-	}
-	else {
-		renderHeight = (std::max)(1, renderWidth * RENDER_Y_RES / RENDER_X_RES);
+	if (!panoramic) {
+		if (renderWidth * RENDER_Y_RES > renderHeight * RENDER_X_RES) {
+			renderWidth = (std::max)(1, renderHeight * RENDER_X_RES / RENDER_Y_RES);
+		}
+		else {
+			renderHeight = (std::max)(1, renderWidth * RENDER_Y_RES / RENDER_X_RES);
+		}
 	}
 	const auto clientVideoPosX = 0;
 	const auto clientVideoPosY = 0;
@@ -7597,7 +7734,7 @@ void Render3DEnvironment() {
 		// presentFrameBuffer blits with a negative DestHeight (vertical mirror for the
 		// bottom-up DIB); that bottom destination edge is inclusive, so the blit reaches
 		// one extra device row at the bottom. Reserve 2px there, 1px on the other sides.
-		const bool inset = (renderWidth > 3 && renderHeight > 3);
+		const bool inset = !panoramic && renderWidth > 3 && renderHeight > 3;
 		const int insetLeft = inset ? 1 : 0;
 		const int insetTop = inset ? 1 : 0;
 		const int insetRight = inset ? 1 : 0;
@@ -7615,9 +7752,14 @@ void Render3DEnvironment() {
 			g_activeViewWeapon.get()
 		};
 		const auto renderBegin = Clock::now();
-		const auto* frame = &renderActiveFrame(scene, innerWidth, innerHeight);
-		const auto srcWidth = g_openGLRenderer ? innerWidth : g_player->getXProjRes();
-		const auto srcHeight = g_openGLRenderer ? innerHeight : g_player->getYProjRes();
+		// Cap rasterization cost on high-resolution monitors. The HUD stays at client resolution.
+		const auto scale = panoramic ? (std::min)({ 1.0, 2560.0 / innerWidth, 1080.0 / innerHeight }) : 1.0;
+		const auto internalWidth = (std::max)(1, static_cast<int>(std::lround(innerWidth * scale)));
+		const auto internalHeight = (std::max)(1, static_cast<int>(std::lround(innerHeight * scale)));
+		const auto projection = panoramic ? OpenGLProjection::Panoramic : OpenGLProjection::Legacy;
+		const auto* frame = &renderActiveFrame(scene, internalWidth, internalHeight, projection);
+		const auto srcWidth = g_openGLRenderer ? static_cast<int>(frame->width()) : g_player->getXProjRes();
+		const auto srcHeight = g_openGLRenderer ? static_cast<int>(frame->height()) : g_player->getYProjRes();
 		const auto renderMs = g_openGLRenderer
 			? Ms(Clock::now() - renderBegin).count()
 			: g_softwareRenderer->lastRenderProfile().totalMs;
@@ -7646,7 +7788,7 @@ void Render3DEnvironment() {
 					innerWidth, innerHeight);
 				drawRuntimeHud(
 					hdc, clientVideoPosX, clientVideoPosY,
-					clientWidth, clientHeight, renderWidth, renderHeight);
+					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
 				g_presenter.endGdi();
 			}
 			emaUpdate(g_frameStats.hudMs, Ms(Clock::now() - hudBegin).count());
@@ -7664,6 +7806,8 @@ void Render3DEnvironment() {
 			presentFrameBuffer(
 				screenVideoPosX + insetLeft,
 				screenVideoPosY + insetTop,
+				innerWidth,
+				innerHeight,
 				*frame,
 				srcWidth,
 				srcHeight);
@@ -7680,7 +7824,7 @@ void Render3DEnvironment() {
 					innerWidth, innerHeight);
 				drawRuntimeHud(
 					hdc, screenVideoPosX, screenVideoPosY,
-					clientWidth, clientHeight, renderWidth, renderHeight);
+					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
 			}
 			emaUpdate(g_frameStats.hudMs, Ms(Clock::now() - hudBegin).count());
 		}

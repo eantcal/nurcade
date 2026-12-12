@@ -14,6 +14,8 @@
 
 void presentFrameBuffer(int videoPosX,
     int videoPosY,
+    int destWidth,
+    int destHeight,
     const FrameBuffer& frameBuffer,
     int sourceWidth,
     int sourceHeight)
@@ -44,9 +46,9 @@ void presentFrameBuffer(int videoPosX,
     StretchDIBits(
         dxHdc,
         videoPosX,
-        static_cast<int>(frameBuffer.height()) + videoPosY,
-        frameBuffer.width(),
-        -static_cast<int>(frameBuffer.height()),
+        destHeight + videoPosY,
+        destWidth,
+        -destHeight,
         0,
         0,
         sourceWidth,

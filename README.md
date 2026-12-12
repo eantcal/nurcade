@@ -43,6 +43,7 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `Space` | Fire the active weapon |
 | `R` | Reload |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
+| `F6` | Toggle performance diagnostics |
 | `F7` | Toggle immortality |
 | `F8` | Toggle sound effects |
 | `F9` | Toggle background music |
@@ -170,6 +171,12 @@ mapping to align the two views.
 Use `--renderer=software` to select the classic renderer explicitly.
 During play, use **View → Renderer** to switch between the ray caster and
 OpenGL in the current session.
+
+OpenGL fullscreen uses the whole screen for the 3D view and reveals more of
+the world to either side as the viewport gets wider. The minimap, objective,
+player status, ammo, keys, and recent messages are overlaid on the scene.
+The 3D image is rendered at up to 2560 × 1080 pixels and scaled to the screen.
+The HUD is drawn at the window's native resolution.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
 mesh tests. From a build's executable directory:

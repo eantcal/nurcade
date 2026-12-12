@@ -14,6 +14,8 @@ struct OpenGLLighting {
     double depthShading = 0.0; // Zero disables distance attenuation.
 };
 
+enum class OpenGLProjection { Legacy, Panoramic };
+
 class OpenGLRenderer {
 public:
     // Use the same wall projection scale as the software renderer for this viewport.
@@ -24,7 +26,8 @@ public:
     OpenGLRenderer& operator=(const OpenGLRenderer&) = delete;
 
     // Draws world surfaces and billboard sprites with cutouts and returns a top-down BGRA frame for the Windows presenter.
-    const FrameBuffer& render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting = {});
+    const FrameBuffer& render(const RenderSceneView& scene, int width, int height,
+        OpenGLLighting lighting = {}, OpenGLProjection projection = OpenGLProjection::Legacy);
     void invalidateWorld() noexcept;
     std::string driverDescription() const;
 
