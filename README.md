@@ -43,6 +43,7 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `Space` | Fire the active weapon |
 | `R` | Reload |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
+| `F6` | Toggle performance diagnostics |
 | `F7` | Toggle immortality |
 | `F8` | Toggle sound effects |
 | `F9` | Toggle background music |
@@ -171,6 +172,12 @@ Use `--renderer=software` to select the classic renderer explicitly.
 During play, use **View → Renderer** to switch between the ray caster and
 OpenGL in the current session.
 
+OpenGL fullscreen uses the whole screen for the 3D view and reveals more of
+the world to either side as the viewport gets wider. The minimap, objective,
+player status, ammo, keys, and recent messages are overlaid on the scene.
+The 3D image is rendered at up to 2560 × 1080 pixels and scaled to the screen.
+The HUD is drawn at the window's native resolution.
+
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
 mesh tests. From a build's executable directory:
 
@@ -216,6 +223,17 @@ match. For a wider ramp, place the same block in parallel cells.
 Save the ramp world as version 3 and play it with `--renderer=opengl`. **File →
 Export world as version 2** lists each ramp it removes. The exported cell keeps
 its floor texture and low-edge height as a flat floor.
+
+To try a ramp in the Armory & Infirmary courtyard, run the following from the
+repository root in PowerShell 7. The output directory must be new.
+
+```powershell
+$world = .\tests\New-DemoCourtyardRamp.ps1 -OutputDirectory .\out\courtyard-ramp
+.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe $world
+```
+
+Head north from the starting point and turn west through the first wooden
+opening. The ramp has a landing and can be crossed in either direction.
 
 ### Compare the demo elevator
 

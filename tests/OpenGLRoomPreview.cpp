@@ -879,6 +879,73 @@ void verifyViewWeapon()
     std::cout << "Verified view weapon placement, animation, and alpha blending in both renderers.\n";
 }
 
+void verifyPanoramicProjection()
+{
+    const std::array<Cell, 64> cells{};
+    WorldMap map;
+    if (!map.setCells(cells.data(), 8, 8)) {
+        throw std::runtime_error("Could not create the panoramic projection test map.");
+    }
+    map.resizeCell(64, 64);
+    constexpr int height = 432;
+    constexpr int wideWidth = 768;
+    Player camera(128, 256, 60, height, height);
+    camera.setAlpha(-camera.degHalfVisual());
+
+    const auto centerColor = makeColor(179, 212, 63);
+    const auto edgeColor = makeColor(96, 93, 229);
+    const std::array colors{ centerColor, edgeColor };
+    std::array<Sprite, 3> sprites;
+    for (std::size_t index = 0; index < colors.size(); ++index) {
+        auto texture = std::make_shared<Texture>(1, 1);
+        texture->setPixel(0, 0, colors[index]);
+        map.applyTexture(static_cast<MapCell::TextureResourceKey>(index + 1), std::move(texture));
+    }
+    for (std::size_t index = 0; index < sprites.size(); ++index) {
+        auto& sprite = sprites[index];
+        sprite.x = 256;
+        sprite.y = 256 + (static_cast<int>(index) - 1) * 96;
+        sprite.scale = 20;
+        sprite.verticalOffset = 22;
+        sprite.frames = DirectionalSpriteFrames({ { index == 1 ? 1u : 2u } });
+    }
+    const auto measure = [](const FrameBuffer& frame, Color color, int firstX, int endX) {
+        int count = 0;
+        for (int x = firstX; x < endX; ++x) {
+            count += (frame.pixel(x, height / 2) & 0x00ffffffu) == color;
+        }
+        return count;
+    };
+
+    OpenGLRenderer renderer(24'576.0);
+    const RenderSceneView view{ camera, map, sprites };
+    const auto& square = renderer.render(view, height, height, {}, OpenGLProjection::Panoramic);
+    const auto squareCenter = measure(square, centerColor, 0, height);
+    if (squareCenter < 10 || measure(square, edgeColor, 0, height) != 0) {
+        throw std::runtime_error("The square viewport should show only the centered sprite.");
+    }
+    const auto& wide = renderer.render(view, wideWidth, height, {}, OpenGLProjection::Panoramic);
+    if (std::abs(measure(wide, centerColor, 0, wideWidth) - squareCenter) > 1
+        || measure(wide, edgeColor, 0, wideWidth / 2) < 10
+        || measure(wide, edgeColor, wideWidth / 2, wideWidth) < 10) {
+        throw std::runtime_error("The panoramic viewport stretched the centered sprite or hid the side sprites.");
+    }
+    expectPixel(wide, wideWidth / 2, height / 2, centerColor, "forward aim in the panoramic viewport");
+
+    const auto weaponColor = makeColor(208, 99, 121);
+    auto weaponFrame = std::make_shared<Texture>(1, 1);
+    weaponFrame->setPixel(0, 0, weaponColor);
+    ViewWeapon weapon;
+    weapon.setScreenHeightFraction(0.20);
+    weapon.setAnchor(0.5, 1.0);
+    weapon.addAnimation({ "idle", { std::move(weaponFrame) }, 100.0, true });
+    weapon.setAnimation("idle");
+    const auto& armed = renderer.render({ camera, map, sprites, &weapon },
+        wideWidth, height, {}, OpenGLProjection::Panoramic);
+    expectPixel(armed, wideWidth / 2, height - 1, weaponColor, "weapon centered at the bottom of the panoramic viewport");
+    std::cout << "Verified extra lateral coverage, unchanged object scale, centered aim and weapon in panoramic projection.\n";
+}
+
 void renderLayeredWalls(const std::filesystem::path& directory)
 {
     constexpr auto world = R"({
@@ -1041,6 +1108,7 @@ int wmain(int argc, wchar_t* argv[])
         verifyDistanceShading();
         verifyDirectionalSprites();
         verifyViewWeapon();
+        verifyPanoramicProjection();
         OpenGLRenderer renderer(kOpaqueRoomProjectionScale);
         std::cout << "OpenGL " << renderer.driverDescription() << '\n';
         Player camera(0, 0, 90, kWidth, kHeight);

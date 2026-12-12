@@ -418,7 +418,8 @@ struct CameraProjection {
     float rayAngleStep;
 };
 
-CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale, int width)
+CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale,
+    int width, int height, OpenGLProjection projection)
 {
     const auto& camera = view.camera;
     const auto angleUnit = 2.0 * std::numbers::pi / camera.deg360();
@@ -427,8 +428,11 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
     const auto projectionHeight = camera.getYProjRes();
     const auto outerRay = std::max(halfVisual, projectionWidth - halfVisual);
     const auto horizonRow = (projectionHeight + camera.getSlope()) / 2;
+    const auto focalX = 1.0 / std::tan(outerRay * angleUnit);
+    // At a fixed viewport height each world unit retains its horizontal pixel size.
+    const auto scaleX = projection == OpenGLProjection::Panoramic ? static_cast<double>(height) / width : 1.0;
     return {
-        static_cast<float>(1.0 / std::tan(outerRay * angleUnit)),
+        static_cast<float>(focalX * scaleX),
         static_cast<float>(2.0 * wallProjectionScale / view.map.getCellDy() / projectionHeight),
         1.0f - 2.0f * horizonRow / projectionHeight,
         static_cast<float>(-halfVisual * angleUnit),
@@ -597,6 +601,9 @@ uniform bool weaponHasAlpha;
 uniform int hasPanorama;
 uniform int rayOffset;
 uniform int projectionWidth;
+uniform int projectionHeight;
+uniform bool panoramic;
+uniform float radiansPerRay;
 uniform float focalX;
 uniform float firstRayAngle;
 uniform float rayAngleStep;
@@ -606,18 +613,29 @@ void main() {
     ivec2 frameSize = textureSize(worldColor, 0);
     ivec2 screenPixel = ivec2(pixel.x, frameSize.y - 1 - pixel.y);
 
-    // The ray caster advances by a constant angle for every column.
-    float angle = firstRayAngle + rayAngleStep * float(pixel.x);
-    float sourceX = (0.5 + 0.5 * focalX * tan(angle)) * float(frameSize.x);
-    int column = clamp(int(sourceX), 0, frameSize.x - 1);
+    int column = pixel.x;
+    if (!panoramic) {
+        // The ray caster advances by a constant angle for every column.
+        float angle = firstRayAngle + rayAngleStep * float(pixel.x);
+        float sourceX = (0.5 + 0.5 * focalX * tan(angle)) * float(frameSize.x);
+        column = clamp(int(sourceX), 0, frameSize.x - 1);
+    }
     vec4 world = texelFetch(worldColor, ivec2(column, pixel.y), 0);
 
     vec3 background = vec3(0.06, 0.08, 0.1);
     if (world.a < 1.0 && hasPanorama != 0) {
         // The panorama follows Texture::fillBuffer in the final viewport.
         ivec2 skySize = textureSize(panorama, 0);
-        int x = (pixel.x + rayOffset) % min(projectionWidth, skySize.x);
-        int y = screenPixel.y % skySize.y;
+        int ray = pixel.x;
+        int row = screenPixel.y;
+        if (panoramic) {
+            float screenX = 2.0 * gl_FragCoord.x / float(frameSize.x) - 1.0;
+            ray = int(floor(atan(screenX / focalX) / radiansPerRay));
+            row = screenPixel.y * projectionHeight / frameSize.y;
+        }
+        int tileWidth = min(projectionWidth, skySize.x);
+        int x = ((ray + rayOffset) % tileWidth + tileWidth) % tileWidth;
+        int y = row % skySize.y;
         background = texelFetch(panorama, ivec2(x, y), 0).rgb;
     }
 
@@ -720,6 +738,9 @@ struct OpenGLRenderer::Impl {
     GLint minWallDistanceLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
+    GLint projectionHeightLocation = -1;
+    GLint panoramicLocation = -1;
+    GLint radiansPerRayLocation = -1;
     GLint hasPanoramaLocation = -1;
     GLint focalXLocation = -1;
     GLint firstRayAngleLocation = -1;
@@ -758,6 +779,9 @@ struct OpenGLRenderer::Impl {
         const auto program = resources.compositeProgram.name;
         rayOffsetLocation = gl.getUniformLocation(program, "rayOffset");
         projectionWidthLocation = gl.getUniformLocation(program, "projectionWidth");
+        projectionHeightLocation = gl.getUniformLocation(program, "projectionHeight");
+        panoramicLocation = gl.getUniformLocation(program, "panoramic");
+        radiansPerRayLocation = gl.getUniformLocation(program, "radiansPerRay");
         hasPanoramaLocation = gl.getUniformLocation(program, "hasPanorama");
         focalXLocation = gl.getUniformLocation(program, "focalX");
         firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
@@ -767,7 +791,8 @@ struct OpenGLRenderer::Impl {
         weaponRectLocation = gl.getUniformLocation(program, "weaponRect");
         weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
         weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
-        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || hasPanoramaLocation < 0
+        if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || projectionHeightLocation < 0
+            || panoramicLocation < 0 || radiansPerRayLocation < 0 || hasPanoramaLocation < 0
             || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
             || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
             || weaponViewportLocation < 0 || weaponHasAlphaLocation < 0) {
@@ -834,10 +859,10 @@ struct OpenGLRenderer::Impl {
         world = &map;
     }
 
-    void setViewWeapon(const RenderSceneView& scene, int width, int height)
+    void setViewWeapon(const RenderSceneView& scene, int width, int height, bool panoramic)
     {
-        const auto viewportWidth = std::min(width, scene.camera.getXProjRes());
-        const auto viewportHeight = std::min(height, scene.camera.getYProjRes());
+        const auto viewportWidth = panoramic ? width : std::min(width, scene.camera.getXProjRes());
+        const auto viewportHeight = panoramic ? height : std::min(height, scene.camera.getYProjRes());
         const auto placement = scene.viewWeapon
             ? scene.viewWeapon->framePlacement(viewportWidth, viewportHeight)
             : std::nullopt;
@@ -854,7 +879,8 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(weaponHasAlphaLocation, texture->hasAlpha());
     }
 
-    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection, int width, int height)
+    void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection,
+        int width, int height, bool panoramic)
     {
         gl.bindFramebuffer(kFramebuffer, 0);
         gl.useProgram(resources.compositeProgram.name);
@@ -866,12 +892,16 @@ struct OpenGLRenderer::Impl {
         glBindTexture(GL_TEXTURE_2D, resources.worldColor);
 
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
-        gl.uniform1i(rayOffsetLocation, scene.camera.getAlpha());
-        gl.uniform1i(projectionWidthLocation, scene.camera.getXProjRes());
+        const auto& camera = scene.camera;
+        gl.uniform1i(rayOffsetLocation, camera.getAlpha() + (panoramic ? camera.degHalfVisual() : 0));
+        gl.uniform1i(projectionWidthLocation, camera.getXProjRes());
+        gl.uniform1i(projectionHeightLocation, camera.getYProjRes());
+        gl.uniform1i(panoramicLocation, panoramic);
+        gl.uniform1f(radiansPerRayLocation, static_cast<float>(2.0 * std::numbers::pi / camera.deg360()));
         gl.uniform1f(focalXLocation, projection.focalX);
         gl.uniform1f(firstRayAngleLocation, projection.firstRayAngle);
         gl.uniform1f(rayAngleStepLocation, projection.rayAngleStep);
-        setViewWeapon(scene, width, height);
+        setViewWeapon(scene, width, height, panoramic);
         glDisable(GL_DEPTH_TEST);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glEnable(GL_DEPTH_TEST);
@@ -1002,7 +1032,8 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
-    const FrameBuffer& render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
+    const FrameBuffer& render(const RenderSceneView& scene, int width, int height,
+        OpenGLLighting lighting, OpenGLProjection mode)
     {
         if (width <= 0 || height <= 0) {
             throw std::invalid_argument("OpenGL frame dimensions must be positive.");
@@ -1027,7 +1058,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(translucentPassLocation, false);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
-        const auto projection = cameraProjection(scene, wallProjectionScale, width);
+        const auto projection = cameraProjection(scene, wallProjectionScale, width, height, mode);
         const auto matrix = worldToClip(scene, heading, projection);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
@@ -1054,7 +1085,7 @@ struct OpenGLRenderer::Impl {
 
         drawSprites(scene, heading, blended);
         drawBlended(blended);
-        compositeFrame(scene, projection, width, height);
+        compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -1082,9 +1113,10 @@ OpenGLRenderer::OpenGLRenderer(double wallProjectionScale)
 }
 OpenGLRenderer::~OpenGLRenderer() = default;
 
-const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height, OpenGLLighting lighting)
+const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int width, int height,
+    OpenGLLighting lighting, OpenGLProjection projection)
 {
-    return m_impl->render(scene, width, height, lighting);
+    return m_impl->render(scene, width, height, lighting, projection);
 }
 
 void OpenGLRenderer::invalidateWorld() noexcept
