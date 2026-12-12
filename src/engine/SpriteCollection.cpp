@@ -6,35 +6,6 @@
 
 #include <algorithm>
 
-namespace {
-
-bool canPlaceSprite(
-    const Sprite& sprite,
-    double x,
-    double y,
-    const WorldMap& map,
-    SpriteCollection::CollisionMode collisionMode) noexcept
-{
-    if (collisionMode == SpriteCollection::CollisionMode::PassThroughWalls) {
-        return true;
-    }
-
-    const auto radius = std::max(0.0, sprite.collisionRadius);
-    const auto diagonalRadius = radius * 0.7071067811865476;
-
-    return !map.isSolidAtWorld(x, y)
-        && !map.isSolidAtWorld(x - radius, y)
-        && !map.isSolidAtWorld(x + radius, y)
-        && !map.isSolidAtWorld(x, y - radius)
-        && !map.isSolidAtWorld(x, y + radius)
-        && !map.isSolidAtWorld(x - diagonalRadius, y - diagonalRadius)
-        && !map.isSolidAtWorld(x + diagonalRadius, y - diagonalRadius)
-        && !map.isSolidAtWorld(x - diagonalRadius, y + diagonalRadius)
-        && !map.isSolidAtWorld(x + diagonalRadius, y + diagonalRadius);
-}
-
-} // namespace
-
 void SpriteCollection::advanceAnimations(
     double deltaSeconds,
     const std::vector<std::size_t>& excludedSpriteIndices) noexcept
@@ -67,11 +38,8 @@ bool SpriteCollection::move(
 
     const auto nextX = sprite->x + dx;
     const auto nextY = sprite->y + dy;
-    if (!canPlaceSprite(*sprite, nextX, nextY, map, collisionMode)) {
-        return false;
-    }
     if (collisionMode == CollisionMode::BlockSolidWalls
-        && map.solidWallSegmentBlocks({ sprite->x, sprite->y }, { nextX, nextY },
+        && map.blocksMovement({ sprite->x, sprite->y }, { nextX, nextY },
             std::max(0.0, sprite->collisionRadius))) {
         return false;
     }

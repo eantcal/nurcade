@@ -952,7 +952,8 @@ struct OpenGLRenderer::Impl {
 
             const auto x = static_cast<float>(sprite.x);
             const auto z = static_cast<float>(sprite.y);
-            const auto bottom = static_cast<float>(sprite.verticalOffset);
+            const auto ground = sprite.followsGround ? scene.map.groundHeightAt(sprite.x, sprite.y) : 0.0;
+            const auto bottom = static_cast<float>(sprite.verticalOffset + ground);
             const auto size = static_cast<float>(sprite.scale);
             const auto rightX = -forwardZ * size * 0.5f;
             const auto rightZ = forwardX * size * 0.5f;

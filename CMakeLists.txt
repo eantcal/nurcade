@@ -110,6 +110,7 @@ set(NURCADE_DEMO_SOURCES
 set(NURCADE_DEMO_HEADERS
     src/app/3ddemoconfig.h
     src/app/nuRCADE.h
+    src/app/SimulationClock.h
     nuRCADE-resource.h)
 
 file(GLOB_RECURSE NURCADE_RESOURCE_FILES CONFIGURE_DEPENDS

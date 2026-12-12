@@ -1,7 +1,10 @@
 #include "ActorSystem.h"
 #include "Player.h"
+#include "SceneLoader.h"
+#include "SimulationClock.h"
 #include "SpriteCollection.h"
 #include "WorldMap.h"
+#include "WorldJsonLoader.h"
 
 #include <gtest/gtest.h>
 
@@ -78,6 +81,102 @@ SpriteActor makeChasingActor()
     actor.collidesWithWorld = true;
     return actor;
 }
+}
+
+TEST(ActorSystemTests, PlayerAndActorTravelSameDistanceAtDifferentFrameRates)
+{
+    for (const int framesPerSecond : { 20, 60, 144 }) {
+        SCOPED_TRACE(framesPerSecond);
+        auto map = makeOpenMap();
+        Player walker(32, 32, 60, 60, 40);
+        walker.setAlpha(-walker.degHalfVisual());
+        Player target(224, 96, 60, 60, 40);
+        SpriteCollection sprites;
+        sprites.add(makeActorSprite());
+        std::vector<SpriteActor> actors = { makeChasingActor() };
+        SimulationClock simulation;
+        for (int frame = 0; frame < framesPerSecond; ++frame) {
+            const auto steps = simulation.advance(1.0 / framesPerSecond);
+            for (int step = 0; step < steps; ++step) {
+                walker.moveTo(2, map);
+                ActorSystem{}.update(target, sprites, map, actors, SimulationClock::stepSeconds);
+            }
+        }
+        EXPECT_NEAR(152.0, walker.getPosition().first, 1e-6);
+        EXPECT_NEAR(160.0, sprites.all()[0].x, 1e-6);
+    }
+
+    SimulationClock simulation;
+    EXPECT_EQ(6, simulation.advance(1.0));
+    EXPECT_EQ(0, simulation.advance(0.0));
+}
+
+TEST(ActorSystemTests, SweptMovementStopsAtWallEvenIfTheDestinationIsClear)
+{
+    auto map = makeBlockedMap();
+    Player target(224, 96, 60, 60, 40);
+    Player walker(96, 96, 60, 60, 40);
+    walker.setAlpha(-walker.degHalfVisual());
+    walker.moveTo(128, map);
+    EXPECT_DOUBLE_EQ(96.0, walker.getPosition().first);
+
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
+    auto actor = makeChasingActor();
+    actor.speedCellsPerSecond = 4;
+    std::vector<SpriteActor> actors = { actor };
+    ActorSystem{}.update(target, sprites, map, actors, 1.0);
+    EXPECT_DOUBLE_EQ(96.0, sprites.all()[0].x);
+    EXPECT_TRUE(map.blocksLineOfSight({ 96, 96 }, { 224, 96 }));
+    EXPECT_FALSE(makeTransparentBlockedMap().blocksLineOfSight({ 96, 96 }, { 224, 96 }));
+}
+
+TEST(ActorSystemTests, OpeningDemoSoldiersCannotChaseThroughGalleryWall)
+{
+    const auto path = std::string(NURCADE_REPO_DIR) + "/res/worlds/demo_embedded/demo.world.json";
+    WorldMap map;
+    const auto world = WorldJsonLoader{}.loadFromFile(path, map);
+    ASSERT_TRUE(world.success);
+    ASSERT_EQ("level_1", world.activeLayerId);
+    const auto loaded = SceneLoader{}.loadFromFile(path, world.activeLayerId);
+    ASSERT_TRUE(loaded.success);
+
+    int soldiers = 0;
+    for (const auto& instance : loaded.scene.spriteInstances) {
+        if (!instance.name.starts_with("soldier_gallery_patrol_")) {
+            continue;
+        }
+        SCOPED_TRACE(instance.name);
+        ASSERT_FALSE(instance.passThroughWalls);
+        ++soldiers;
+        const auto startX = instance.xCell * map.getCellDx();
+        const auto startY = instance.yCell * map.getCellDy();
+        // The entire south side of this corridor is a wall. Bait the soldier from behind it.
+        Player target(static_cast<int>(startX), static_cast<int>(9.5 * map.getCellDy()), 60, 60, 40);
+        Sprite sprite;
+        sprite.x = startX;
+        sprite.y = startY;
+        sprite.collisionRadius = instance.collisionRadiusCells * map.getCellDx();
+        const auto footprint = sprite.collisionRadius;
+        SpriteCollection sprites;
+        sprites.add(std::move(sprite));
+        SpriteActor actor;
+        actor.chasePlayer = instance.chasePlayer;
+        actor.speedCellsPerSecond = instance.speedCellsPerSecond;
+        actor.detectionRadiusCells = instance.detectionRadiusCells;
+        actor.patrolRadiusCells = instance.patrolRadiusCells;
+        actor.patrolCircuit = instance.patrolCircuit;
+        actor.stoppingDistanceCells = instance.stoppingDistanceCells;
+        actor.noiseAlertSecondsRemaining = 6.0;
+        std::vector<SpriteActor> actors = { actor };
+        for (int step = 0; step < 300; ++step) {
+            ActorSystem{}.update(target, sprites, map, actors, SimulationClock::stepSeconds);
+            const auto& position = sprites.all().front();
+            ASSERT_LT(position.y + footprint, 8.0 * map.getCellDy());
+        }
+        EXPECT_GT(sprites.all().front().y, startY);
+    }
+    EXPECT_EQ(2, soldiers);
 }
 
 TEST(ActorSystemTests, ChasingActorMovesTowardPlayer)

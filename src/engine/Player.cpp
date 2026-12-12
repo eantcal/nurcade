@@ -22,15 +22,6 @@ namespace {
 		return std::max(4.0, std::min(wMap.getCellDx(), wMap.getCellDy()) / 8.0);
 	}
 
-	bool canOccupy(WorldMap& wMap, double x, double y) noexcept
-	{
-		const auto radius = playerCollisionRadius(wMap);
-		return !wMap.isSolidAtWorld(x, y)
-			&& !wMap.isSolidAtWorld(x - radius, y)
-			&& !wMap.isSolidAtWorld(x + radius, y)
-			&& !wMap.isSolidAtWorld(x, y - radius)
-			&& !wMap.isSolidAtWorld(x, y + radius);
-	}
 }
 
 /* -------------------------------------------------------------------------- */
@@ -62,9 +53,7 @@ Player::Cell Player::moveTo(int offset, WorldMap& wMap, int deg)
 
 		retVal = wMap[r][c];
 
-		if (canOccupy(wMap, nextX, nextY)
-			&& !wMap.terrainStepBlocksMovement({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))
-			&& !wMap.solidWallSegmentBlocks({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))) {
+		if (!wMap.blocksMovement({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))) {
 			m_x = nextX;
 			m_y = nextY;
 		}

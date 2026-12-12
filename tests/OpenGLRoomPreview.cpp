@@ -252,7 +252,8 @@ void verifyRamp()
     const auto floorColor = makeColor(77, 89, 84);
     const auto rampColor = makeColor(49, 171, 126);
     const auto stripColor = makeColor(205, 126, 40);
-    const std::array colors{ floorColor, rampColor, stripColor };
+    const auto actorColor = makeColor(205, 60, 211);
+    const std::array colors{ floorColor, rampColor, stripColor, actorColor };
     for (std::size_t i = 0; i < colors.size(); ++i) {
         auto texture = std::make_shared<Texture>(1, 1);
         texture->setPixel(0, 0, colors[i]);
@@ -298,6 +299,26 @@ void verifyRamp()
     if (camera.getPosition() != side) {
         throw std::runtime_error("Player was able to enter the ramp across a vertical side.");
     }
+    // From halfway up the ramp, the actor stands on top of the elevated landing.
+    // Its ungrounded billboard would fit entirely underneath the landing.
+    camera.setPos({ 320, 192 });
+    camera.setAlpha(-camera.degHalfVisual());
+    std::array<Sprite, 1> actors;
+    auto& actor = actors.front();
+    actor.x = 448;
+    actor.y = 192;
+    actor.scale = 30;
+    actor.followsGround = true;
+    actor.frames = DirectionalSpriteFrames({ { 4 } });
+    const auto& frame = renderer.render({ camera, map, actors }, kWidth, kHeight);
+    const auto pixels = static_cast<std::size_t>(frame.width()) * frame.height();
+    const auto hasActor = std::any_of(frame.pixels(), frame.pixels() + pixels, [actorColor](Color pixel) {
+        return (pixel & 0x00ffffffu) == actorColor;
+    });
+    if (!hasActor) {
+        throw std::runtime_error("OpenGL did not place the grounded actor above the raised landing.");
+    }
+
     std::cout << "Traversed OpenGL ramp in both directions: ground heights 0, 16, 32, 16, 0.\n";
 }
 
