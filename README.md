@@ -8,7 +8,7 @@ The project was originally published as **WinRayCast**; that name is retained
 only when discussing its history. Current code, tools, packages, and file
 formats use the nuRCADE identity.
 
-Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, with a software ray caster as its default renderer. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
+Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, with OpenGL as its default renderer. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
 
 ## Project Background
 
@@ -152,10 +152,9 @@ You can also pass a world package directly:
 .\out\build\vs2026-x64\Release\nuRCADEPlayer.exe .\res\worlds\demo_embedded\demo.world.json
 ```
 
-### Experimental OpenGL renderer
+### OpenGL renderer
 
-The player defaults to the software ray caster. Pass `--renderer=opengl` to
-try the Windows OpenGL 3.3 core renderer. It draws static world geometry,
+The player defaults to the Windows OpenGL 3.3 core renderer. It draws static world geometry,
 transparent walls, and billboard sprites with color-key cutouts or texture alpha.
 Both renderers select the same directional view for the sprite's current animation frame.
 First-person weapons share the same animation, screen placement, and movement bob.

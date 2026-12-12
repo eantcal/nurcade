@@ -780,7 +780,7 @@ namespace {
 
 	struct CommandLineOptions {
 		std::string projectPath;
-		RendererBackend renderer = RendererBackend::Software;
+		RendererBackend renderer = RendererBackend::OpenGL;
 		std::string rendererError;
 		bool backgroundMusicEnabled = true;
 		bool soundEffectsEnabled = true;
