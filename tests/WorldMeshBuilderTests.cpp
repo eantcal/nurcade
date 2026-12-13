@@ -425,15 +425,16 @@ TEST(WorldMeshBuilderTests, RetainsDoorFacesForRuntimeMaterials)
     ASSERT_EQ(2u, mesh.surfaces.size());
     const auto& outside = mesh.surfaces[0];
     const auto& inside = mesh.surfaces[1];
-    ASSERT_TRUE(outside.doorFace);
-    ASSERT_TRUE(inside.doorFace);
+    ASSERT_TRUE(outside.wallFace);
+    ASSERT_TRUE(inside.wallFace);
     EXPECT_EQ(outside.textureKey, MapCell::TRANSPARENT_TEXTURE_KEY);
-    EXPECT_EQ(outside.doorFace->row, 0);
-    EXPECT_EQ(outside.doorFace->column, 1);
-    EXPECT_EQ(outside.doorFace->spanIndex, 0u);
-    EXPECT_EQ(outside.doorFace->face, WallFace::West);
-    EXPECT_FALSE(outside.doorFace->interior);
+    EXPECT_EQ(outside.wallFace->row, 0);
+    EXPECT_EQ(outside.wallFace->column, 1);
+    EXPECT_EQ(outside.wallFace->spanIndex, 0u);
+    EXPECT_EQ(outside.wallFace->face, WallFace::West);
+    EXPECT_FALSE(outside.wallFace->interior);
+    EXPECT_TRUE(outside.wallFace->door);
     EXPECT_EQ(inside.textureKey, 0x03);
-    EXPECT_EQ(inside.doorFace->face, WallFace::West);
-    EXPECT_TRUE(inside.doorFace->interior);
+    EXPECT_EQ(inside.wallFace->face, WallFace::West);
+    EXPECT_TRUE(inside.wallFace->interior);
 }

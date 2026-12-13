@@ -650,6 +650,73 @@ void verifyLockedDoorOverlay()
     std::cout << "Verified locked door overlays and keyring changes in both renderers.\n";
 }
 
+void verifyAnimatedWallOverlay()
+{
+    using namespace colorKeyRoom;
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 2,
+        "grid": {"columns": 3, "rows": 3, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {
+            "01": {"file": "wall.png"}, "02": {"file": "wall2.png"},
+            "03": {"file": "monitor.png"}, "04": {"file": "monitor2.png"}
+        },
+        "blocks": {
+            "00": {},
+            "01": {
+                "walls": [{"kind": "solid", "texture": "01", "bottom": 0, "top": 64}],
+                "animations": [
+                    {"target": "wall", "wallIndex": 0, "face": "west", "frameDurationMs": 2500,
+                     "frames": ["01", "02"]},
+                    {"target": "wallOverlay", "wallIndex": 0, "face": "all", "frameDurationMs": 2500,
+                     "frames": ["03", "04"]}
+                ]
+            }
+        },
+        "cells": [["00", "00", "00"], ["00", "00", "01"], ["00", "00", "00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.front());
+    }
+
+    const std::array baseColors{ kWallColor, kPanelColor };
+    const std::array overlayColors{ kSpriteColor, kGlassColor };
+    for (std::size_t i = 0; i < baseColors.size(); ++i) {
+        auto base = std::make_shared<Texture>(64, 64);
+        std::fill_n(base->pixels(), 64 * 64, baseColors[i]);
+        map.applyTexture(static_cast<MapCell::TextureKey>(i + 1), std::move(base));
+
+        auto overlay = std::make_shared<Texture>(64, 64);
+        overlay->setHasAlpha(true);
+        for (int y = 0; y < 64; ++y) {
+            for (int x = 16; x < 48; ++x) {
+                overlay->setPixel(x, y, withAlpha(overlayColors[i], 255));
+            }
+        }
+        map.applyTexture(static_cast<MapCell::TextureKey>(i + 3), std::move(overlay));
+    }
+
+    auto camera = makeCamera(kWidth, kHeight);
+    camera.setPos({ 64, 96 });
+    const RenderSceneView view{ camera, map };
+    OpenGLRenderer opengl(kTransparencyProjectionScale);
+    RaycastEngine software(kTransparencyProjectionScale);
+    software.setDepthShadingLevel(1.0);
+    for (const std::size_t phase : { 0u, 1u, 0u }) {
+        software.renderToFrameBuffer(view, kWidth, kHeight);
+        const auto& frame = opengl.render(view, kWidth, kHeight);
+        for (const auto* result : { &software.frameBuffer(), &frame }) {
+            expectPixel(*result, kWidth / 2, kHeight / 2, overlayColors[phase], "non-door monitor overlay");
+            expectPixel(*result, kWidth / 2 + kWidth / 3, kHeight / 2, baseColors[phase],
+                "animated wall showing through the monitor's transparent border");
+        }
+        map.advanceDynamicTextures(2.5);
+    }
+    std::cout << "Verified looping wall and monitor animations in both renderers.\n";
+}
+
 void verifyDistanceShading()
 {
     constexpr auto world = R"({
@@ -1142,6 +1209,7 @@ int wmain(int argc, wchar_t* argv[])
         verifyWallProjection();
         verifyDoorFrames();
         verifyLockedDoorOverlay();
+        verifyAnimatedWallOverlay();
         verifyDistanceShading();
         verifyDirectionalSprites();
         verifyViewWeapon();

@@ -33,9 +33,9 @@ void appendQuad(
     MapCell::TextureKey texture,
     const std::array<WorldMeshVertex, 4>& vertices,
     bool cutout = false,
-    std::optional<WorldMeshDoorFace> doorFace = {})
+    std::optional<WorldMeshWallFace> wallFace = {})
 {
-    if (!doorFace && (!texture || MapCell::isTransparentTexture(texture))) {
+    if (!wallFace && (!texture || MapCell::isTransparentTexture(texture))) {
         return;
     }
 
@@ -44,7 +44,7 @@ void appendQuad(
     }
 
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.surfaces.push_back({ texture, mesh.indices.size(), cutout, doorFace });
+    mesh.surfaces.push_back({ texture, mesh.indices.size(), cutout, wallFace });
     mesh.vertices.insert(mesh.vertices.end(), vertices.begin(), vertices.end());
     mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
 }
@@ -127,17 +127,17 @@ void appendWallFace(
     const WallSpan& span,
     WallFace face,
     std::array<WorldMeshVertex, 4> corners,
-    std::optional<WorldMeshDoorFace> doorFace)
+    std::optional<WorldMeshWallFace> wallFace)
 {
     if (!span.isFaceEnabled(face)) {
         return;
     }
-    if (doorFace) {
-        doorFace->face = face;
+    if (wallFace) {
+        wallFace->face = face;
     }
     const auto texture = span.textureForFace(face);
     const bool cutout = span.kind == WallSpanKind::Transparent;
-    appendQuad(mesh, texture, corners, cutout, doorFace);
+    appendQuad(mesh, texture, corners, cutout, wallFace);
     if (!cutout) {
         return;
     }
@@ -148,17 +148,17 @@ void appendWallFace(
         vertex.u = 1.0f - vertex.u;
     }
     const auto interior = span.interiorTextureKey ? span.interiorTextureKey : texture;
-    if (doorFace) {
-        doorFace->interior = true;
+    if (wallFace) {
+        wallFace->interior = true;
     }
-    appendQuad(mesh, interior, corners, true, doorFace);
+    appendQuad(mesh, interior, corners, true, wallFace);
 }
 
 void appendWallSpan(
     WorldMesh& mesh,
     const CellBounds& bounds,
     const WallSpan& span,
-    const std::optional<WorldMeshDoorFace>& doorFace)
+    const std::optional<WorldMeshWallFace>& wallFace)
 {
     if (span.top <= span.bottom) {
         return;
@@ -174,25 +174,25 @@ void appendWallSpan(
         { west, bottom, north, 1, 1 },
         { west, top, north, 1, 0 },
         { east, top, north, 0, 0 },
-    }}, doorFace);
+    }}, wallFace);
     appendWallFace(mesh, span, WallFace::East, {{
         { east, bottom, south, 0, 1 },
         { east, bottom, north, 1, 1 },
         { east, top, north, 1, 0 },
         { east, top, south, 0, 0 },
-    }}, doorFace);
+    }}, wallFace);
     appendWallFace(mesh, span, WallFace::South, {{
         { west, bottom, south, 0, 1 },
         { east, bottom, south, 1, 1 },
         { east, top, south, 1, 0 },
         { west, top, south, 0, 0 },
-    }}, doorFace);
+    }}, wallFace);
     appendWallFace(mesh, span, WallFace::West, {{
         { west, bottom, north, 0, 1 },
         { west, bottom, south, 1, 1 },
         { west, top, south, 1, 0 },
         { west, top, north, 0, 0 },
-    }}, doorFace);
+    }}, wallFace);
 }
 
 void appendWallUnderside(
@@ -358,14 +358,15 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                 appendWallSegment(mesh, bounds, segment);
             }
             const auto& door = block->door;
-            const bool hasDoorMaterials = !door.animationTextureKeys.empty() || !door.lockedOverlayTextureKeysByKey.empty();
+            const bool hasDoorMaterials = door.enabled
+                && (!door.animationTextureKeys.empty() || !door.lockedOverlayTextureKeysByKey.empty());
             for (std::size_t index = 0; index < block->walls.size(); ++index) {
                 const auto& span = block->walls[index];
-                std::optional<WorldMeshDoorFace> doorFace;
-                if (door.enabled && (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty())) {
-                    doorFace = WorldMeshDoorFace{ row, column, index };
+                std::optional<WorldMeshWallFace> wallFace;
+                if (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty()) {
+                    wallFace = WorldMeshWallFace{ row, column, index, WallFace::North, false, door.enabled };
                 }
-                appendWallSpan(mesh, bounds, span, doorFace);
+                appendWallSpan(mesh, bounds, span, wallFace);
                 appendWallUnderside(mesh, bounds, *block, span);
             }
         }

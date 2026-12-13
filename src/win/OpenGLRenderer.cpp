@@ -782,11 +782,11 @@ void main() {
 
 WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshSurface& quad)
 {
-    if (!quad.doorFace) {
+    if (!quad.wallFace) {
         return { quad.textureKey, 0 };
     }
 
-    const auto& face = *quad.doorFace;
+    const auto& face = *quad.wallFace;
     const auto* block = map.blockAtCell(face.row, face.column);
     if (!block || face.spanIndex >= block->walls.size()) {
         return { quad.textureKey, 0 };
@@ -1060,8 +1060,11 @@ struct OpenGLRenderer::Impl {
             gl.uniformMatrix4fv(shadowMatrixLocation, 1, GL_FALSE, matrix.data());
             for (const auto& draw : worldDraws) {
                 const auto& surface = draw.surface;
-                // Skip moving doors, alpha surfaces and the fixture housing the light.
-                if (!surface.cutout && !surface.doorFace && surface.modelIndex != emitter) {
+                // Opaque walls still cast a static shadow when their material is animated.
+                const bool solid = !surface.cutout && surface.textureKey != 0
+                    && !MapCell::isTransparentTexture(surface.textureKey);
+                const bool door = surface.wallFace && surface.wallFace->door;
+                if (solid && !door && surface.modelIndex != emitter) {
                     drawSurface(surface);
                 }
             }

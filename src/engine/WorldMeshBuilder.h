@@ -22,12 +22,13 @@ struct WorldMeshVertex {
     float light = 1.0f;
 };
 
-struct WorldMeshDoorFace {
+struct WorldMeshWallFace {
     int row;
     int column;
     std::size_t spanIndex;
     nu::rcade::WallFace face = nu::rcade::WallFace::North;
     bool interior = false;
+    bool door = false;
 };
 
 struct WorldMeshSurface {
@@ -36,7 +37,7 @@ struct WorldMeshSurface {
     MapCell::TextureKey textureKey;
     std::size_t firstIndex;
     bool cutout;
-    std::optional<WorldMeshDoorFace> doorFace;
+    std::optional<WorldMeshWallFace> wallFace;
     std::size_t indexCount = kQuadIndexCount;
     std::optional<std::size_t> modelIndex;
 };
@@ -50,6 +51,6 @@ struct WorldMesh {
 class WorldMeshBuilder {
 public:
     // Builds static geometry for structured blocks, including the two sides of transparent wall faces.
-    // Door faces retain their cell and span so their material can be resolved each frame.
+    // Faces with animated materials retain their cell and span for per-frame texture selection.
     WorldMesh build(const WorldMap& map) const;
 };
