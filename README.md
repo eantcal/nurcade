@@ -172,6 +172,10 @@ Use `--renderer=software` to select the classic renderer explicitly.
 During play, use **View → Renderer** to switch between the ray caster and
 OpenGL in the current session.
 
+The Windows player starts in borderless fullscreen. Press **Esc** to return
+to a window or launch with `--windowed`. The pointer reappears when moved and
+hides after 2.5 seconds of inactivity over the player.
+
 OpenGL fullscreen uses the whole screen for the 3D view and reveals more of
 the world to either side as the viewport gets wider. The minimap, objective,
 player status, ammo, keys, and recent messages are overlaid on the scene.
@@ -276,8 +280,9 @@ Select a model in **Models**, open its **Point light** settings and enable the
 light. Set its color in RGB hex, range in cells and intensity. Height is
 relative to the model, with 0 at the floor and 1 at the top. Disabling the
 light preserves its settings. OpenGL draws direct illumination with a soft
-falloff from up to 16 nearby lights per view. The editor shows the light in
-the 3D Map View.
+falloff from up to 16 nearby lights per view. The first enabled light in a
+level casts shadows from opaque, static geometry. The shadow map is built
+when the level is loaded. The editor shows the light in the 3D Map View.
 
 ### Courtyard and gallery furnishings
 
@@ -291,12 +296,18 @@ $world = .\tests\New-DemoEnvironmentProps.ps1 -OutputDirectory .\out\courtyard-p
 
 The retro workstation and chair sit along the gallery near the player start.
 The cast-iron lamp casts warm light in the north courtyard near the stone
-column. Other levels have spaced columns and workstations. The large north
-hall of **Legal Office** has nine chairs in a U around a workstation.
+column. Other levels have spaced columns and workstations, including three
+beside bookshelves in Library. The large north hall of **Legal Office** has
+nine chairs in a U around a workstation.
 The props have movement collision enabled.
 [Asset credits](tests/fixtures/environment-props/README.md)
 
 ### Compare the demo elevator
+
+The cabin panel uses the same numbered floor list throughout a world.
+It marks the current floor and shows which floors are reachable from this
+cabin. Choose a floor by clicking, pressing its number, or using the arrows
+and Enter.
 
 From the repository root, use PowerShell 7 to create a checkpoint at the
 Armory & Infirmary elevator. The checkpoint uses the demo's assets and

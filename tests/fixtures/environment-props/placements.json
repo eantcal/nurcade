@@ -119,9 +119,25 @@
       "models": [
         {
           "asset": "Retro workstation",
-          "xCell": 11.55,
-          "yCell": 3.8,
-          "yawDegrees": 270,
+          "xCell": 3.40,
+          "yCell": 1.30,
+          "yawDegrees": 0,
+          "scaleCells": 0.68,
+          "collision": true
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 9.70,
+          "yCell": 2.40,
+          "yawDegrees": 90,
+          "scaleCells": 0.68,
+          "collision": true
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 14.70,
+          "yCell": 3.55,
+          "yawDegrees": 90,
           "scaleCells": 0.68,
           "collision": true
         }

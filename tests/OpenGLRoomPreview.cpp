@@ -747,7 +747,8 @@ void verifyDistanceShading()
         { { 0, -1, 1 }, { 0, 1, 0 }, { 0, 1 } }
     };
     lightFixture->indices = { 0, 1, 2 };
-    WorldModel fixture{ lightFixture, 96.0 + floorDepth, 224.0, 0.0, 32.0 };
+    const auto floorX = 96.0 + floorDepth;
+    WorldModel fixture{ lightFixture, floorX + 30.0, 224.0, 0.0, 32.0 };
     map.setModels({ fixture });
     opengl.invalidateWorld();
     const auto& unlit = opengl.render({ camera, map }, kWidth, kHeight, lighting);
@@ -765,7 +766,14 @@ void verifyDistanceShading()
         || lit.pixel(kCenter, middle) != unlitWall) {
         throw std::runtime_error("The point light did not tint the floor within range while leaving the distant wall unchanged.");
     }
-    std::cout << "Verified point-light color and range on OpenGL world surfaces.\n";
+    // The column sits between the receiver and the lamp, behind the visible floor sample.
+    map.setColumns({ WorldColumn{ floorX + 15.0, 224.0, 5, 28, 0x02 } });
+    opengl.invalidateWorld();
+    const auto& shadowed = opengl.render({ camera, map }, kWidth, kHeight, lighting);
+    if (shadowed.pixel(kCenter, middle + distanceRows) != unlitFloor) {
+        throw std::runtime_error("The column did not block the lamp on the floor sample.");
+    }
+    std::cout << "Verified point-light color, range and a column shadow on OpenGL world surfaces.\n";
 }
 
 void verifyDirectionalSprites()

@@ -292,7 +292,7 @@ void appendColumn(WorldMesh& mesh, const WorldMap& map, const WorldColumn& colum
     mesh.surfaces.push_back({ column.textureKey, firstCapIndex, false, {}, mesh.indices.size() - firstCapIndex });
 }
 
-void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model)
+void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model, std::size_t modelIndex)
 {
     const auto& asset = *model.mesh;
     if (mesh.vertices.size() + asset.vertices.size() > (std::numeric_limits<std::uint32_t>::max)()) {
@@ -322,7 +322,7 @@ void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model)
     for (const auto index : asset.indices) {
         mesh.indices.push_back(base + index);
     }
-    mesh.surfaces.push_back({ asset.textureKey, firstIndex, false, {}, asset.indices.size() });
+    mesh.surfaces.push_back({ asset.textureKey, firstIndex, false, {}, asset.indices.size(), modelIndex });
 }
 
 } // namespace
@@ -374,8 +374,8 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
     for (const auto& column : map.getColumns()) {
         appendColumn(mesh, map, column);
     }
-    for (const auto& model : map.getModels()) {
-        appendModel(mesh, map, model);
+    for (std::size_t index = 0; index < map.getModels().size(); ++index) {
+        appendModel(mesh, map, map.getModels()[index], index);
     }
     return mesh;
 }

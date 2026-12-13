@@ -158,6 +158,11 @@ static void ResetBackgroundMusicVolume();
 static void SetProjectionWindowScale(double scale, bool fitToScreen);
 
 static bool g_fullscreen = false;
+static ULONGLONG g_fullscreenHelpUntil = 0;
+static constexpr UINT_PTR kCursorIdleTimer = 1;
+static constexpr UINT kCursorIdleMs = 2500;
+static std::optional<LPARAM> g_lastMousePosition;
+static bool g_cursorHidden = false;
 static WINDOWPLACEMENT g_windowedPlacement{ sizeof(WINDOWPLACEMENT) };
 static LONG_PTR g_windowedStyle = 0;
 static HMENU g_windowedMenu = nullptr;
@@ -369,6 +374,7 @@ struct ElevatorSelectionPanel {
 	int column = -1;
 	uint8_t blockId = 0;
 	std::vector<size_t> transitionIndices;
+	std::vector<std::pair<RECT, size_t>> buttons;
 	size_t selectedIndex = 0;
 };
 
@@ -407,6 +413,7 @@ ElevatorSelectionPanel g_elevatorPanel;
 bool g_layerTransitionArmed = true;
 ElevatorShake g_elevatorShake;
 std::map<std::string, std::string> g_layerDisplayNames;
+std::vector<std::string> g_layerOrder;
 std::vector<std::string> g_developerLayerMenuIds;
 HMENU g_developerLayerMenu = nullptr;
 BackgroundMusicPlayer g_backgroundMusicPlayer;
@@ -788,6 +795,7 @@ namespace {
 		bool playerImmortal = false;
 		bool testTextToSpeech = false;
 		bool developerMode = false;
+		bool startWindowed = false;
 	};
 
 	CommandLineOptions parseCommandLineOptions(LPSTR lpCmdLine)
@@ -809,6 +817,11 @@ namespace {
 			}
 			if (trimmed == "--renderer" || trimmed.starts_with("--renderer=")) {
 				options.rendererError = "Use --renderer=software or --renderer=opengl.";
+				continue;
+			}
+
+			if (trimmed == "--windowed") {
+				options.startWindowed = true;
 				continue;
 			}
 
@@ -4476,12 +4489,28 @@ namespace {
 		return "Uncharted destination";
 	}
 
+	const LayerTransition* elevatorTransitionTo(std::string_view layerId)
+	{
+		const LayerTransition* locked = nullptr;
+		for (const auto index : g_elevatorPanel.transitionIndices) {
+			const auto& transition = g_layerTransitions[index];
+			if (transition.toLayer == layerId) {
+				if (transition.requiredKey.empty() || playerHasKeyId(transition.requiredKey)) {
+					return &transition;
+				}
+				locked = &transition;
+			}
+		}
+		return locked;
+	}
+
 	void drawElevatorSelectionPanel(
 		HDC hdc,
 		const RECT& viewport) noexcept
 	{
+		g_elevatorPanel.buttons.clear();
 		if (!hdc || !g_elevatorPanel.visible
-			|| g_elevatorPanel.transitionIndices.empty()
+			|| g_layerOrder.empty()
 			|| viewport.right - viewport.left < 240
 			|| viewport.bottom - viewport.top < 180) {
 			return;
@@ -4495,8 +4524,11 @@ namespace {
 		const auto viewportWidth = static_cast<int>(viewport.right - viewport.left);
 		const auto viewportHeight = static_cast<int>(viewport.bottom - viewport.top);
 		const auto panelWidth = (std::min)(560, static_cast<int>(viewportWidth - 48));
-		const auto panelHeight = 116
-			+ static_cast<int>(g_elevatorPanel.transitionIndices.size()) * 34;
+		constexpr int rowHeight = 29;
+		constexpr int chromeHeight = 84;
+		const auto visible = (std::min)(g_layerOrder.size(), static_cast<size_t>((viewportHeight - chromeHeight - 12) / rowHeight));
+		const auto first = (std::min)(g_elevatorPanel.selectedIndex, g_layerOrder.size() - visible);
+		const auto panelHeight = chromeHeight + static_cast<int>(visible) * rowHeight;
 		RECT panel{
 			viewport.left + (viewportWidth - panelWidth) / 2,
 			viewport.top + (viewportHeight - panelHeight) / 2,
@@ -4511,55 +4543,34 @@ namespace {
 			Rectangle(hdc, panel.left, panel.top, panel.right, panel.bottom);
 		}
 
-		auto y = panel.top + 16;
-		drawTextLine(hdc, panel.left + 18, y, "ELEVATOR", RGB(255, 220, 88));
-		y += 30;
-		drawTextLine(hdc, panel.left + 18, y, "Choose destination", RGB(200, 210, 220));
-		y += 40;
-
-		for (size_t option = 0; option < g_elevatorPanel.transitionIndices.size(); ++option) {
-			const auto transitionIndex = g_elevatorPanel.transitionIndices[option];
-			if (transitionIndex >= g_layerTransitions.size()) {
-				continue;
-			}
-
-			const auto selected = option == g_elevatorPanel.selectedIndex;
-			const auto& transition = g_layerTransitions[transitionIndex];
-			const auto locked = !transition.requiredKey.empty()
-				&& !playerHasKeyId(transition.requiredKey);
-			if (selected) {
-				RECT selection{
-					panel.left + 10,
-					y - 4,
-					panel.right - 10,
-					y + 26
-				};
-				fillRect(hdc, selection, RGB(54, 43, 92));
-			}
-
-			const auto keyLabel = transition.requiredKey.empty()
-				? std::string()
-				: " [" + transition.requiredKey + " key]";
-			const auto label = std::to_string(option + 1) + ". "
-				+ elevatorLayerDisplayName(transition.toLayer)
-				+ keyLabel;
-			drawTextLine(
-				hdc,
-				panel.left + 20,
-				y,
-				(selected ? "> " : "  ") + label,
-				locked
-					? RGB(235, 105, 90)
-					: (selected ? RGB(255, 235, 125) : RGB(230, 230, 230)));
-			y += 34;
+		drawTextLine(hdc, panel.left + 18, panel.top + 12, "ELEVATOR", RGB(255, 220, 88));
+		auto y = panel.top + 45;
+		for (size_t option = first; option < first + visible; ++option) {
+			const auto& layerId = g_layerOrder[option];
+			const bool current = layerId == g_activeLayerId;
+			const bool selected = option == g_elevatorPanel.selectedIndex;
+			const auto* transition = elevatorTransitionTo(layerId);
+			const bool locked = transition && !transition->requiredKey.empty()
+				&& !playerHasKeyId(transition->requiredKey);
+			const RECT button{ panel.left + 10, y, panel.right - 10, y + rowHeight - 3 };
+			g_elevatorPanel.buttons.emplace_back(button, option);
+			fillRect(hdc, button, selected ? RGB(54, 43, 92) : RGB(32, 38, 49));
+			const auto suffix = current ? "  [Current floor]" :
+				(!transition ? "  [No direct route]" : (locked ? "  [" + transition->requiredKey + " key]" : ""));
+			const auto label = std::to_string(option + 1) + ". " + elevatorLayerDisplayName(layerId) + suffix;
+			RECT bounds{ button.left + 8, button.top, button.right - 8, button.bottom };
+			SetBkMode(hdc, TRANSPARENT);
+			SetTextColor(hdc, current ? RGB(130, 220, 185) : locked ? RGB(235, 130, 110) :
+				transition ? RGB(245, 240, 218) : RGB(145, 153, 165));
+			DrawTextA(hdc, label.c_str(), static_cast<int>(label.size()), &bounds,
+				DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+			y += rowHeight;
 		}
 
-		drawTextLine(
-			hdc,
-			panel.left + 18,
-			panel.bottom - 28,
-			"Arrows: select   Enter: go   Esc: cancel",
-			RGB(130, 138, 150));
+		RECT footer{ panel.left + 18, y + 3, panel.right - 18, panel.bottom - 5 };
+		SetTextColor(hdc, RGB(170, 179, 193));
+		DrawTextA(hdc, "Click a floor   1-9   Arrows + Enter", -1, &footer,
+			DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 	}
 
 	void drawSavePointPanel(
@@ -4761,10 +4772,16 @@ namespace {
 
 		const auto energy = formatDouble(g_playerCombatStats.health, 0)
 			+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0);
-		drawOverlayLabel(hdc, { left, bottom - 2 * lineHeight, left + panelWidth, bottom - lineHeight },
-			"ENERGY " + energy, g_playerCombatStats.health < g_playerCombatStats.maxHealth * 0.35
-				? RGB(255, 170, 70) : labelColor);
-		drawOverlayLabel(hdc, { left, bottom - lineHeight, left + panelWidth, bottom },
+		auto statusLeft = left;
+		const auto healthPercent = g_playerCombatStats.health / maxDouble(1.0, g_playerCombatStats.maxHealth);
+		if (const auto* portrait = playerStatusHudFrameForHealth(healthPercent)) {
+			const auto size = 2 * lineHeight;
+			drawTextureOpaque(hdc, *portrait, { left, bottom - size, left + size, bottom });
+			statusLeft += size + 6;
+		}
+		drawOverlayLabel(hdc, { statusLeft, bottom - 2 * lineHeight, statusLeft + panelWidth, bottom - lineHeight },
+			"ENERGY " + energy, healthPercent < 0.35 ? RGB(255, 170, 70) : labelColor);
+		drawOverlayLabel(hdc, { statusLeft, bottom - lineHeight, statusLeft + panelWidth, bottom },
 			"LIVES " + std::to_string(g_playerLivesRemaining), accentColor);
 
 		if (theWorldMap->messageLog().enabled) {
@@ -4890,6 +4907,11 @@ namespace {
 				RGB(255, 210, 210));
 		}
 
+		if (g_fullscreen && GetTickCount64() < g_fullscreenHelpUntil) {
+			const auto center = (viewport.left + viewport.right) / 2;
+			drawOverlayLabel(hdc, { center - 94, viewport.top + 10, center + 94, viewport.top + 38 },
+				"Esc returns to window", RGB(245, 245, 245));
+		}
 		if (panoramic) {
 			if (!g_gameCompleted && !g_gameOver && g_playerLifeState == PlayerLifeState::Alive) {
 				drawPanoramicHud(hdc, viewport);
@@ -5242,6 +5264,7 @@ static void ToggleFullscreen(HWND window)
 		SetMenu(window, g_windowedMenu);
 		g_windowedMenu = nullptr;
 		g_fullscreen = false;
+		g_fullscreenHelpUntil = 0;
 		SetWindowPlacement(window, &g_windowedPlacement);
 		SetWindowPos(window, nullptr, 0, 0, 0, 0, frameChanged | SWP_NOMOVE | SWP_NOSIZE);
 		DrawMenuBar(window);
@@ -5261,6 +5284,7 @@ static void ToggleFullscreen(HWND window)
 		return;
 	}
 	g_fullscreen = true;
+	g_fullscreenHelpUntil = GetTickCount64() + 5000;
 	SetWindowLongPtr(window, GWL_STYLE,
 		(g_windowedStyle & ~(WS_OVERLAPPEDWINDOW | WS_BORDER)) | WS_POPUP);
 	const auto& bounds = info.rcMonitor;
@@ -5556,6 +5580,7 @@ namespace {
 		g_pendingLayerTransition = {};
 		g_elevatorPanel = {};
 		g_layerDisplayNames.clear();
+		g_layerOrder.clear();
 		g_missionObjectives = {};
 		g_layerTransitionArmed = true;
 		g_elevatorShake = {};
@@ -5587,9 +5612,8 @@ namespace {
 				}
 
 				const auto id = readJsonString(layer, "id", std::string());
-				if (!id.empty()) {
-					g_layerDisplayNames[id] =
-						readJsonString(layer, "name", std::string());
+				if (!id.empty() && g_layerDisplayNames.try_emplace(id, readJsonString(layer, "name", id)).second) {
+					g_layerOrder.push_back(id);
 				}
 			}
 		}
@@ -6902,6 +6926,10 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	if (!loaded) {
 		return 1;
 	}
+	if (!options.startWindowed) {
+		ToggleFullscreen(g_hWnd);
+	}
+	SetTimer(g_hWnd, kCursorIdleTimer, kCursorIdleMs, nullptr);
 	if (options.testTextToSpeech) {
 		pushEventMessage("Neural speech test", true);
 	}
@@ -7158,7 +7186,7 @@ void showElevatorSelectionPanel(
 	uint8_t blockId,
 	std::vector<size_t> transitionIndices)
 {
-	if (transitionIndices.empty()) {
+	if (transitionIndices.empty() || g_layerOrder.empty()) {
 		hideElevatorSelectionPanel();
 		return;
 	}
@@ -7176,7 +7204,8 @@ void showElevatorSelectionPanel(
 	g_elevatorPanel.column = column;
 	g_elevatorPanel.blockId = blockId;
 	g_elevatorPanel.transitionIndices = std::move(transitionIndices);
-	g_elevatorPanel.selectedIndex = 0;
+	const auto current = std::find(g_layerOrder.begin(), g_layerOrder.end(), g_activeLayerId);
+	g_elevatorPanel.selectedIndex = current == g_layerOrder.end() ? 0 : current - g_layerOrder.begin();
 	pushEventMessage("Choose destination");
 }
 
@@ -7218,10 +7247,38 @@ void beginLayerTransition(
 	playDoorOpeningEffectAt(row, column);
 }
 
+static void selectElevatorFloor(size_t floor)
+{
+	if (floor >= g_layerOrder.size()) {
+		return;
+	}
+	g_elevatorPanel.selectedIndex = floor;
+	const auto& layerId = g_layerOrder[floor];
+	if (layerId == g_activeLayerId) {
+		hideElevatorSelectionPanel();
+		g_layerTransitionArmed = false;
+	}
+	else if (const auto* transition = elevatorTransitionTo(layerId)) {
+		beginLayerTransition(*transition, g_elevatorPanel.row, g_elevatorPanel.column);
+	}
+	else {
+		pushEventMessage("No direct route to " + elevatorLayerDisplayName(layerId), true);
+	}
+}
+
 static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 {
 	if (!g_elevatorPanel.visible) {
 		return false;
+	}
+
+	const auto number = key >= '1' && key <= '9' ? key - '1'
+		: key >= VK_NUMPAD1 && key <= VK_NUMPAD9 ? key - VK_NUMPAD1 : g_layerOrder.size();
+	if (number < g_layerOrder.size()) {
+		if (!repeated) {
+			selectElevatorFloor(number);
+		}
+		return true;
 	}
 
 	switch (key) {
@@ -7233,7 +7290,7 @@ static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 	case VK_UP:
 	case 'W':
 		if (!repeated) {
-			const auto count = g_elevatorPanel.transitionIndices.size();
+			const auto count = g_layerOrder.size();
 			g_elevatorPanel.selectedIndex = (g_elevatorPanel.selectedIndex + count - 1) % count;
 		}
 		return true;
@@ -7241,15 +7298,12 @@ static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 	case 'S':
 		if (!repeated) {
 			g_elevatorPanel.selectedIndex =
-				(g_elevatorPanel.selectedIndex + 1) % g_elevatorPanel.transitionIndices.size();
+				(g_elevatorPanel.selectedIndex + 1) % g_layerOrder.size();
 		}
 		return true;
 	case VK_RETURN:
 		if (!repeated) {
-			const auto transitionIndex = g_elevatorPanel.transitionIndices[g_elevatorPanel.selectedIndex];
-			if (transitionIndex < g_layerTransitions.size()) {
-				beginLayerTransition(g_layerTransitions[transitionIndex], g_elevatorPanel.row, g_elevatorPanel.column);
-			}
+			selectElevatorFloor(g_elevatorPanel.selectedIndex);
 		}
 		return true;
 	default:
@@ -7993,9 +8047,60 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_ACTIVATE:
-		// Pause if minimized
+		// Pause if minimized.
 		g_bActive = !((BOOL)HIWORD(wParam));
+		g_cursorHidden = false;
+		g_lastMousePosition.reset();
+		if (LOWORD(wParam) != WA_INACTIVE) {
+			SetTimer(hWnd, kCursorIdleTimer, kCursorIdleMs, nullptr);
+		}
+		else {
+			KillTimer(hWnd, kCursorIdleTimer);
+		}
 		return 0L;
+
+	case WM_MOUSEMOVE:
+		if (g_lastMousePosition != lParam || g_cursorHidden) {
+			g_lastMousePosition = lParam;
+			g_cursorHidden = false;
+			SetCursor(LoadCursor(nullptr, IDC_ARROW));
+			SetTimer(hWnd, kCursorIdleTimer, kCursorIdleMs, nullptr);
+		}
+		return 0L;
+
+	case WM_SETCURSOR:
+		if (LOWORD(lParam) == HTCLIENT && g_cursorHidden && GetForegroundWindow() == hWnd) {
+			SetCursor(nullptr);
+			return TRUE;
+		}
+		return DefWindowProc(hWnd, message, wParam, lParam);
+
+	case WM_TIMER:
+		if (wParam == kCursorIdleTimer) {
+			KillTimer(hWnd, kCursorIdleTimer);
+			POINT cursor{};
+			RECT client{};
+			if (GetForegroundWindow() == hWnd && GetCursorPos(&cursor)
+				&& WindowFromPoint(cursor) == hWnd && ScreenToClient(hWnd, &cursor)
+				&& GetClientRect(hWnd, &client) && PtInRect(&client, cursor)) {
+				g_cursorHidden = true;
+				SetCursor(nullptr);
+			}
+			return 0L;
+		}
+		break;
+
+	case WM_LBUTTONUP:
+		if (g_elevatorPanel.visible) {
+			const POINT cursor{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+			const auto button = std::find_if(g_elevatorPanel.buttons.begin(), g_elevatorPanel.buttons.end(),
+				[cursor](const auto& entry) { return PtInRect(&entry.first, cursor) != FALSE; });
+			if (button != g_elevatorPanel.buttons.end()) {
+				selectElevatorFloor(button->second);
+			}
+			return 0L;
+		}
+		break;
 
 	case WM_CHAR:
 		if (g_completionSummary.enteringName) {
@@ -8019,7 +8124,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_KEYDOWN:
 		// Handle any non-accelerated key commands
-		if (wParam == VK_F5) {
+		if (wParam == VK_F5 || (wParam == VK_ESCAPE && g_fullscreen)) {
 			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
 				ToggleFullscreen(hWnd);
 			}
@@ -8082,12 +8187,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 
 		case VK_ESCAPE:
-			if (g_fullscreen) {
-				if ((HIWORD(lParam) & KF_REPEAT) == 0) {
-					ToggleFullscreen(hWnd);
-				}
-				return 0L;
-			}
 			// A held Esc must not open the quit dialog after leaving fullscreen.
 			if ((HIWORD(lParam) & KF_REPEAT) != 0) {
 				return 0L;

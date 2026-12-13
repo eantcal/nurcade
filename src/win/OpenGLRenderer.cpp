@@ -52,6 +52,12 @@ constexpr GLenum kFramebufferComplete = 0x8CD5;
 constexpr GLenum kTexture0 = 0x84C0;
 constexpr GLenum kTexture1 = 0x84C1;
 constexpr GLenum kTexture2 = 0x84C2;
+constexpr GLenum kTexture3 = 0x84C3;
+constexpr GLenum kTextureCubeMap = 0x8513;
+constexpr GLenum kCubePositiveX = 0x8515;
+constexpr GLenum kTextureWrapR = 0x8072;
+constexpr GLenum kClampToEdge = 0x812F;
+constexpr int kShadowSize = 512;
 
 template<class Proc>
 Proc loadGlProc(const char* name)
@@ -261,6 +267,7 @@ enum class ShadingDistance : GLint {
 struct GpuPointLight {
     std::array<GLfloat, 4> positionRange;
     std::array<GLfloat, 4> colorIntensity;
+    bool castsShadow;
 };
 
 struct WorldDraw {
@@ -329,6 +336,9 @@ struct ShaderProgram {
 struct DrawResources {
     const OpenGLFunctions& gl;
     ShaderProgram worldProgram;
+    ShaderProgram shadowProgram;
+    GLuint shadowFramebuffer = 0;
+    GLuint shadowCube = 0;
     ShaderProgram compositeProgram;
     GLuint worldFramebuffer = 0;
     GLuint worldColor = 0;
@@ -408,6 +418,9 @@ struct DrawResources {
         gl.deleteVertexArrays(1, &spriteVertexArray);
         compositeProgram.release(gl);
         worldProgram.release(gl);
+        shadowProgram.release(gl);
+        gl.deleteFramebuffers(1, &shadowFramebuffer);
+        glDeleteTextures(1, &shadowCube);
     }
 };
 
@@ -543,6 +556,8 @@ uniform float inverseDepthShading;
 uniform float projectionScale;
 uniform float minWallDistance;
 uniform int pointLightCount;
+uniform int shadowLightIndex;
+uniform samplerCube pointShadowMap;
 uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
 out vec4 color;
@@ -567,6 +582,13 @@ vec3 pointLight() {
             float incidence = clamp(dot(normal, delta) * inversesqrt(max(dot(delta, delta), 1.0e-4)), 0.0, 1.0);
             float attenuation = 1.0 - fractionSquared;
             vec4 tint = pointLightColorIntensity[i];
+            if (i == shadowLightIndex && incidence > 0.0) {
+                float bias = max(0.75, source.w * 0.0015 * (2.0 - incidence));
+                float storedDistance = texture(pointShadowMap, -delta).r * source.w;
+                if (sqrt(dot(delta, delta)) - bias > storedDistance) {
+                    continue;
+                }
+            }
             // Nonzero 8-bit texels already saturate at this multiplier.
             vec3 contribution = (tint.rgb * incidence * attenuation * attenuation) * tint.w;
             result = min(vec3(255.0), result + contribution);
@@ -630,6 +652,57 @@ void main() {
 })";
 
     linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource.c_str());
+}
+
+void linkShadowProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+layout(location = 0) in vec3 position;
+uniform mat4 lightToClip;
+out vec3 worldPosition;
+void main() {
+    gl_Position = lightToClip * vec4(position, 1.0);
+    worldPosition = position;
+})";
+    constexpr auto fragmentSource = R"(#version 330 core
+in vec3 worldPosition;
+uniform vec4 lightPositionRange;
+void main() {
+    gl_FragDepth = length(worldPosition - lightPositionRange.xyz) / lightPositionRange.w;
+})";
+    linkProgram(resources.gl, resources.shadowProgram, vertexSource, fragmentSource);
+}
+
+std::array<GLfloat, 16> shadowFaceMatrix(const std::array<GLfloat, 4>& source, std::size_t face)
+{
+    using Axis = std::array<float, 3>;
+    // The cube map convention fixes the view axes for each +X, -X, +Y, -Y, +Z, -Z face.
+    constexpr std::array<Axis, 6> forward{ {
+        { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }
+    } };
+    constexpr std::array<Axis, 6> right{ {
+        { 0, 0, -1 }, { 0, 0, 1 }, { 1, 0, 0 }, { 1, 0, 0 }, { 1, 0, 0 }, { -1, 0, 0 }
+    } };
+    constexpr std::array<Axis, 6> up{ {
+        { 0, -1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 }, { 0, -1, 0 }
+    } };
+    const auto offset = [&source](const Axis& axis) {
+        return -(axis[0] * source[0] + axis[1] * source[1] + axis[2] * source[2]);
+    };
+    const auto& f = forward[face];
+    const auto& r = right[face];
+    const auto& u = up[face];
+    const auto farPlane = source[3];
+    const auto nearPlane = std::min(1.0f, farPlane * 0.25f);
+    const auto nearRatio = nearPlane / farPlane;
+    const auto depthScale = (1.0f + nearRatio) / (1.0f - nearRatio);
+    const auto depthOffset = -2.0f * nearPlane / (1.0f - nearRatio);
+    return {
+        r[0], u[0], f[0] * depthScale, f[0],
+        r[1], u[1], f[1] * depthScale, f[1],
+        r[2], u[2], f[2] * depthScale, f[2],
+        offset(r), offset(u), offset(f) * depthScale + depthOffset, offset(f)
+    };
 }
 
 void linkCompositeProgram(DrawResources& resources)
@@ -792,6 +865,9 @@ struct OpenGLRenderer::Impl {
     GLint pointLightCountLocation = -1;
     GLint pointLightPositionRangeLocation = -1;
     GLint pointLightColorIntensityLocation = -1;
+    GLint shadowLightIndexLocation = -1;
+    GLint shadowMatrixLocation = -1;
+    GLint shadowSourceLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
     GLint projectionHeightLocation = -1;
@@ -823,16 +899,20 @@ struct OpenGLRenderer::Impl {
         pointLightCountLocation = gl.getUniformLocation(worldProgram, "pointLightCount");
         pointLightPositionRangeLocation = gl.getUniformLocation(worldProgram, "pointLightPositionRange[0]");
         pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
+        shadowLightIndexLocation = gl.getUniformLocation(worldProgram, "shadowLightIndex");
+        const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMap");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
-            || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0) {
+            || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
+            || shadowLightIndexLocation < 0 || shadowMapLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
         gl.uniform1i(overlayLocation, 1);
+        gl.uniform1i(shadowMapLocation, 3);
         gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
 
         linkCompositeProgram(resources);
@@ -917,17 +997,76 @@ struct OpenGLRenderer::Impl {
             return !draw.surface.cutout;
         });
         pointLights.clear();
-        for (const auto& model : map.getModels()) {
+        std::optional<std::size_t> shadowEmitter;
+        for (std::size_t index = 0; index < map.getModels().size(); ++index) {
+            const auto& model = map.getModels()[index];
             if (const auto& light = model.light) {
+                const bool castsShadow = !shadowEmitter && light->range >= 1.0;
+                if (castsShadow) {
+                    shadowEmitter = index;
+                }
                 const auto y = map.floorHeightAt(model.x, model.y) + model.height * light->heightFraction;
                 pointLights.push_back({
                     { static_cast<float>(model.x), static_cast<float>(y), static_cast<float>(model.y),
                         static_cast<float>(light->range) },
-                    { light->color[0], light->color[1], light->color[2], static_cast<float>(light->intensity) }
+                    { light->color[0], light->color[1], light->color[2], static_cast<float>(light->intensity) },
+                    castsShadow
                 });
             }
         }
+        if (shadowEmitter) {
+            const auto light = std::find_if(pointLights.begin(), pointLights.end(),
+                [](const GpuPointLight& entry) { return entry.castsShadow; });
+            renderPointShadow(*light, *shadowEmitter);
+        }
         world = &map;
+    }
+
+    void renderPointShadow(const GpuPointLight& light, std::size_t emitter)
+    {
+        gl.activeTexture(kTexture3);
+        if (!resources.shadowCube) {
+            linkShadowProgram(resources);
+            shadowMatrixLocation = gl.getUniformLocation(resources.shadowProgram.name, "lightToClip");
+            shadowSourceLocation = gl.getUniformLocation(resources.shadowProgram.name, "lightPositionRange");
+            gl.genFramebuffers(1, &resources.shadowFramebuffer);
+            glGenTextures(1, &resources.shadowCube);
+            glBindTexture(kTextureCubeMap, resources.shadowCube);
+            glTexParameteri(kTextureCubeMap, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(kTextureCubeMap, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(kTextureCubeMap, GL_TEXTURE_WRAP_S, kClampToEdge);
+            glTexParameteri(kTextureCubeMap, GL_TEXTURE_WRAP_T, kClampToEdge);
+            glTexParameteri(kTextureCubeMap, kTextureWrapR, kClampToEdge);
+            for (GLenum face = 0; face < 6; ++face) {
+                glTexImage2D(kCubePositiveX + face, 0, kDepthComponent24, kShadowSize, kShadowSize,
+                    0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            }
+        }
+        gl.activeTexture(kTexture0);
+        gl.bindFramebuffer(kFramebuffer, resources.shadowFramebuffer);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        glViewport(0, 0, kShadowSize, kShadowSize);
+        glDisable(GL_CULL_FACE);
+        gl.useProgram(resources.shadowProgram.name);
+        gl.uniform4fv(shadowSourceLocation, 1, light.positionRange.data());
+        for (GLenum face = 0; face < 6; ++face) {
+            gl.framebufferTexture2D(kFramebuffer, kDepthAttachment, kCubePositiveX + face, resources.shadowCube, 0);
+            if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+                throw std::runtime_error("Could not allocate the OpenGL point-light shadow map.");
+            }
+            glClear(GL_DEPTH_BUFFER_BIT);
+            const auto matrix = shadowFaceMatrix(light.positionRange, face);
+            gl.uniformMatrix4fv(shadowMatrixLocation, 1, GL_FALSE, matrix.data());
+            for (const auto& draw : worldDraws) {
+                const auto& surface = draw.surface;
+                // Skip moving doors, alpha surfaces and the fixture housing the light.
+                if (!surface.cutout && !surface.doorFace && surface.modelIndex != emitter) {
+                    drawSurface(surface);
+                }
+            }
+        }
+        glEnable(GL_CULL_FACE);
     }
 
     void setViewWeapon(const RenderSceneView& scene, int width, int height, bool panoramic)
@@ -989,6 +1128,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
         const auto count = std::min(pointLights.size(), kMaxPointLights);
         gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
+        gl.uniform1i(shadowLightIndexLocation, -1);
         if (count == 0) {
             return;
         }
@@ -1001,6 +1141,15 @@ struct OpenGLRenderer::Impl {
                 [&distanceToInfluence](const GpuPointLight& a, const GpuPointLight& b) {
                     return distanceToInfluence(a) < distanceToInfluence(b);
                 });
+        }
+        const auto end = pointLights.begin() + count;
+        const auto casting = std::find_if(pointLights.begin(), end,
+            [](const GpuPointLight& entry) { return entry.castsShadow; });
+        if (casting != end) {
+            gl.uniform1i(shadowLightIndexLocation, static_cast<GLint>(casting - pointLights.begin()));
+            gl.activeTexture(kTexture3);
+            glBindTexture(kTextureCubeMap, resources.shadowCube);
+            gl.activeTexture(kTexture0);
         }
         std::array<GLfloat, kMaxPointLights * 4> positions;
         std::array<GLfloat, kMaxPointLights * 4> colors;

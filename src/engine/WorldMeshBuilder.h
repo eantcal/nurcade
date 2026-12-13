@@ -38,6 +38,7 @@ struct WorldMeshSurface {
     bool cutout;
     std::optional<WorldMeshDoorFace> doorFace;
     std::size_t indexCount = kQuadIndexCount;
+    std::optional<std::size_t> modelIndex;
 };
 
 struct WorldMesh {
