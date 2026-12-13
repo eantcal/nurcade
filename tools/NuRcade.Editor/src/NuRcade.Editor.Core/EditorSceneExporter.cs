@@ -227,6 +227,10 @@ public static class EditorSceneExporter
         };
         CopyPlayerWeapons(document.PlayerWeapons, clone.PlayerWeapons);
         clone.Columns.AddRange(document.Columns.Select(column => column with { }));
+        clone.Models.AddRange(document.Models.Select(model => model with { }));
+        foreach (var (name, asset) in document.ModelAssets) {
+            clone.ModelAssets.Add(name, asset);
+        }
 
         foreach (var row in document.Rows) {
             var clonedRow = new List<EditorMapCell>();
@@ -501,6 +505,7 @@ public static class EditorSceneExporter
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),
+            Models = layer.Models?.Select(model => model with { }).ToList(),
             SpriteInstances = layer.SpriteInstances.ToList()
         };
     }

@@ -34,6 +34,26 @@ struct WorldColumn {
 	MapCell::TextureKey textureKey;
 };
 
+struct WorldModelVertex {
+	std::array<float, 3> position;
+	std::array<float, 3> normal;
+	std::array<float, 2> uv;
+};
+
+struct WorldModelMesh {
+	MapCell::TextureKey textureKey = 0;
+	std::vector<WorldModelVertex> vertices;
+	std::vector<std::uint32_t> indices;
+};
+
+struct WorldModel {
+	std::shared_ptr<const WorldModelMesh> mesh;
+	double x;
+	double y;
+	double yawDegrees;
+	double height;
+};
+
 class WorldMap
 {
 public:
@@ -220,6 +240,8 @@ public:
 	double floorHeightAt(double x, double y) const noexcept;
 	void setColumns(std::vector<WorldColumn> columns) { m_columns = std::move(columns); }
 	const std::vector<WorldColumn>& getColumns() const noexcept { return m_columns; }
+	void setModels(std::vector<WorldModel> models) { m_models = std::move(models); }
+	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
 	// Test the actor's footprint along the whole move, including walls, doors and terrain edges.
@@ -452,6 +474,7 @@ private:
 	bool m_hasBlockIds = false;
 	bool m_hasRampTerrain = false;
 	std::vector<WorldColumn> m_columns;
+	std::vector<WorldModel> m_models;
 	int m_solidSegmentBlockCount = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;

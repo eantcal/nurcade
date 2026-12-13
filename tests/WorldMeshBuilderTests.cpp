@@ -73,6 +73,43 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
 }
 
+TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
+{
+    const std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 2, "rows": 1, "cellWidth": 64, "cellDepth": 96, "defaultWallHeight": 96},
+        "textures": {"01": {"file": "floor.png"},"02": {"file": "model.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 16}}},
+        "modelAssets": {"triangle": {"texture": "02", "vertices": [
+          [0,0,0,0,1,0,0,0], [1,0,0,0,1,0,1,0], [0,1,1,0,1,0,0,1]
+        ], "indices": [0,1,2]}},
+        "layers": [
+          {"id": "court", "cells": [["00", "00"]], "models": [
+            {"asset": "triangle", "xCell": 1.25, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5}
+          ]},
+          {"id": "hall", "cells": [["00", "00"]]}
+        ]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map, "court");
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    ASSERT_EQ(1u, map.getModels().size());
+    EXPECT_FALSE(map.isSolidAtWorld(80, 48));
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    ASSERT_EQ(3u, mesh.surfaces.size());
+    const auto& model = mesh.surfaces.back();
+    ASSERT_EQ(3u, model.indexCount);
+    EXPECT_EQ(0x02, model.textureKey);
+    expectVertex(mesh, model, 0, { 80, 16, 48, 0, 0 });
+    expectVertex(mesh, model, 1, { 80, 16, 96, 1, 0 });
+    expectVertex(mesh, model, 2, { 32, 64, 48, 0, 1 });
+
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world, map, "hall").success);
+    EXPECT_TRUE(map.getModels().empty());
+}
+
 TEST(WorldMeshBuilderTests, BuildsACappedDecorativeColumnOnTheFloor)
 {
     const std::string world = R"({

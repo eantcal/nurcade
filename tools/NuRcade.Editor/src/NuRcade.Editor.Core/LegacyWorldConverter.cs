@@ -113,6 +113,7 @@ public static class LegacyWorldConverter
             var clone = CloneLayer(layer);
             if (exportVersion2) {
                 clone.Columns = null;
+                clone.Models = null;
             }
             world.Layers.Add(clone);
         }
@@ -139,12 +140,24 @@ public static class LegacyWorldConverter
             world.StartLayer ??= activeLayer.Id;
         }
 
+        if (!exportVersion2) {
+            if (world.Layers.Count == 0 && map.Models.Count > 0) {
+                world.Models = map.Models.Select(model => model with { }).ToList();
+            }
+            var models = world.Layers.Count > 0 ? world.Layers.SelectMany(layer => layer.Models ?? []) : world.Models ?? [];
+            foreach (var assetName in models.Select(model => model.Asset).Distinct(StringComparer.Ordinal)) {
+                if (map.ModelAssets.TryGetValue(assetName, out var asset)) {
+                    (world.ModelAssets ??= new(StringComparer.Ordinal)).Add(assetName, asset);
+                }
+            }
+        }
+
         return world;
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Columns.Count > 0
-        || map.Layers.Any(layer => layer.Columns is { Count: > 0 })
+        map.Columns.Count > 0 || map.Models.Count > 0
+        || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 })
         || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 })
             ? 3 : map.WorldVersion;
 
@@ -180,6 +193,12 @@ public static class LegacyWorldConverter
         };
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
+        foreach (var (name, asset) in world.ModelAssets ?? []) {
+            map.ModelAssets.Add(name, asset);
+        }
+        if (world.Models is { } models) {
+            map.Models.AddRange(models.Select(model => model with { }));
+        }
         if (world.Columns is { } columns) {
             map.Columns.AddRange(columns.Select(column => column with { }));
         }
@@ -421,6 +440,7 @@ public static class LegacyWorldConverter
             DefaultHorizonImage = layer.DefaultHorizonImage,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
+            Models = layer.Models is { Count: > 0 } ? layer.Models.Select(model => model with { }).ToList() : null,
             Columns = layer.Columns is { Count: > 0 } ? layer.Columns.Select(column => column with { }).ToList() : null,
             SpriteInstances = layer.SpriteInstances.Select(CloneSpriteInstance).ToList()
         };

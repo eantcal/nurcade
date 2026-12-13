@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)]
     [string] $OutputDirectory,
 
-    [string] $DemoWorld = (Join-Path $PSScriptRoot '..\res\worlds\demo_embedded\demo.world.json')
+    [string] $DemoWorld = (Join-Path $PSScriptRoot '..\res\worlds\demo_embedded\demo.world.json'),
+
+    [switch] $IncludeAvocado
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,12 +64,33 @@ $level.columns = @(
 
 $world.version = 3
 $world.name = 'demo - Courtyard ramp and column'
+if ($IncludeAvocado) {
+    $fixture = Join-Path $PSScriptRoot 'fixtures/avocado'
+    $mesh = Get-Content -LiteralPath (Join-Path $fixture 'avocado.mesh.json') -Raw | ConvertFrom-Json -AsHashtable
+    $image = Get-Item -LiteralPath (Join-Path $fixture 'avocado.png')
+    $textureId = 1..254 | ForEach-Object { '{0:x2}' -f $_ } |
+        Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First 1
+    if (!$textureId) {
+        throw 'The demo texture palette does not have a free slot for the avocado.'
+    }
+
+    $world.textures[$textureId] = @{ name = 'Avocado base color'; file = 'avocado.png' }
+    $mesh.texture = $textureId
+    $world.modelAssets = @{ Avocado = $mesh }
+    $level.models = @(
+        @{ asset = 'Avocado'; xCell = 3.6; yCell = 2.15; yawDegrees = 35; scaleCells = 0.76 }
+    )
+    $world.name = 'demo - Courtyard ramp, column and avocado'
+}
 if (Test-Path -LiteralPath $OutputDirectory) {
     throw 'Choose a new directory for the courtyard ramp demo.'
 }
 $package = New-Item -ItemType Directory -Path $OutputDirectory
 foreach ($directory in Get-ChildItem -LiteralPath $source.DirectoryName -Directory) {
     New-Item -ItemType Junction -Path (Join-Path $package.FullName $directory.Name) -Target $directory.FullName | Out-Null
+}
+if ($IncludeAvocado) {
+    Copy-Item -LiteralPath $image.FullName -Destination (Join-Path $package.FullName 'avocado.png')
 }
 $worldPath = Join-Path $package.FullName 'demo-courtyard-ramp.world.json'
 $world | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM

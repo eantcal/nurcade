@@ -250,6 +250,22 @@ Columns are saved in version 3 as a `columns` array inside their level, or at
 the root of a single-level world. **File → Export world as version 2** reports
 the columns it removes.
 
+### Static glTF models
+
+Open a world and select a map cell. In **Models**, choose **Import GLB at
+selected cell**, then edit **X**, **Y**, **Yaw (°)** and **Scale**. X and Y are
+cell coordinates, positive yaw is clockwise on the map, and scale is the
+height in cells. The model stands on the floor at its center and is decorative.
+
+The importer reads a glTF 2.0 binary with one static triangle primitive and an
+embedded opaque base-color texture. It applies the scene node transform and
+converts the mesh and base color to nuRCADE assets. Save beside the original
+world to keep the relative texture paths. The 3D Map View and OpenGL display the
+model. A version 2 export lists and omits the model placements and geometry.
+
+Add **-IncludeAvocado** to the courtyard demo command above to see the imported
+Khronos Avocado in the north plaza near the column.
+
 ### Compare the demo elevator
 
 From the repository root, use PowerShell 7 to create a checkpoint at the

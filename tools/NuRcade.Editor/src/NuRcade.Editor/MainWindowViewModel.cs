@@ -76,6 +76,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public ObservableCollection<ColumnViewModel> Columns { get; } = [];
     public RelayCommand AddColumnCommand { get; }
     public RelayCommand RemoveColumnCommand { get; }
+    public ObservableCollection<ModelInstanceViewModel> Models { get; } = [];
+    public RelayCommand ImportModelCommand { get; }
+    public RelayCommand RemoveModelCommand { get; }
     public ObservableCollection<string> LayerModes { get; } =
     [
         "Walls",
@@ -632,6 +635,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         LoadActiveLayerSprites(layer);
         RefreshColumns();
+        RefreshModels();
         RefreshSpriteCellMembership();
         SelectedCell = Cells.FirstOrDefault();
         RefreshPlayerCellMarkers();
@@ -1964,6 +1968,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             ClearSelectedCellSurfacesCommand.RaiseCanExecuteChanged();
             AddSpriteToSelectedCellCommand.RaiseCanExecuteChanged();
             AddColumnCommand.RaiseCanExecuteChanged();
+            ImportModelCommand.RaiseCanExecuteChanged();
             AddItemToSelectedCellCommand.RaiseCanExecuteChanged();
             PlacePlayerAtSelectedCellCommand.RaiseCanExecuteChanged();
             SetSelectedCellAsGameGoalCommand.RaiseCanExecuteChanged();
@@ -2237,6 +2242,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             _ => SelectedCell is not null && Document?.TextureMap.Keys.Any(key => key is not (0 or 0xff)) == true);
         RemoveColumnCommand = new RelayCommand(
             item => RemoveColumn((ColumnViewModel)item!), item => item is ColumnViewModel);
+        ImportModelCommand = new RelayCommand(_ => ImportModelFromDialog(), _ => Document is not null && SelectedCell is not null);
+        RemoveModelCommand = new RelayCommand(
+            item => RemoveModel((ModelInstanceViewModel)item!), item => item is ModelInstanceViewModel);
         SaveAllOpenJsonFilesCommand = new RelayCommand(
             _ => SaveAllOpenJsonFiles(),
             _ => Document is not null || m_spriteMetadata is not null || m_weaponMetadata is not null);
@@ -2520,7 +2528,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         if (document.Columns.Count > 0) {
             yield return $"World: {document.Columns.Count} decorative column(s) removed.";
         }
+        if (document.Models.Count > 0) {
+            yield return $"World: {document.Models.Count} decorative model(s) removed.";
+        }
         foreach (var layer in document.Layers) {
+            if (layer.Models is { Count: > 0 } models) {
+                yield return $"Layer {layer.Id}: {models.Count} decorative model(s) removed.";
+            }
             if (layer.Columns is { Count: > 0 } columns) {
                 yield return $"Layer {layer.Id}: {columns.Count} decorative column(s) removed.";
             }
@@ -3101,6 +3115,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         RefreshTextureChoices();
         RefreshBlockPalette();
         RefreshColumns();
+        RefreshModels();
 
         MapSummary = $"{Document.ColumnCount} x {Document.RowCount} cells";
         TextureSummary = $"{Document.TextureMap.Count} texture mappings";
@@ -5121,6 +5136,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),
+            Models = layer.Models?.Select(model => model with { }).ToList(),
             SpriteInstances = layer.SpriteInstances.Select(CloneSprite).ToList()
         };
     }
@@ -5347,6 +5363,92 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Blocks.Add(new BlockPaletteEntryViewModel(
                 entry.Key, entry.Value, texturePreviews, Math.Max(1, Document.CellHeight / 4)));
         }
+    }
+
+    private void ImportModelFromDialog()
+    {
+        var dialog = new OpenFileDialog {
+            Title = "Import a glTF binary model",
+            Filter = "glTF binary model (*.glb)|*.glb",
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog() != true) {
+            return;
+        }
+        try {
+            ImportModelFrom(dialog.FileName);
+        }
+        catch (Exception error) {
+            MessageBox.Show(error.Message, "Model import failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    public ModelInstanceViewModel ImportModelFrom(string path)
+    {
+        var document = Document ?? throw new InvalidOperationException("No world is loaded.");
+        var cell = SelectedCell ?? throw new InvalidOperationException("Select a cell for the model.");
+        var imported = GlbModelImporter.Import(path);
+        var image = ModelTextureEncoder.ToWorldPng(imported.BaseColorImage);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)).ToLowerInvariant();
+        var relativeTexture = $"textures/models/{hash[..24]}.png";
+        var worldDirectory = CurrentWorldDirectory();
+        var texturePath = Path.Combine(worldDirectory, relativeTexture);
+        var existing = document.TextureMap.FirstOrDefault(texture =>
+            texture.Key is not (0 or 0xff) && string.Equals(texture.Value, relativeTexture, StringComparison.OrdinalIgnoreCase));
+        if (existing.Key == 0 && AllocateTextureKey() is null) {
+            throw new InvalidOperationException("The texture palette has no free slot for the model.");
+        }
+        ModelTextureEncoder.WriteTexture(texturePath, image);
+
+        var textureResult = RegisterImportedTexture(new TextureCopyOutcome(
+            path, Path.GetFileName(texturePath), true, relativeTexture, texturePath, null));
+        if (textureResult.Key is not byte key) {
+            throw new InvalidOperationException(textureResult.Message);
+        }
+        var assetName = Path.GetFileNameWithoutExtension(path);
+        var basename = assetName;
+        for (var suffix = 2; document.ModelAssets.ContainsKey(assetName); ++suffix) {
+            assetName = $"{basename} {suffix}";
+        }
+        document.ModelAssets.Add(assetName, imported.Geometry with { Texture = TextureKey(key) });
+        var placement = new WorldModelInstance {
+            Asset = assetName,
+            XCell = cell.Column + 0.5,
+            YCell = cell.Row + 0.5
+        };
+        var models = document.ActiveLayer is { } layer ? layer.Models ??= [] : document.Models;
+        models.Add(placement);
+        var view = new ModelInstanceViewModel(placement, document, SchedulePreview3DRefresh);
+        Models.Add(view);
+        if (textureResult.Status == TextureImportStatus.Added) {
+            FinalizeTextureImport(key, 1);
+        }
+        RefreshValidation($"Imported {assetName} at the selected cell.");
+        return view;
+    }
+
+    private void RefreshModels()
+    {
+        Models.Clear();
+        if (Document is not { } document) {
+            return;
+        }
+        foreach (var instance in document.ActiveModels) {
+            Models.Add(new ModelInstanceViewModel(instance, document, SchedulePreview3DRefresh));
+        }
+        ImportModelCommand.RaiseCanExecuteChanged();
+    }
+
+    private void RemoveModel(ModelInstanceViewModel item)
+    {
+        var index = Models.IndexOf(item);
+        if (Document is not { } document || index < 0) {
+            return;
+        }
+        var models = document.ActiveLayer is { } layer ? layer.Models! : document.Models;
+        models.RemoveAt(index);
+        Models.RemoveAt(index);
+        SchedulePreview3DRefresh();
     }
 
     private void RefreshColumns()

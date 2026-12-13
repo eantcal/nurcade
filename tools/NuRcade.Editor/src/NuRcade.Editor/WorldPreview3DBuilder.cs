@@ -212,6 +212,24 @@ public static class WorldPreview3DBuilder
             }
         }
 
+        if (layers.ShowWalls) {
+            foreach (var instance in document.ActiveModels) {
+                var row = (int)Math.Floor(instance.YCell);
+                var column = (int)Math.Floor(instance.XCell);
+                if (document.CellAt(row, column) is not { } cell
+                    || !document.ModelAssets.TryGetValue(instance.Asset, out var asset)) {
+                    continue;
+                }
+                var block = ResolveBlock(document, cell, defaultWallHeight);
+                var floor = (block.Floor?.Height ?? 0)
+                    + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0);
+                var geometry = BuildImportedModel(instance, asset, document, floor, defaultWallHeight,
+                    materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
+                model.Children.Add(geometry);
+                hitTargets[geometry] = WorldPreview3DHitTarget.Cell(row, column, "model");
+            }
+        }
+
         if (layers.ShowPlayer) {
             var playerRow = (int)Math.Floor(document.PlayerStart.YCell);
             var playerCol = (int)Math.Floor(document.PlayerStart.XCell);
@@ -253,6 +271,34 @@ public static class WorldPreview3DBuilder
                 + $"{materials.ResolvedTextureCount} textured material(s), "
                 + $"{selectionHighlightCount} selection highlight(s)",
             hitTargets);
+    }
+
+    private static GeometryModel3D BuildImportedModel(
+        WorldModelInstance instance, WorldModelAsset asset, EditorMapDocument document,
+        double floor, int defaultWallHeight, Material material)
+    {
+        var angle = Math.IEEERemainder(instance.YawDegrees, 360) * Math.PI / 180;
+        var cs = Math.Cos(angle);
+        var sn = Math.Sin(angle);
+        var height = instance.ScaleCells * document.CellHeight;
+        var xScale = height / document.CellWidth;
+        var zScale = height / document.CellHeight;
+        var mesh = new MeshGeometry3D();
+        foreach (var vertex in asset.Vertices) {
+            var x = vertex[0] * cs - vertex[2] * sn;
+            var z = vertex[0] * sn + vertex[2] * cs;
+            mesh.Positions.Add(new Point3D(instance.XCell + xScale * x,
+                NormalizeHeight(floor + vertex[1] * height, defaultWallHeight), instance.YCell + zScale * z));
+            var normal = new Vector3D((vertex[3] * cs - vertex[5] * sn) * document.CellWidth,
+                vertex[4] * defaultWallHeight, (vertex[3] * sn + vertex[5] * cs) * document.CellHeight);
+            if (normal.LengthSquared > 0) {
+                normal.Normalize();
+            }
+            mesh.Normals.Add(normal);
+            mesh.TextureCoordinates.Add(new Point(vertex[6], vertex[7]));
+        }
+        mesh.TriangleIndices = new Int32Collection(asset.Indices.Select(index => (int)index));
+        return new GeometryModel3D(mesh, material);
     }
 
     private static GeometryModel3D BuildColumn(

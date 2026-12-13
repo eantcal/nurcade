@@ -26,6 +26,8 @@ public sealed class WorldDocument
         new(StringComparer.OrdinalIgnoreCase);
     public List<List<string>> Cells { get; set; } = [];
     public List<WorldColumn>? Columns { get; set; }
+    public Dictionary<string, WorldModelAsset>? ModelAssets { get; set; }
+    public List<WorldModelInstance>? Models { get; set; }
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];
     public WorldGameGoal? GameGoal { get; set; }
@@ -62,6 +64,26 @@ public sealed class WorldLayerDefinition
     public List<List<string>> Cells { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
     public List<WorldColumn>? Columns { get; set; }
+    public List<WorldModelInstance>? Models { get; set; }
+}
+
+public sealed record WorldModelAsset
+{
+    public string Texture { get; init; } = string.Empty;
+    // Each vertex stores position, normal, and UV in that order.
+    public float[][] Vertices { get; init; } = [];
+    public uint[] Indices { get; init; } = [];
+}
+
+public sealed record WorldModelInstance
+{
+    public string Asset { get; init; } = string.Empty;
+    [JsonRequired]
+    public double XCell { get; set; }
+    [JsonRequired]
+    public double YCell { get; set; }
+    public double YawDegrees { get; set; }
+    public double ScaleCells { get; set; } = 1;
 }
 
 public sealed record WorldColumn

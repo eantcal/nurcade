@@ -85,6 +85,44 @@ namespace {
 		return true;
 	}
 
+	std::shared_ptr<WorldModelMesh> readModelMesh(const nlohmann::json& node)
+	{
+		const auto vertices = node.find("vertices");
+		const auto indices = node.find("indices");
+		if (!node.is_object() || vertices == node.end() || !vertices->is_array() || vertices->size() < 3
+			|| indices == node.end() || !indices->is_array() || indices->empty() || indices->size() % 3 != 0) {
+			return {};
+		}
+		auto mesh = std::make_shared<WorldModelMesh>();
+		mesh->vertices.reserve(vertices->size());
+		mesh->indices.reserve(indices->size());
+		for (const auto& entry : *vertices) {
+			std::array<float, 8> values{};
+			if (!entry.is_array() || entry.size() != values.size()) {
+				return {};
+			}
+			for (std::size_t i = 0; i < values.size(); ++i) {
+				if (!entry[i].is_number()) {
+					return {};
+				}
+				values[i] = entry[i].get<float>();
+				if (!std::isfinite(values[i])) {
+					return {};
+				}
+			}
+			mesh->vertices.push_back({ { values[0], values[1], values[2] },
+				{ values[3], values[4], values[5] }, { values[6], values[7] } });
+		}
+		for (const auto& entry : *indices) {
+			if (!entry.is_number_integer() || entry < 0 || entry >= mesh->vertices.size()
+				|| entry > (std::numeric_limits<std::uint32_t>::max)()) {
+				return {};
+			}
+			mesh->indices.push_back(entry.get<std::uint32_t>());
+		}
+		return mesh;
+	}
+
 	bool readBool(const nlohmann::json& node, const char* name, bool fallback)
 	{
 		if (!node.contains(name) || !node[name].is_boolean()) {
@@ -1009,6 +1047,46 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		}
 	}
 
+	std::vector<WorldModel> models;
+	const auto modelAssets = document.find("modelAssets");
+	const auto modelInstances = worldNode.find("models");
+	if ((modelAssets != document.end() && (!modelAssets->is_object() || result.version != 3))
+		|| (modelInstances != worldNode.end() && (!modelInstances->is_array() || result.version != 3))
+		|| (layer != &document && document.contains("models"))) {
+		result.errors.push_back("Model assets and model placements require version 3. Place models inside their layer in a layered world.");
+		return result;
+	}
+	std::map<std::string, std::shared_ptr<const WorldModelMesh>> loadedModels;
+	if (modelInstances != worldNode.end()) {
+		for (const auto& instance : *modelInstances) {
+			const auto name = readString(instance, "asset", {});
+			const auto x = readDouble(instance, "xCell", -1.0);
+			const auto y = readDouble(instance, "yCell", -1.0);
+			const auto yaw = readDouble(instance, "yawDegrees", 0.0);
+			const auto height = readDouble(instance, "scaleCells", 1.0) * cellDepth;
+			if (!instance.is_object() || name.empty() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
+				|| (instance.contains("yawDegrees") && !instance["yawDegrees"].is_number())
+				|| (instance.contains("scaleCells") && !instance["scaleCells"].is_number())
+				|| !std::isfinite(yaw) || !(height > 0.0 && height <= (std::numeric_limits<float>::max)())) {
+				result.errors.push_back("Invalid model placement or transform.");
+				return result;
+			}
+			auto mesh = loadedModels.find(name);
+			if (mesh == loadedModels.end()) {
+				const auto* asset = modelAssets != document.end() && modelAssets->contains(name)
+					? &(*modelAssets)[name] : nullptr;
+				auto parsed = asset ? readModelMesh(*asset) : nullptr;
+				if (!parsed || !tryParseHexByte(readString(*asset, "texture", {}), parsed->textureKey)
+					|| !isMappedOpaqueTexture(parsed->textureKey)) {
+					result.errors.push_back("Model asset '" + name + "' has invalid geometry or texture.");
+					return result;
+				}
+				mesh = loadedModels.emplace(name, std::move(parsed)).first;
+			}
+			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height });
+		}
+	}
+
 	if (!target.setCells(packedCells.data(), rows, columns)) {
 		result.errors.push_back("Failed to populate world map matrix.");
 		return result;
@@ -1017,6 +1095,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 	target.resizeCell(cellWidth, cellDepth);
 	target.setRampTerrain(hasRampTerrain);
 	target.setColumns(std::move(decorativeColumns));
+	target.setModels(std::move(models));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {
 		if (parsedPresent[blockId]) {

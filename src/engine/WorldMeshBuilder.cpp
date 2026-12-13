@@ -292,6 +292,39 @@ void appendColumn(WorldMesh& mesh, const WorldMap& map, const WorldColumn& colum
     mesh.surfaces.push_back({ column.textureKey, firstCapIndex, false, {}, mesh.indices.size() - firstCapIndex });
 }
 
+void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model)
+{
+    const auto& asset = *model.mesh;
+    if (mesh.vertices.size() + asset.vertices.size() > (std::numeric_limits<std::uint32_t>::max)()) {
+        throw std::length_error("World mesh exceeds 32-bit vertex indices.");
+    }
+
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    const auto firstIndex = mesh.indices.size();
+    const auto height = static_cast<float>(model.height);
+    const auto floor = static_cast<float>(map.floorHeightAt(model.x, model.y));
+    const auto angle = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+    const auto cs = static_cast<float>(std::cos(angle));
+    const auto sn = static_cast<float>(std::sin(angle));
+    for (const auto& vertex : asset.vertices) {
+        const auto [x, y, z] = vertex.position;
+        const auto [nx, ny, nz] = vertex.normal;
+        const auto east = nx * cs - nz * sn;
+        const auto south = nx * sn + nz * cs;
+        const auto light = 0.68f + 0.32f * std::clamp(-0.45f * east + 0.8f * ny - 0.4f * south, 0.0f, 1.0f);
+        mesh.vertices.push_back({
+            static_cast<float>(model.x) + height * (x * cs - z * sn),
+            floor + height * y,
+            static_cast<float>(model.y) + height * (x * sn + z * cs),
+            vertex.uv[0], vertex.uv[1], light
+        });
+    }
+    for (const auto index : asset.indices) {
+        mesh.indices.push_back(base + index);
+    }
+    mesh.surfaces.push_back({ asset.textureKey, firstIndex, false, {}, asset.indices.size() });
+}
+
 } // namespace
 
 WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
@@ -340,6 +373,9 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
 
     for (const auto& column : map.getColumns()) {
         appendColumn(mesh, map, column);
+    }
+    for (const auto& model : map.getModels()) {
+        appendModel(mesh, map, model);
     }
     return mesh;
 }

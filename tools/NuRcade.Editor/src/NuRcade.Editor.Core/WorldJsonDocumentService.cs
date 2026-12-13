@@ -86,7 +86,8 @@ public static class WorldJsonDocumentService
 
     public static void Save(WorldDocument document, string path)
     {
-        if (document.Version == 3 || document.Columns is not null || document.Layers.Any(layer => layer.Columns is not null)
+        if (document.Version == 3 || document.ModelAssets is not null || document.Models is not null
+            || document.Columns is not null || document.Layers.Any(layer => layer.Columns is not null || layer.Models is not null)
             || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
             var errors = new List<string>();
             Validate(document, errors);
@@ -165,6 +166,11 @@ public static class WorldJsonDocumentService
             errors.Add("Layered worlds must declare columns inside each layer.");
         }
         ValidateColumns(document, document.Columns, document.Grid, "World", errors);
+        if (document.Layers.Count > 0 && document.Models is not null) {
+            errors.Add("Layered worlds must declare model placements inside each layer.");
+        }
+        ValidateModelAssets(document, errors);
+        ValidateModelPlacements(document, document.Models, document.Grid, "World", errors);
 
         var layerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var layer in document.Layers) {
@@ -179,6 +185,7 @@ public static class WorldJsonDocumentService
 
             ValidateBackgroundMusic(layer.BackgroundMusic, $"Layer '{layer.Id}'", errors);
             ValidateColumns(document, layer.Columns, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
+            ValidateModelPlacements(document, layer.Models, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
 
             if (layer.Brightness is < 0.05 or > 2.0) {
                 errors.Add($"Layer '{layer.Id}' brightness must be between 0.05 and 2.0.");
@@ -227,6 +234,46 @@ public static class WorldJsonDocumentService
         }
         else if (document.GameGoal is not null) {
             errors.Add("Game goal requires a layered world.");
+        }
+    }
+
+    private static void ValidateModelAssets(WorldDocument document, List<string> errors)
+    {
+        if (document.ModelAssets is not { } assets) {
+            return;
+        }
+        if (document.Version != 3) {
+            errors.Add("Model assets require world version 3.");
+        }
+        foreach (var (name, asset) in assets) {
+            if (string.IsNullOrWhiteSpace(name) || asset is null || asset.Vertices is not { Length: >= 3 }
+                || asset.Vertices.Any(vertex => vertex is not { Length: 8 } || vertex.Any(value => !float.IsFinite(value)))
+                || asset.Indices is not { Length: > 0 } || asset.Indices.Length % 3 != 0
+                || asset.Indices.Any(index => index >= asset.Vertices.Length)
+                || asset.Texture?.Length != 2
+                || !byte.TryParse(asset.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+                || key is 0 or 0xff || !document.Textures.TryGetValue(asset.Texture, out var texture)
+                || (string.IsNullOrWhiteSpace(texture.File) && string.IsNullOrWhiteSpace(texture.Name))) {
+                errors.Add($"Model asset '{name}' has invalid geometry or texture.");
+            }
+        }
+    }
+
+    private static void ValidateModelPlacements(
+        WorldDocument document, List<WorldModelInstance>? models, WorldGridDefinition grid, string label, List<string> errors)
+    {
+        if (models is null) {
+            return;
+        }
+        if (document.Version != 3) {
+            errors.Add($"{label} models require world version 3.");
+        }
+        foreach (var model in models) {
+            if (model is null || string.IsNullOrWhiteSpace(model.Asset) || document.ModelAssets?.ContainsKey(model.Asset) != true
+                || !(model.XCell >= 0 && model.XCell < grid.Columns && model.YCell >= 0 && model.YCell < grid.Rows)
+                || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ScaleCells <= float.MaxValue / grid.CellDepth)) {
+                errors.Add($"{label} has an invalid model placement or transform.");
+            }
         }
     }
 

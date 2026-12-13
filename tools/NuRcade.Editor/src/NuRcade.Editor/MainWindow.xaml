@@ -1645,30 +1645,6 @@
                         </ScrollViewer>
                     </TabItem>
 
-                    <TabItem Header="Columns">
-                        <DockPanel Margin="8">
-                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                <Button Content="Add at selected cell" Command="{Binding AddColumnCommand}" Margin="0,0,6,0" />
-                                <Button Content="Remove" Command="{Binding RemoveColumnCommand}"
-                                        CommandParameter="{Binding ElementName=ColumnGrid, Path=SelectedItem}" />
-                            </WrapPanel>
-                            <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
-                                Decorative columns on the current level. X and Y are map coordinates in cells.
-                                Radius and height are in world units. Use a texture ID from the Library tab.
-                            </TextBlock>
-                            <DataGrid x:Name="ColumnGrid" ItemsSource="{Binding Columns}"
-                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
-                                      CanUserSortColumns="False" SelectionMode="Single">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="X" Binding="{Binding XCell, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Radius" Binding="{Binding Radius, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Height" Binding="{Binding Height, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Texture" Binding="{Binding Texture, ValidatesOnExceptions=True}" />
-                                </DataGrid.Columns>
-                            </DataGrid>
-                        </DockPanel>
-                    </TabItem>
                     <TabItem Header="Player">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="4" DataContext="{Binding PlayerStart}">
@@ -2488,6 +2464,54 @@
                         </ScrollViewer>
                     </TabItem>
 
+                    <TabItem Header="Models">
+                        <DockPanel Margin="8">
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button Content="Import GLB at selected cell" Command="{Binding ImportModelCommand}" Margin="0,0,6,0" />
+                                <Button Content="Remove" Command="{Binding RemoveModelCommand}"
+                                        CommandParameter="{Binding ElementName=ModelGrid, Path=SelectedItem}" />
+                            </WrapPanel>
+                            <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
+                                X and Y are map coordinates in cells. Positive yaw rotates clockwise in the map.
+                                Scale is the model height in cells.
+                            </TextBlock>
+                            <DataGrid x:Name="ModelGrid" ItemsSource="{Binding Models}"
+                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                                      CanUserSortColumns="False" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Model" Binding="{Binding Asset}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="X" Binding="{Binding XCell, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Yaw (°)" Binding="{Binding YawDegrees, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, ValidatesOnExceptions=True}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Columns">
+                        <DockPanel Margin="8">
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button Content="Add at selected cell" Command="{Binding AddColumnCommand}" Margin="0,0,6,0" />
+                                <Button Content="Remove" Command="{Binding RemoveColumnCommand}"
+                                        CommandParameter="{Binding ElementName=ColumnGrid, Path=SelectedItem}" />
+                            </WrapPanel>
+                            <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
+                                Decorative columns on the current level. X and Y are map coordinates in cells.
+                                Radius and height are in world units. Use a texture ID from the Library tab.
+                            </TextBlock>
+                            <DataGrid x:Name="ColumnGrid" ItemsSource="{Binding Columns}"
+                                      AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                                      CanUserSortColumns="False" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="X" Binding="{Binding XCell, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Radius" Binding="{Binding Radius, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Height" Binding="{Binding Height, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Texture" Binding="{Binding Texture, ValidatesOnExceptions=True}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
                     <TabItem Header="Validation">
                         <DockPanel Margin="4">
                             <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" FontSize="15" Text="Validation" Margin="0,0,0,10" />
