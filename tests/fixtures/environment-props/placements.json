@@ -14,43 +14,35 @@
     },
     {
       "id": "lab-work-light",
-      "name": "Laboratory work light",
-      "texture": "facility-palette"
+      "name": "Laboratory work light"
     },
     {
-      "id": "lab-sample-rig",
-      "name": "Specimen analyzer",
-      "texture": "facility-palette"
+      "id": "lab-microscope-bench",
+      "name": "Microscope bench"
     },
     {
       "id": "medical-cart",
-      "name": "Medical supply cart",
-      "texture": "facility-palette"
+      "name": "Medical supply cart"
     },
     {
       "id": "book-cart",
-      "name": "Library book cart",
-      "texture": "facility-palette"
+      "name": "Library book cart"
     },
     {
-      "id": "industrial-pump",
-      "name": "Coolant pump",
-      "texture": "facility-palette"
+      "id": "industrial-compressor",
+      "name": "Workshop compressor"
     },
     {
       "id": "conference-table",
-      "name": "Conference table",
-      "texture": "facility-palette"
+      "name": "Conference table"
     },
     {
       "id": "archive-cabinet",
-      "name": "Archive cabinet",
-      "texture": "facility-palette"
+      "name": "Archive cabinet"
     },
     {
       "id": "vault-transit-case",
-      "name": "Vault transit case",
-      "texture": "facility-palette"
+      "name": "Vault transit case"
     }
   ],
   "layers": {
@@ -79,7 +71,7 @@
           "xCell": 4.6,
           "yCell": 9.35,
           "yawDegrees": 25,
-          "scaleCells": 0.79,
+          "scaleCells": 0.7,
           "collision": true,
           "light": {
             "enabled": true,
@@ -94,7 +86,7 @@
           "xCell": 12.62,
           "yCell": 10.25,
           "yawDegrees": 30,
-          "scaleCells": 0.79,
+          "scaleCells": 0.7,
           "collision": true,
           "light": {
             "enabled": true,
@@ -109,7 +101,7 @@
           "xCell": 5.95,
           "yCell": 2.05,
           "yawDegrees": 0,
-          "scaleCells": 0.79,
+          "scaleCells": 0.7,
           "collision": true,
           "light": {
             "enabled": true,
@@ -124,7 +116,7 @@
           "xCell": 13.65,
           "yCell": 2.95,
           "yawDegrees": 0,
-          "scaleCells": 0.79,
+          "scaleCells": 0.7,
           "collision": true,
           "light": {
             "enabled": true,
@@ -135,7 +127,7 @@
           }
         },
         {
-          "asset": "Specimen analyzer",
+          "asset": "Microscope bench",
           "xCell": 1.58,
           "yCell": 8.53,
           "yawDegrees": 90,
@@ -143,7 +135,7 @@
           "collision": true
         },
         {
-          "asset": "Specimen analyzer",
+          "asset": "Microscope bench",
           "xCell": 13.58,
           "yCell": 12.65,
           "yawDegrees": 270,
@@ -151,7 +143,7 @@
           "collision": true
         },
         {
-          "asset": "Specimen analyzer",
+          "asset": "Microscope bench",
           "xCell": 1.65,
           "yCell": 1.45,
           "yawDegrees": 180,
@@ -331,7 +323,7 @@
           "collision": true
         },
         {
-          "asset": "Coolant pump",
+          "asset": "Workshop compressor",
           "xCell": 11.6,
           "yCell": 2.85,
           "yawDegrees": 180,
@@ -339,7 +331,7 @@
           "collision": true
         },
         {
-          "asset": "Coolant pump",
+          "asset": "Workshop compressor",
           "xCell": 10.76,
           "yCell": 11.64,
           "yawDegrees": 270,
@@ -378,74 +370,74 @@
         },
         {
           "asset": "Blue chair",
-          "xCell": 7.65,
-          "yCell": 2.85,
+          "xCell": 8.79,
+          "yCell": 3.35,
           "yawDegrees": 270,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 7.65,
-          "yCell": 3.95,
+          "xCell": 8.79,
+          "yCell": 3.85,
           "yawDegrees": 270,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 7.65,
-          "yCell": 5.05,
+          "xCell": 8.79,
+          "yCell": 4.35,
           "yawDegrees": 270,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 11.25,
-          "yCell": 2.85,
+          "xCell": 10.11,
+          "yCell": 3.35,
           "yawDegrees": 90,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 11.25,
-          "yCell": 3.95,
+          "xCell": 10.11,
+          "yCell": 3.85,
           "yawDegrees": 90,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 11.25,
-          "yCell": 5.05,
+          "xCell": 10.11,
+          "yCell": 4.35,
           "yawDegrees": 90,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 8.4,
-          "yCell": 5.85,
+          "xCell": 8.99,
+          "yCell": 5.0,
           "yawDegrees": 180,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
           "xCell": 9.45,
-          "yCell": 5.85,
+          "yCell": 5.0,
           "yawDegrees": 180,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Blue chair",
-          "xCell": 10.5,
-          "yCell": 5.85,
+          "xCell": 9.91,
+          "yCell": 5.0,
           "yawDegrees": 180,
-          "scaleCells": 0.47,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
@@ -453,7 +445,7 @@
           "xCell": 9.45,
           "yCell": 3.85,
           "yawDegrees": 0,
-          "scaleCells": 0.62,
+          "scaleCells": 0.33,
           "collision": true
         },
         {
@@ -545,7 +537,7 @@
           "xCell": 4.55,
           "yCell": 3.15,
           "yawDegrees": 180,
-          "scaleCells": 0.72,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
@@ -553,7 +545,7 @@
           "xCell": 11.9,
           "yCell": 1.56,
           "yawDegrees": 180,
-          "scaleCells": 0.72,
+          "scaleCells": 0.38,
           "collision": true
         },
         {
@@ -561,7 +553,7 @@
           "xCell": 12.65,
           "yCell": 4.7,
           "yawDegrees": 270,
-          "scaleCells": 0.65,
+          "scaleCells": 0.35,
           "collision": true
         }
       ]

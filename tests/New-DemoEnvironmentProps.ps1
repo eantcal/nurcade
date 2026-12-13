@@ -8,36 +8,31 @@ $ErrorActionPreference = 'Stop'
 $fixtures = Join-Path $PSScriptRoot 'fixtures/environment-props'
 $layout = Get-Content -LiteralPath (Join-Path $fixtures 'placements.json') -Raw | ConvertFrom-Json -AsHashtable
 $assets = foreach ($entry in $layout.assets) {
-    $texture = $entry.texture ?? $entry.id
     @{
         Mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
-        Image = Get-Item -LiteralPath (Join-Path $fixtures "$texture.png")
-        TextureName = $entry.texture ?? $entry.name
+        Image = Get-Item -LiteralPath (Join-Path $fixtures "$($entry.id).png")
         Name = $entry.name
     }
 }
 
 $worldPath = & (Join-Path $PSScriptRoot 'New-DemoCourtyardRamp.ps1') -OutputDirectory $OutputDirectory -SolidObjects
 $world = Get-Content -LiteralPath $worldPath -Raw | ConvertFrom-Json -AsHashtable
-$textureFiles = @($assets.Image.Name | Select-Object -Unique)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
-    Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $textureFiles.Count)
-if ($textureIds.Count -ne $textureFiles.Count) {
+    Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $assets.Count)
+if ($textureIds.Count -ne $assets.Count) {
     throw 'The demo texture palette does not have enough free slots for the environment props.'
 }
 
 $textureDirectory = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'props')
-$textureIdByFile = @{}
 $world.modelAssets = [ordered]@{}
-foreach ($asset in $assets) {
+for ($index = 0; $index -lt $assets.Count; ++$index) {
+    $asset = $assets[$index]
+    $textureId = $textureIds[$index]
     $textureFile = $asset.Image.Name
-    if (!$textureIdByFile.ContainsKey($textureFile)) {
-        $textureId = $textureIds[$textureIdByFile.Count]
-        $textureIdByFile[$textureFile] = $textureId
-        Copy-Item -LiteralPath $asset.Image.FullName -Destination (Join-Path $textureDirectory.FullName $textureFile)
-        $world.textures[$textureId] = @{ name = $asset.TextureName; file = "props/$textureFile" }
-    }
-    $asset.Mesh.texture = $textureIdByFile[$textureFile]
+    $relativeTexture = "props/$textureFile"
+    Copy-Item -LiteralPath $asset.Image.FullName -Destination (Join-Path $textureDirectory.FullName $textureFile)
+    $world.textures[$textureId] = @{ name = $asset.Name; file = $relativeTexture }
+    $asset.Mesh.texture = $textureId
     $world.modelAssets[$asset.Name] = $asset.Mesh
 }
 
@@ -96,5 +91,5 @@ foreach ($layerId in $layout.layers.Keys) {
     }
 }
 $world.name = 'demo - Furnished facility'
-$world | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
+$world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

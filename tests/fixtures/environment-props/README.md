@@ -1,22 +1,25 @@
 # Furnished demo levels
 
-The models in this table and their base-color textures are adapted from assets released under
-the [Poly Haven CC0 license](https://polyhaven.com/license).
+All furnishings are adapted from [Poly Haven](https://polyhaven.com/models)
+models and their original [CC0 base-color textures](https://polyhaven.com/license).
 
 | Demo model | Source |
 |---|---|
 | Street lamp | Josh Dean, [Street Lamp 01](https://polyhaven.com/a/street_lamp_01) |
 | Retro workstation | Arrangemonk, [Classic Laptop](https://polyhaven.com/a/classic_laptop), on Gabriel Radić’s [Wooden Table 03](https://polyhaven.com/a/WoodenTable_03) |
 | Blue chair | Ethan Place, [School Chair 01](https://polyhaven.com/a/SchoolChair_01) |
+| Conference table | Kirill Sannikov, [Painted Wooden Table](https://polyhaven.com/a/painted_wooden_table) |
+| Laboratory work light | Mateusz Sadek, [Industrial Pipe Lamp](https://polyhaven.com/a/industrial_pipe_lamp) |
+| Microscope bench | Lukas Walzer, [Industrial Microscope](https://polyhaven.com/a/industrial_microscope), on [Wooden Table 03](https://polyhaven.com/a/WoodenTable_03) |
+| Medical supply cart | Jule Bielitz, [Industrial Storage Cart](https://polyhaven.com/a/industrial_storage_cart), with Ulan Cabanilla’s [Medical Box](https://polyhaven.com/a/medical_box) |
+| Library book cart | Joe Seabuhr, [Coffee Cart 01](https://polyhaven.com/a/CoffeeCart_01), with John Malcolm’s [Book Encyclopedia Set 01](https://polyhaven.com/a/book_encyclopedia_set_01) |
+| Workshop compressor | Brian Speight, [Old Military Compressor](https://polyhaven.com/a/old_military_compressor) |
+| Archive cabinet | Ulan Cabanilla, [Drawer Cabinet](https://polyhaven.com/a/drawer_cabinet) |
+| Vault transit case | Prabhjinder Singh, [Wooden Military Crate](https://polyhaven.com/a/wooden_military_crate) |
 
-The source meshes use their glTF scene transforms. Each prop was prepared as
-one opaque GLB primitive with a 512-pixel base-color texture. The workstation
-shares an atlas between the laptop and the furniture. The nuRCADE editor
-imported these GLBs and generated the meshes in this folder.
+The glTF scene transforms are baked into the static meshes. The largest meshes
+are simplified with their original UVs. Multi-material props share one opaque
+base-color atlas per model. The editor imported the prepared GLBs and
+resampled their textures to its 512-pixel limit.
 
-The work light, specimen analyzer, medical cart, book cart, coolant pump,
-conference table, archive cabinet and transit case are original low-poly
-models for nuRCADE. The editor imported all eight as single-primitive GLBs
-with the shared opaque base-color texture stored in facility-palette.png.
-The placement manifest records their locations, the lamps and work lights,
-and the two indoor ramp routes.
+The placement manifest records the objects, lights, and indoor ramp routes.

@@ -299,10 +299,12 @@ in the interior. The west and east rooms in Laboratory's south wing each have
 a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
-The demo adds book carts beside Library's reading areas, coolant pumps in
-Industrial Complex, a table inside the U of chairs in Legal Office, filing
-cabinets in Forbidden Archives, and transit cases in Blue Vault. Props have
-movement collision enabled. [Asset credits](tests/fixtures/environment-props/README.md)
+The demo places textured Poly Haven models across the facility, including
+microscope benches in Laboratory, book carts in Library, compressors in
+Industrial Complex, and drawers and transit crates in the secure areas.
+The meeting table in Legal Office sits below the player's eye line, with
+nine chairs arranged around it. Props have movement collision enabled.
+[Asset credits](tests/fixtures/environment-props/README.md)
 
 ### Compare the demo elevator
 
