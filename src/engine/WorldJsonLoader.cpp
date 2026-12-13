@@ -1035,14 +1035,16 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			if (!node.is_object() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
 				|| !readWorldHeight(node, "radius", column.radius) || column.radius <= 0
 				|| !readWorldHeight(node, "height", column.height) || column.height <= 0
+				|| (node.contains("collision") && !node["collision"].is_boolean())
 				|| !tryParseHexByte(readString(node, "texture", {}), column.textureKey)
 				|| !isMappedOpaqueTexture(column.textureKey)) {
 				result.errors.push_back("World column " + std::to_string(decorativeColumns.size() + 1)
-					+ " requires a center inside the grid, positive radius and height, and a mapped opaque texture.");
+					+ " requires a center inside the grid, positive radius and height, a mapped opaque texture, and an optional boolean collision.");
 				return result;
 			}
 			column.x = x * cellWidth;
 			column.y = y * cellDepth;
+			column.collision = readBool(node, "collision", false);
 			decorativeColumns.push_back(column);
 		}
 	}
@@ -1067,6 +1069,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			if (!instance.is_object() || name.empty() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
 				|| (instance.contains("yawDegrees") && !instance["yawDegrees"].is_number())
 				|| (instance.contains("scaleCells") && !instance["scaleCells"].is_number())
+				|| (instance.contains("collision") && !instance["collision"].is_boolean())
 				|| !std::isfinite(yaw) || !(height > 0.0 && height <= (std::numeric_limits<float>::max)())) {
 				result.errors.push_back("Invalid model placement or transform.");
 				return result;
@@ -1083,7 +1086,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				}
 				mesh = loadedModels.emplace(name, std::move(parsed)).first;
 			}
-			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height });
+			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height,
+				readBool(instance, "collision", false) });
 		}
 	}
 

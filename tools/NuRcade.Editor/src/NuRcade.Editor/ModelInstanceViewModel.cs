@@ -46,6 +46,14 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
         }
     }
 
+    public bool Collision {
+        get => model.Collision;
+        set {
+            model.Collision = value;
+            changed();
+        }
+    }
+
     private static void ValidateCoordinate(double value, int bound)
     {
         if (!(value >= 0 && value < bound)) {

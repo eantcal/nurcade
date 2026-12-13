@@ -698,6 +698,65 @@ public sealed class WorldJsonDocumentServiceTests
     }
 
     [TestMethod]
+    public void EditorRoundTripsOptionalCollisionAndReportsItInLegacyExport()
+    {
+        var directory = Directory.CreateTempSubdirectory("nurcade-object-collision-");
+        try {
+            var input = Path.Combine(directory.FullName, "input.world.json");
+            var modern = Path.Combine(directory.FullName, "solid.world.json");
+            var legacy = Path.Combine(directory.FullName, "legacy.world.json");
+            var world = new WorldDocument {
+                Version = 3,
+                Grid = new WorldGridDefinition { Rows = 1, Columns = 1 },
+                Cells = [["00"]],
+                Columns = [new WorldColumn { XCell = 0.3, YCell = 0.5, Radius = 48, Height = 128, Texture = "01" }],
+                Models = [new WorldModelInstance { Asset = "triangle", XCell = 0.7, YCell = 0.5 }],
+                ModelAssets = new() {
+                    ["triangle"] = new WorldModelAsset {
+                        Texture = "01", Vertices = [[0,0,0,0,1,0,0,0], [1,0,0,0,1,0,1,0], [0,1,1,0,1,0,0,1]],
+                        Indices = [0,1,2]
+                    }
+                }
+            };
+            world.Blocks["00"] = new WorldBlockDefinition();
+            world.Textures["01"] = new WorldTextureDefinition { File = "stone.png" };
+            WorldJsonDocumentService.Save(world, input);
+
+            var editor = new MainWindowViewModel(loadDefaultWorld: false);
+            editor.LoadWorldJsonFrom(input);
+            Assert.IsFalse(editor.Columns.Single().Collision);
+            Assert.IsFalse(editor.Models.Single().Collision);
+            editor.Columns.Single().Collision = true;
+            editor.Models.Single().Collision = true;
+            editor.SaveWorldJsonTo(modern);
+            editor.LoadWorldJsonFrom(modern);
+            Assert.IsTrue(editor.Columns.Single().Collision);
+            Assert.IsTrue(editor.Models.Single().Collision);
+            CollectionAssert.AreEqual(new[] {
+                "World: 1 solid column(s) removed (movement collision).",
+                "World: 1 solid model(s) removed (movement collision)."
+            }, editor.DescribeWorldVersion2Omissions().ToArray());
+            editor.ExportWorldVersion2To(legacy);
+            var exported = WorldJsonDocumentService.Load(legacy);
+            Assert.IsTrue(exported.Success, string.Join(Environment.NewLine, exported.Errors));
+            Assert.AreEqual(2, exported.Document!.Version);
+            Assert.IsNull(exported.Document.Columns);
+            Assert.IsNull(exported.Document.Models);
+            Assert.IsNull(exported.Document.ModelAssets);
+
+            editor.Columns.Single().Collision = false;
+            editor.Models.Single().Collision = false;
+            editor.SaveWorldJsonTo(modern);
+            var disabled = JsonNode.Parse(File.ReadAllText(modern))!;
+            Assert.IsFalse(disabled["columns"]![0]!.AsObject().ContainsKey("collision"));
+            Assert.IsFalse(disabled["models"]![0]!.AsObject().ContainsKey("collision"));
+        }
+        finally {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void ShippedDemoWorldEditorRoundTripPreservesCellsAndTextureFiles()
     {
         var loaded = WorldJsonDocumentService.Load(DemoWorldPath());

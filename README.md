@@ -243,8 +243,8 @@ In the editor, select a map cell and choose **Columns → Add at selected cell**
 Edit X and Y in cell coordinates to move the column within the level. Radius
 and height are positive world units, and the texture is an opaque ID from
 **Library**. The column stands vertically at the floor height under its center.
-It appears in the 3D Map View and in OpenGL, with no collision or line-of-sight
-effect.
+It appears in the 3D Map View and in OpenGL. Enable **Collision** in the
+**Columns** table to block movement within its radius.
 
 Columns are saved in version 3 as a `columns` array inside their level, or at
 the root of a single-level world. **File → Export world as version 2** reports
@@ -255,7 +255,9 @@ the columns it removes.
 Open a world and select a map cell. In **Models**, choose **Import GLB at
 selected cell**, then edit **X**, **Y**, **Yaw (°)** and **Scale**. X and Y are
 cell coordinates, positive yaw is clockwise on the map, and scale is the
-height in cells. The model stands on the floor at its center and is decorative.
+height in cells. The model stands on the floor at its center. Enable
+**Collision** in the **Models** table to block movement at the model's
+horizontal bounds, which follow its yaw and scale.
 
 The importer reads a glTF 2.0 binary with one static triangle primitive and an
 embedded opaque base-color texture. It applies the scene node transform and
@@ -264,7 +266,9 @@ world to keep the relative texture paths. The 3D Map View and OpenGL display the
 model. A version 2 export lists and omits the model placements and geometry.
 
 Add **-IncludeAvocado** to the courtyard demo command above to see the imported
-Khronos Avocado in the north plaza near the column.
+Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
+enable movement collision for the courtyard objects. Placed objects default to
+decorative, and the version 2 export reports any solid objects it removes.
 
 ### Compare the demo elevator
 

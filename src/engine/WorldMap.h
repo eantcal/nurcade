@@ -32,6 +32,7 @@ struct WorldColumn {
 	int32_t radius;
 	int32_t height;
 	MapCell::TextureKey textureKey;
+	bool collision = false;
 };
 
 struct WorldModelVertex {
@@ -52,6 +53,7 @@ struct WorldModel {
 	double y;
 	double yawDegrees;
 	double height;
+	bool collision = false;
 };
 
 class WorldMap
@@ -240,11 +242,11 @@ public:
 	double floorHeightAt(double x, double y) const noexcept;
 	void setColumns(std::vector<WorldColumn> columns) { m_columns = std::move(columns); }
 	const std::vector<WorldColumn>& getColumns() const noexcept { return m_columns; }
-	void setModels(std::vector<WorldModel> models) { m_models = std::move(models); }
+	void setModels(std::vector<WorldModel> models);
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
-	// Test the actor's footprint along the whole move, including walls, doors and terrain edges.
+	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.
 	bool blocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
 
@@ -432,6 +434,15 @@ private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
 	bool isSolidAtCell(int row, int column) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
+	bool objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
+
+	struct ModelCollisionBounds {
+		Point2d origin;
+		Point2d minimum;
+		Point2d maximum;
+		double cosine;
+		double sine;
+	};
 
 	struct DoorRuntimeState {
 		double openAmount = 0.0;
@@ -475,6 +486,7 @@ private:
 	bool m_hasRampTerrain = false;
 	std::vector<WorldColumn> m_columns;
 	std::vector<WorldModel> m_models;
+	std::vector<ModelCollisionBounds> m_solidModelBounds;
 	int m_solidSegmentBlockCount = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <numbers>
 #include <stdexcept>
 
 
@@ -101,6 +102,34 @@ namespace {
 				|| wallBlocksPath(from, to, sw, nw, radius);
 		}
 	};
+
+	bool modelBoundsBlockPath(const CellBounds& bounds, Point2d from, Point2d to, double radius) noexcept
+	{
+		const Point2d nearest{
+			std::clamp(from.first, bounds.west, bounds.east),
+			std::clamp(from.second, bounds.north, bounds.south)
+		};
+		const auto offset = difference(from, nearest);
+		const auto distanceSquared = dot(offset, offset);
+		if (distanceSquared > radius * radius) {
+			return bounds.blocksPath(from, to, radius);
+		}
+
+		// If a mover starts overlapping the object, let it slide or move out.
+		const auto move = difference(to, from);
+		if (distanceSquared > 0) {
+			return dot(offset, move) < 0;
+		}
+		const std::array distances{
+			from.first - bounds.west, bounds.east - from.first,
+			from.second - bounds.north, bounds.south - from.second
+		};
+		const auto nearestEdge = *std::min_element(distances.begin(), distances.end());
+		return !((distances[0] == nearestEdge && move.first < 0)
+			|| (distances[1] == nearestEdge && move.first > 0)
+			|| (distances[2] == nearestEdge && move.second < 0)
+			|| (distances[3] == nearestEdge && move.second > 0));
+	}
 
 	CellBounds cellBounds(const WorldMap& map, int row, int col) noexcept
 	{
@@ -399,6 +428,54 @@ bool WorldMap::isSolidAtCell(int row, int column) const noexcept
 	return block->hasAnyCollidingSpan;
 }
 
+void WorldMap::setModels(std::vector<WorldModel> models)
+{
+	std::vector<ModelCollisionBounds> solidBounds;
+	for (const auto& model : models) {
+		if (!model.collision || model.mesh->indices.empty()) {
+			continue;
+		}
+		const auto pointAt = [&model](std::uint32_t index) -> Point2d {
+			const auto& position = model.mesh->vertices[index].position;
+			return { position[0] * model.height, position[2] * model.height };
+		};
+		auto minimum = pointAt(model.mesh->indices.front());
+		auto maximum = minimum;
+		for (const auto index : model.mesh->indices) {
+			const auto [x, y] = pointAt(index);
+			minimum.first = std::min(minimum.first, x);
+			minimum.second = std::min(minimum.second, y);
+			maximum.first = std::max(maximum.first, x);
+			maximum.second = std::max(maximum.second, y);
+		}
+		const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw) });
+	}
+	m_models = std::move(models);
+	m_solidModelBounds = std::move(solidBounds);
+}
+
+bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
+{
+	for (const auto& column : m_columns) {
+		const Point2d center{ column.x, column.y };
+		if (column.collision && wallBlocksPath(from, to, center, center, column.radius + radius)) {
+			return true;
+		}
+	}
+	for (const auto& model : m_solidModelBounds) {
+		const auto local = [&model](Point2d point) -> Point2d {
+			const auto [x, y] = difference(point, model.origin);
+			return { x * model.cosine + y * model.sine, -x * model.sine + y * model.cosine };
+		};
+		const CellBounds bounds{ model.minimum.first, model.maximum.first, model.minimum.second, model.maximum.second };
+		if (modelBoundsBlockPath(bounds, local(from), local(to), radius)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noexcept
 {
 	if (!insideWorld(*this, from) || !insideWorld(*this, to, radius)) {
@@ -412,7 +489,9 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noe
 			}
 		}
 	}
-	return solidWallSegmentBlocks(from, to, radius) || terrainStepBlocksMovement(from, to, radius);
+	return solidWallSegmentBlocks(from, to, radius)
+		|| objectBlocksMovement(from, to, radius)
+		|| terrainStepBlocksMovement(from, to, radius);
 }
 
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept

@@ -145,6 +145,64 @@ TEST(WorldMeshBuilderTests, BuildsACappedDecorativeColumnOnTheFloor)
     EXPECT_TRUE(map.getColumns().empty());
 }
 
+TEST(WorldMeshBuilderTests, SweepsActorFootprintsAgainstOptionalObjectCollision)
+{
+    std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 8, "rows": 8, "cellWidth": 100, "cellDepth": 100, "defaultWallHeight": 100},
+        "textures": {"01": {"file": "object.png"}},
+        "blocks": {"00": {}},
+        "cells": [
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"],
+          ["00","00","00","00","00","00","00","00"]
+        ],
+        "columns": [{"xCell": 2.5, "yCell": 2.5, "radius": 25, "height": 80,
+                     "texture": "01", "collision": true}],
+        "modelAssets": {"panel": {"texture": "01", "vertices": [
+          [-0.8,0,-0.15,0,1,0,0,0], [0.8,0,-0.15,0,1,0,1,0],
+          [-0.8,1,0.15,0,1,0,0,1], [0.8,1,0.15,0,1,0,1,1]
+        ], "indices": [0,1,2,2,1,3]}},
+        "models": [{"asset": "panel", "xCell": 5, "yCell": 5, "yawDegrees": 90,
+                    "scaleCells": 1, "collision": true}]
+    })";
+    WorldMap map;
+    const auto solid = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(solid.success) << ::testing::PrintToString(solid.errors);
+
+    EXPECT_TRUE(map.blocksMovement({ 180, 250 }, { 320, 250 }, 10));
+    EXPECT_TRUE(map.blocksMovement({ 320, 250 }, { 180, 250 }, 10));
+    EXPECT_TRUE(map.blocksMovement({ 180, 216 }, { 320, 216 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 180, 214 }, { 320, 214 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 215, 250 }, { 180, 250 }, 10));
+
+    // At 90 degrees the long dimension spans y=420..580 instead of x=420..580.
+    EXPECT_TRUE(map.blocksMovement({ 450, 575 }, { 550, 575 }, 10));
+    EXPECT_TRUE(map.blocksMovement({ 550, 575 }, { 450, 575 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 450, 594 }, { 550, 594 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 460, 400 }, { 460, 600 }, 10));
+    EXPECT_TRUE(map.blocksMovement({ 477, 500 }, { 550, 500 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 477, 500 }, { 450, 500 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 500, 500 }, { 550, 500 }, 10));
+    EXPECT_FALSE(map.blocksLineOfSight({ 180, 250 }, { 320, 250 }));
+    EXPECT_FALSE(map.blocksLineOfSight({ 450, 575 }, { 550, 575 }));
+
+    const std::string flag = R"(, "collision": true)";
+    for (auto position = world.find(flag); position != std::string::npos; position = world.find(flag, position)) {
+        world.erase(position, flag.size());
+    }
+    const auto passable = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(passable.success) << ::testing::PrintToString(passable.errors);
+    EXPECT_FALSE(map.blocksMovement({ 180, 250 }, { 320, 250 }, 10));
+    EXPECT_FALSE(map.blocksMovement({ 450, 575 }, { 550, 575 }, 10));
+}
+
 TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
 {
     const std::string world = R"({

@@ -53,6 +53,14 @@ public sealed class ColumnViewModel(WorldColumn column, EditorMapDocument docume
         }
     }
 
+    public bool Collision {
+        get => column.Collision;
+        set {
+            column.Collision = value;
+            changed();
+        }
+    }
+
     private static void ValidateCoordinate(double value, int bound)
     {
         if (!(value >= 0 && value < bound)) {

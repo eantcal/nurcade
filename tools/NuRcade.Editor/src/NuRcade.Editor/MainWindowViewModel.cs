@@ -2525,18 +2525,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             yield break;
         }
 
-        if (document.Columns.Count > 0) {
-            yield return $"World: {document.Columns.Count} decorative column(s) removed.";
-        }
-        if (document.Models.Count > 0) {
-            yield return $"World: {document.Models.Count} decorative model(s) removed.";
+        foreach (var message in DescribeObjectOmissions("World", document.Columns, document.Models)) {
+            yield return message;
         }
         foreach (var layer in document.Layers) {
-            if (layer.Models is { Count: > 0 } models) {
-                yield return $"Layer {layer.Id}: {models.Count} decorative model(s) removed.";
-            }
-            if (layer.Columns is { Count: > 0 } columns) {
-                yield return $"Layer {layer.Id}: {columns.Count} decorative column(s) removed.";
+            foreach (var message in DescribeObjectOmissions($"Layer {layer.Id}", layer.Columns ?? [], layer.Models ?? [])) {
+                yield return message;
             }
         }
 
@@ -2556,6 +2550,25 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             if (decorations > 0) {
                 yield return $"{blockLabel}: {decorations} decorative wall segment(s) removed.";
             }
+        }
+    }
+
+    private static IEnumerable<string> DescribeObjectOmissions(
+        string label, IReadOnlyList<WorldColumn> columns, IReadOnlyList<WorldModelInstance> models)
+    {
+        var solidColumns = columns.Count(column => column.Collision);
+        var solidModels = models.Count(model => model.Collision);
+        if (solidColumns > 0) {
+            yield return $"{label}: {solidColumns} solid column(s) removed (movement collision).";
+        }
+        if (columns.Count > solidColumns) {
+            yield return $"{label}: {columns.Count - solidColumns} decorative column(s) removed.";
+        }
+        if (solidModels > 0) {
+            yield return $"{label}: {solidModels} solid model(s) removed (movement collision).";
+        }
+        if (models.Count > solidModels) {
+            yield return $"{label}: {models.Count - solidModels} decorative model(s) removed.";
         }
     }
 

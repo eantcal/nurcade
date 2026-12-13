@@ -2473,7 +2473,7 @@
                             </WrapPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
                                 X and Y are map coordinates in cells. Positive yaw rotates clockwise in the map.
-                                Scale is the model height in cells.
+                                Scale is the model height in cells. Collision blocks movement at the rotated model bounds.
                             </TextBlock>
                             <DataGrid x:Name="ModelGrid" ItemsSource="{Binding Models}"
                                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
@@ -2484,6 +2484,7 @@
                                     <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Yaw (°)" Binding="{Binding YawDegrees, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, ValidatesOnExceptions=True}" />
+                                    <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>
@@ -2496,8 +2497,8 @@
                                         CommandParameter="{Binding ElementName=ColumnGrid, Path=SelectedItem}" />
                             </WrapPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
-                                Decorative columns on the current level. X and Y are map coordinates in cells.
-                                Radius and height are in world units. Use a texture ID from the Library tab.
+                                Columns on the current level. X and Y are map coordinates in cells.
+                                Radius and height are in world units. Collision blocks movement at the column radius.
                             </TextBlock>
                             <DataGrid x:Name="ColumnGrid" ItemsSource="{Binding Columns}"
                                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
@@ -2508,6 +2509,7 @@
                                     <DataGridTextColumn Header="Radius" Binding="{Binding Radius, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Height" Binding="{Binding Height, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Texture" Binding="{Binding Texture, ValidatesOnExceptions=True}" />
+                                    <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

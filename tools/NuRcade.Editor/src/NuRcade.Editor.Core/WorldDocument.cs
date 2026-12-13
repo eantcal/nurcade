@@ -84,6 +84,8 @@ public sealed record WorldModelInstance
     public double YCell { get; set; }
     public double YawDegrees { get; set; }
     public double ScaleCells { get; set; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Collision { get; set; }
 }
 
 public sealed record WorldColumn
@@ -95,6 +97,8 @@ public sealed record WorldColumn
     public int Radius { get; set; }
     public int Height { get; set; }
     public string Texture { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Collision { get; set; }
 }
 
 public sealed class WorldLayerTransition

@@ -5,7 +5,9 @@ param(
 
     [string] $DemoWorld = (Join-Path $PSScriptRoot '..\res\worlds\demo_embedded\demo.world.json'),
 
-    [switch] $IncludeAvocado
+    [switch] $IncludeAvocado,
+
+    [switch] $SolidObjects
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,6 +83,12 @@ if ($IncludeAvocado) {
         @{ asset = 'Avocado'; xCell = 3.6; yCell = 2.15; yawDegrees = 35; scaleCells = 0.76 }
     )
     $world.name = 'demo - Courtyard ramp, column and avocado'
+}
+if ($SolidObjects) {
+    $level.columns[0].collision = $true
+    if ($IncludeAvocado) {
+        $level.models[0].collision = $true
+    }
 }
 if (Test-Path -LiteralPath $OutputDirectory) {
     throw 'Choose a new directory for the courtyard ramp demo.'
