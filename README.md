@@ -284,23 +284,25 @@ falloff from up to 16 nearby lights per view. The first enabled light in a
 level casts shadows from opaque, static geometry. The shadow map is built
 when the level is loaded. The editor shows the light in the 3D Map View.
 
-### Courtyard and gallery furnishings
+### Furnished demo levels
 
-Run the following in PowerShell 7 from the repository root to try the
-Armory & Infirmary furnishings in OpenGL. The output directory must be new.
+Run the following in PowerShell 7 from the repository root to generate the
+furnished version 3 demo and play it in OpenGL. The output directory must be new.
 
 ```powershell
 $world = .\tests\New-DemoEnvironmentProps.ps1 -OutputDirectory .\out\courtyard-props
-.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe $world
+.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe --renderer=opengl $world
 ```
 
-The retro workstation and chair sit along the gallery near the player start.
-The cast-iron lamp casts warm light in the north courtyard near the stone
-column. Other levels have spaced columns and workstations, including three
-beside bookshelves in Library. The large north hall of **Legal Office** has
-nine chairs in a U around a workstation.
-The props have movement collision enabled.
-[Asset credits](tests/fixtures/environment-props/README.md)
+Armory & Infirmary has two lit lamps in the north courtyard and supply carts
+in the interior. The west and east rooms in Laboratory's south wing each have
+a ramp with a landing and a cool work light. Additional lights mark the north
+rooms. The courtyard ramp is still available.
+
+The demo adds book carts beside Library's reading areas, coolant pumps in
+Industrial Complex, a table inside the U of chairs in Legal Office, filing
+cabinets in Forbidden Archives, and transit cases in Blue Vault. Props have
+movement collision enabled. [Asset credits](tests/fixtures/environment-props/README.md)
 
 ### Compare the demo elevator
 

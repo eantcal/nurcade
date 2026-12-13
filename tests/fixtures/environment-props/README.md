@@ -1,6 +1,6 @@
-# Courtyard and gallery furnishings
+# Furnished demo levels
 
-The models and their base-color textures are adapted from assets released under
+The models in this table and their base-color textures are adapted from assets released under
 the [Poly Haven CC0 license](https://polyhaven.com/license).
 
 | Demo model | Source |
@@ -12,6 +12,11 @@ the [Poly Haven CC0 license](https://polyhaven.com/license).
 The source meshes use their glTF scene transforms. Each prop was prepared as
 one opaque GLB primitive with a 512-pixel base-color texture. The workstation
 shares an atlas between the laptop and the furniture. The nuRCADE editor
-imported these GLBs and generated the meshes in this folder. The placement
-manifest reuses those assets across the demo levels and records the warm
-point light on the courtyard lamp.
+imported these GLBs and generated the meshes in this folder.
+
+The work light, specimen analyzer, medical cart, book cart, coolant pump,
+conference table, archive cabinet and transit case are original low-poly
+models for nuRCADE. The editor imported all eight as single-primitive GLBs
+with the shared opaque base-color texture stored in facility-palette.png.
+The placement manifest records their locations, the lamps and work lights,
+and the two indoor ramp routes.
