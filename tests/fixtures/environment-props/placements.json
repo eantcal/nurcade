@@ -1,0 +1,35 @@
+[
+  {
+    "id": "street-lamp",
+    "placement": {
+      "asset": "Street lamp",
+      "xCell": 5.45,
+      "yCell": 1.6,
+      "yawDegrees": 0,
+      "scaleCells": 1.75,
+      "collision": true
+    }
+  },
+  {
+    "id": "retro-workstation",
+    "placement": {
+      "asset": "Retro workstation",
+      "xCell": 9.36,
+      "yCell": 7.8,
+      "yawDegrees": 180,
+      "scaleCells": 0.68,
+      "collision": true
+    }
+  },
+  {
+    "id": "blue-chair",
+    "placement": {
+      "asset": "Blue chair",
+      "xCell": 10.13,
+      "yCell": 7.17,
+      "yawDegrees": 0,
+      "scaleCells": 0.45,
+      "collision": true
+    }
+  }
+]

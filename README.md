@@ -270,6 +270,21 @@ Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
 enable movement collision for the courtyard objects. Placed objects default to
 decorative, and the version 2 export reports any solid objects it removes.
 
+### Courtyard and gallery furnishings
+
+Run the following in PowerShell 7 from the repository root to try the
+Armory & Infirmary furnishings in OpenGL. The output directory must be new.
+
+```powershell
+$world = .\tests\New-DemoEnvironmentProps.ps1 -OutputDirectory .\out\courtyard-props
+.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe $world
+```
+
+The retro workstation and chair sit along the gallery near the player start.
+The cast-iron lamp is in the north courtyard near the stone column. These
+props use static OpenGL materials and have movement collision enabled.
+[Asset credits](tests/fixtures/environment-props/README.md)
+
 ### Compare the demo elevator
 
 From the repository root, use PowerShell 7 to create a checkpoint at the
