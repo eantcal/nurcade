@@ -10,17 +10,6 @@
         "height": 0
       }
     },
-    "P": {
-      "name": "Roof corner pier",
-      "walls": [
-        {
-          "kind": "solid",
-          "texture": "81",
-          "top": 320,
-          "collision": true
-        }
-      ]
-    },
     "N": {
       "name": "Glass parapet, south",
       "walls": [
@@ -191,7 +180,7 @@
       "elevatorSymbol": "E",
       "rows": [
         "VVVVVVVVVVVVVVVV",
-        "VPNNNNNNNNNNNNPV",
+        "VVNNNNNNNNNNNNVV",
         "VWDDDDDDDDDDDDAV",
         "VWDDDDDDDDDDDDAV",
         "VWDDDDDDDDDDDDAV",
@@ -204,7 +193,7 @@
         "VWDDDDDDDDDDDDAV",
         "VWJEKDDDDDDDDDAV",
         "VWDBDDDDDDDDDDAV",
-        "VPSSSSSSSSSSSSPV",
+        "VVSSSSSSSSSSSSVV",
         "VVVVVVVVVVVVVVVV"
       ]
     }

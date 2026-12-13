@@ -27,10 +27,9 @@ images of both source models. Their atlas follows the same UV placement as
 the base color. OpenGL uses the green and blue channels for roughness and
 metallic response. The normal map uses the source OpenGL orientation.
 
-The rooftop's equirectangular panorama is Greg Zaal's
-[Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise), an asset
-under the same CC0 license. The panorama was retouched to remove visible road
-vehicles while preserving fixed structures and the original view. The
-rooftop glass texture is original to nuRCADE.
+The distant coastal panorama was generated for nuRCADE with ImageGen. It
+uses Greg Zaal's CC0 [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise)
+as a lighting and color reference. The view and terrain are a fictional
+recomposition. The rooftop glass texture is original to nuRCADE.
 
 The manifests record the upper floors, objects, lights, and ramp routes.

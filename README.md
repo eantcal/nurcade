@@ -304,7 +304,7 @@ All nine cabins use matching metal-lined walls and a single north-facing
 sliding door. The rooftop cabin has a concrete housing set into the deck.
 The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
-or down. The panorama is [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise).
+or down. The panorama is a distant coastal city below the terrace, with the sea at the horizon.
 
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)
