@@ -25,6 +25,7 @@ public sealed class WorldDocument
     public Dictionary<string, WorldBlockDefinition> Blocks { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
     public List<List<string>> Cells { get; set; } = [];
+    public List<WorldColumn>? Columns { get; set; }
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];
     public WorldGameGoal? GameGoal { get; set; }
@@ -60,6 +61,18 @@ public sealed class WorldLayerDefinition
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
     public List<List<string>> Cells { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
+    public List<WorldColumn>? Columns { get; set; }
+}
+
+public sealed record WorldColumn
+{
+    [JsonRequired]
+    public double XCell { get; set; }
+    [JsonRequired]
+    public double YCell { get; set; }
+    public int Radius { get; set; }
+    public int Height { get; set; }
+    public string Texture { get; set; } = string.Empty;
 }
 
 public sealed class WorldLayerTransition

@@ -19,6 +19,7 @@ struct WorldMeshVertex {
     float z;
     float u;
     float v;
+    float light = 1.0f;
 };
 
 struct WorldMeshDoorFace {
@@ -29,19 +30,20 @@ struct WorldMeshDoorFace {
     bool interior = false;
 };
 
-struct WorldMeshQuad {
-    static constexpr std::size_t kIndexCount = 6;
+struct WorldMeshSurface {
+    static constexpr std::size_t kQuadIndexCount = 6;
 
     MapCell::TextureKey textureKey;
     std::size_t firstIndex;
     bool cutout;
     std::optional<WorldMeshDoorFace> doorFace;
+    std::size_t indexCount = kQuadIndexCount;
 };
 
 struct WorldMesh {
     std::vector<WorldMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
-    std::vector<WorldMeshQuad> quads;
+    std::vector<WorldMeshSurface> surfaces;
 };
 
 class WorldMeshBuilder {

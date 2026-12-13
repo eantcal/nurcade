@@ -256,7 +256,7 @@ enum class ShadingDistance : GLint {
 };
 
 struct WorldDraw {
-    WorldMeshQuad quad;
+    WorldMeshSurface surface;
     float centerX;
     float centerZ;
     ShadingDistance shadingDistance;
@@ -302,7 +302,7 @@ DrawMaterial makeMaterial(
 struct BlendedDraw {
     float depth;
     DrawMaterial material;
-    std::variant<std::size_t, Billboard> geometry;
+    std::variant<WorldMeshSurface, Billboard> geometry;
 };
 
 struct ShaderProgram {
@@ -503,18 +503,22 @@ void linkWorldProgram(DrawResources& resources)
     constexpr auto vertexSource = R"(#version 330 core
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 uv;
+layout(location = 2) in float light;
 uniform mat4 worldToClip;
 uniform vec2 cameraXZ;
 out vec2 texcoord;
 out vec2 cameraOffset;
+out float surfaceLight;
 void main() {
     gl_Position = worldToClip * vec4(position, 1.0);
     texcoord = uv;
     cameraOffset = position.xz - cameraXZ;
+    surfaceLight = light;
 })";
     constexpr auto fragmentSource = R"(#version 330 core
 in vec2 texcoord;
 in vec2 cameraOffset;
+in float surfaceLight;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
 uniform int alphaMode;
@@ -570,8 +574,8 @@ void main() {
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
     }
-    if (brightness != 1.0 || inverseDepthShading > 0.0) {
-        float light = brightness;
+    if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0) {
+        float light = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) {
             light *= distanceLight();
         }
@@ -658,7 +662,7 @@ void main() {
     linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
 }
 
-WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshQuad& quad)
+WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshSurface& quad)
 {
     if (!quad.doorFace) {
         return { quad.textureKey, 0 };
@@ -714,6 +718,9 @@ void setVertexLayout(const OpenGLFunctions& gl)
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
         reinterpret_cast<const void*>(offsetof(WorldMeshVertex, u)));
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
+        reinterpret_cast<const void*>(offsetof(WorldMeshVertex, light)));
 }
 
 } // namespace
@@ -845,8 +852,8 @@ struct OpenGLRenderer::Impl {
         gl.bufferData(kElementArrayBuffer,
             mesh.indices.size() * sizeof(std::uint32_t), mesh.indices.data(), kStaticDraw);
         worldDraws.clear();
-        worldDraws.reserve(mesh.quads.size());
-        for (const auto& quad : mesh.quads) {
+        worldDraws.reserve(mesh.surfaces.size());
+        for (const auto& quad : mesh.surfaces) {
             const auto& first = mesh.vertices[mesh.indices[quad.firstIndex]];
             const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
             const auto distance = first.y == opposite.y ? ShadingDistance::Horizontal : ShadingDistance::Wall;
@@ -854,7 +861,7 @@ struct OpenGLRenderer::Impl {
         }
         // At equal depth, an opaque wall takes precedence over a transparent face.
         std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
-            return !draw.quad.cutout;
+            return !draw.surface.cutout;
         });
         world = &map;
     }
@@ -937,10 +944,10 @@ struct OpenGLRenderer::Impl {
         }
     }
 
-    void drawWall(std::size_t firstIndex)
+    void drawSurface(const WorldMeshSurface& surface)
     {
-        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(WorldMeshQuad::kIndexCount), GL_UNSIGNED_INT,
-            reinterpret_cast<const void*>(firstIndex * sizeof(std::uint32_t)));
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(surface.indexCount), GL_UNSIGNED_INT,
+            reinterpret_cast<const void*>(surface.firstIndex * sizeof(std::uint32_t)));
     }
 
     void bindSpriteBuffers()
@@ -1025,7 +1032,7 @@ struct OpenGLRenderer::Impl {
             }
             else {
                 gl.bindVertexArray(resources.vertexArray);
-                drawWall(std::get<std::size_t>(draw.geometry));
+                drawSurface(std::get<WorldMeshSurface>(draw.geometry));
             }
         }
         glDepthMask(GL_TRUE);
@@ -1077,9 +1084,9 @@ struct OpenGLRenderer::Impl {
                 : nullptr;
             const auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             bindMaterial(material);
-            drawWall(quad.firstIndex);
+            drawSurface(quad);
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
-                blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad.firstIndex });
+                blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad });
             }
         }
 

@@ -979,6 +979,36 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		}
 	}
 
+	std::vector<WorldColumn> decorativeColumns;
+	const auto columnObjects = worldNode.find("columns");
+	if (layer != &document && document.contains("columns")) {
+		result.errors.push_back("Layered worlds must declare columns inside each layer.");
+		return result;
+	}
+	if (columnObjects != worldNode.end()) {
+		if (result.version != 3 || !columnObjects->is_array()) {
+			result.errors.push_back("World columns must be an array and require world version 3.");
+			return result;
+		}
+		for (const auto& node : *columnObjects) {
+			const auto x = readDouble(node, "xCell", -1.0);
+			const auto y = readDouble(node, "yCell", -1.0);
+			WorldColumn column{};
+			if (!node.is_object() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
+				|| !readWorldHeight(node, "radius", column.radius) || column.radius <= 0
+				|| !readWorldHeight(node, "height", column.height) || column.height <= 0
+				|| !tryParseHexByte(readString(node, "texture", {}), column.textureKey)
+				|| !isMappedOpaqueTexture(column.textureKey)) {
+				result.errors.push_back("World column " + std::to_string(decorativeColumns.size() + 1)
+					+ " requires a center inside the grid, positive radius and height, and a mapped opaque texture.");
+				return result;
+			}
+			column.x = x * cellWidth;
+			column.y = y * cellDepth;
+			decorativeColumns.push_back(column);
+		}
+	}
+
 	if (!target.setCells(packedCells.data(), rows, columns)) {
 		result.errors.push_back("Failed to populate world map matrix.");
 		return result;
@@ -986,6 +1016,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 
 	target.resizeCell(cellWidth, cellDepth);
 	target.setRampTerrain(hasRampTerrain);
+	target.setColumns(std::move(decorativeColumns));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {
 		if (parsedPresent[blockId]) {

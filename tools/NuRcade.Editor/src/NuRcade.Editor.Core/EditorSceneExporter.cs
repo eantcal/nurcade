@@ -226,6 +226,7 @@ public static class EditorSceneExporter
             }
         };
         CopyPlayerWeapons(document.PlayerWeapons, clone.PlayerWeapons);
+        clone.Columns.AddRange(document.Columns.Select(column => column with { }));
 
         foreach (var row in document.Rows) {
             var clonedRow = new List<EditorMapCell>();
@@ -499,6 +500,7 @@ public static class EditorSceneExporter
             DefaultHorizonImage = layer.DefaultHorizonImage,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
+            Columns = layer.Columns?.Select(column => column with { }).ToList(),
             SpriteInstances = layer.SpriteInstances.ToList()
         };
     }

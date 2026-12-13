@@ -26,6 +26,14 @@
 
 /* -------------------------------------------------------------------------- */
 
+struct WorldColumn {
+	double x;
+	double y;
+	int32_t radius;
+	int32_t height;
+	MapCell::TextureKey textureKey;
+};
+
 class WorldMap
 {
 public:
@@ -209,6 +217,9 @@ public:
 	void setRampTerrain(bool enabled) noexcept { m_hasRampTerrain = enabled; }
 	bool hasRampTerrain() const noexcept { return m_hasRampTerrain; }
 	double groundHeightAt(double x, double y) const noexcept;
+	double floorHeightAt(double x, double y) const noexcept;
+	void setColumns(std::vector<WorldColumn> columns) { m_columns = std::move(columns); }
+	const std::vector<WorldColumn>& getColumns() const noexcept { return m_columns; }
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
 	// Test the actor's footprint along the whole move, including walls, doors and terrain edges.
@@ -440,6 +451,7 @@ private:
 	std::vector<std::string> m_doorKeyring;
 	bool m_hasBlockIds = false;
 	bool m_hasRampTerrain = false;
+	std::vector<WorldColumn> m_columns;
 	int m_solidSegmentBlockCount = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;

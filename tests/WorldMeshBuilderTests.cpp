@@ -11,16 +11,16 @@
 
 namespace {
 
-const WorldMeshQuad* findQuad(const WorldMesh& mesh, MapCell::TextureKey texture)
+const WorldMeshSurface* findQuad(const WorldMesh& mesh, MapCell::TextureKey texture)
 {
-    const auto found = std::find_if(mesh.quads.begin(), mesh.quads.end(),
-        [texture](const WorldMeshQuad& quad) { return quad.textureKey == texture; });
-    return found == mesh.quads.end() ? nullptr : &*found;
+    const auto found = std::find_if(mesh.surfaces.begin(), mesh.surfaces.end(),
+        [texture](const WorldMeshSurface& quad) { return quad.textureKey == texture; });
+    return found == mesh.surfaces.end() ? nullptr : &*found;
 }
 
 void expectVertex(
     const WorldMesh& mesh,
-    const WorldMeshQuad& quad,
+    const WorldMeshSurface& quad,
     std::size_t index,
     const WorldMeshVertex& expected)
 {
@@ -41,14 +41,14 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(34u, mesh.quads.size()); // Eight blocks with four faces, plus floor and ceiling.
-    ASSERT_EQ(mesh.quads.size() * 4, mesh.vertices.size());
-    ASSERT_EQ(mesh.quads.size() * WorldMeshQuad::kIndexCount, mesh.indices.size());
+    ASSERT_EQ(34u, mesh.surfaces.size()); // Eight blocks with four faces, plus floor and ceiling.
+    ASSERT_EQ(mesh.surfaces.size() * 4, mesh.vertices.size());
+    ASSERT_EQ(mesh.surfaces.size() * WorldMeshSurface::kQuadIndexCount, mesh.indices.size());
 
     constexpr std::array<std::uint32_t, 6> cornerOrder{ 0, 1, 2, 0, 2, 3 };
-    for (std::size_t i = 0; i < mesh.quads.size(); ++i) {
+    for (std::size_t i = 0; i < mesh.surfaces.size(); ++i) {
         const auto firstIndex = i * cornerOrder.size();
-        EXPECT_EQ(firstIndex, mesh.quads[i].firstIndex);
+        EXPECT_EQ(firstIndex, mesh.surfaces[i].firstIndex);
         for (std::size_t j = 0; j < cornerOrder.size(); ++j) {
             EXPECT_EQ(i * 4 + cornerOrder[j], mesh.indices[firstIndex + j]);
         }
@@ -73,6 +73,41 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
 }
 
+TEST(WorldMeshBuilderTests, BuildsACappedDecorativeColumnOnTheFloor)
+{
+    const std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 2, "rows": 1, "cellWidth": 64, "cellDepth": 96, "defaultWallHeight": 96},
+        "textures": {"01": {"file": "floor.png"},"02": {"file": "stone.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 16}}},
+        "cells": [["00", "00"]],
+        "columns": [{"xCell": 1.25, "yCell": 0.5, "radius": 12, "height": 40, "texture": "02"}]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    ASSERT_EQ(1u, map.getColumns().size());
+    EXPECT_FALSE(map.isSolidAtWorld(80, 48));
+
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    ASSERT_EQ(4u, mesh.surfaces.size());
+    const auto& sides = mesh.surfaces[2];
+    const auto& caps = mesh.surfaces[3];
+    EXPECT_EQ(0x02, sides.textureKey);
+    EXPECT_EQ(0x02, caps.textureKey);
+    EXPECT_EQ(24u * 6, sides.indexCount);
+    EXPECT_EQ(24u * 6, caps.indexCount);
+    expectVertex(mesh, sides, 0, { 92, 16, 48, 1, 1 });
+    expectVertex(mesh, sides, 1, { 92, 56, 48, 1, 0 });
+    expectVertex(mesh, sides, sides.indexCount - 1, { 92, 16, 48, 0, 1 });
+    expectVertex(mesh, caps, 0, { 80, 56, 48, 0.5f, 0.5f });
+    expectVertex(mesh, caps, caps.indexCount / 2, { 80, 16, 48, 0.5f, 0.5f });
+
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(opaqueRoom::kWorld, map).success);
+    EXPECT_TRUE(map.getColumns().empty());
+}
+
 TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
 {
     const std::string world = R"({
@@ -95,15 +130,15 @@ TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
     EXPECT_FALSE(map.isSolidAtWorld(96, 144));
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(2u, mesh.quads.size());
-    EXPECT_EQ(0x01, mesh.quads[0].textureKey);
-    EXPECT_FALSE(mesh.quads[0].cutout);
-    expectVertex(mesh, mesh.quads[0], 0, { 80, 4, 120, 0, 1 });
-    expectVertex(mesh, mesh.quads[0], 1, { 112, 4, 168, 1, 1 });
-    expectVertex(mesh, mesh.quads[0], 2, { 112, 80, 168, 1, 0 });
-    expectVertex(mesh, mesh.quads[1], 0, { 80, 4, 120, 0, 1 });
-    expectVertex(mesh, mesh.quads[1], 1, { 80, 80, 120, 0, 0 });
-    expectVertex(mesh, mesh.quads[1], 2, { 112, 80, 168, 1, 0 });
+    ASSERT_EQ(2u, mesh.surfaces.size());
+    EXPECT_EQ(0x01, mesh.surfaces[0].textureKey);
+    EXPECT_FALSE(mesh.surfaces[0].cutout);
+    expectVertex(mesh, mesh.surfaces[0], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.surfaces[0], 1, { 112, 4, 168, 1, 1 });
+    expectVertex(mesh, mesh.surfaces[0], 2, { 112, 80, 168, 1, 0 });
+    expectVertex(mesh, mesh.surfaces[1], 0, { 80, 4, 120, 0, 1 });
+    expectVertex(mesh, mesh.surfaces[1], 1, { 80, 80, 120, 0, 0 });
+    expectVertex(mesh, mesh.surfaces[1], 2, { 112, 80, 168, 1, 0 });
 
     auto invalidWorld = world;
     invalidWorld.replace(invalidWorld.find("\"version\": 3"), 12, "\"version\": 2");
@@ -197,7 +232,7 @@ TEST(WorldMeshBuilderTests, HonorsWallHeightsAndMarksCutouts)
     map.setBlockId(0, 0, 1);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(5u, mesh.quads.size());
+    ASSERT_EQ(5u, mesh.surfaces.size());
     const auto* cutoutQuad = findQuad(mesh, 0x03);
     ASSERT_NE(nullptr, cutoutQuad);
     EXPECT_TRUE(cutoutQuad->cutout);
@@ -250,13 +285,13 @@ TEST(WorldMeshBuilderTests, CapsOnlyExposedSolidUndersides)
     map.setBlockId(0, 2, 3);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    const auto isUnderside = [&](const WorldMeshQuad& quad) {
+    const auto isUnderside = [&](const WorldMeshSurface& quad) {
         return quad.textureKey == 0x01
             && mesh.vertices[mesh.indices[quad.firstIndex]].y == 64
             && mesh.vertices[mesh.indices[quad.firstIndex + 2]].y == 64;
     };
-    ASSERT_EQ(1, std::count_if(mesh.quads.begin(), mesh.quads.end(), isUnderside));
-    const auto underside = std::find_if(mesh.quads.begin(), mesh.quads.end(), isUnderside);
+    ASSERT_EQ(1, std::count_if(mesh.surfaces.begin(), mesh.surfaces.end(), isUnderside));
+    const auto underside = std::find_if(mesh.surfaces.begin(), mesh.surfaces.end(), isUnderside);
     expectVertex(mesh, *underside, 0, { 0, 64, 0, 0, 0 });
     expectVertex(mesh, *underside, 1, { 64, 64, 0, 1, 0 });
     expectVertex(mesh, *underside, 2, { 64, 64, 64, 1, 1 });
@@ -284,9 +319,9 @@ TEST(WorldMeshBuilderTests, RetainsDoorFacesForRuntimeMaterials)
     map.setBlockId(0, 1, 1);
 
     const auto mesh = WorldMeshBuilder{}.build(map);
-    ASSERT_EQ(2u, mesh.quads.size());
-    const auto& outside = mesh.quads[0];
-    const auto& inside = mesh.quads[1];
+    ASSERT_EQ(2u, mesh.surfaces.size());
+    const auto& outside = mesh.surfaces[0];
+    const auto& inside = mesh.surfaces[1];
     ASSERT_TRUE(outside.doorFace);
     ASSERT_TRUE(inside.doorFace);
     EXPECT_EQ(outside.textureKey, MapCell::TRANSPARENT_TEXTURE_KEY);

@@ -195,6 +195,23 @@ public static class WorldPreview3DBuilder
             }
         }
 
+        if (layers.ShowWalls) {
+            foreach (var column in document.ActiveColumns) {
+                var row = (int)Math.Floor(column.YCell);
+                var col = (int)Math.Floor(column.XCell);
+                if (document.CellAt(row, col) is not { } cell) {
+                    continue;
+                }
+                var block = ResolveBlock(document, cell, defaultWallHeight);
+                var floor = (block.Floor?.Height ?? 0)
+                    + (block.Ramp?.HeightOffset(column.XCell - col, column.YCell - row) ?? 0);
+                var geometry = BuildColumn(column, document, floor, defaultWallHeight,
+                    materials.Surface(column.Texture, 0, Colors.Gray, 1.0));
+                model.Children.Add(geometry);
+                hitTargets[geometry] = WorldPreview3DHitTarget.Cell(row, col, "column");
+            }
+        }
+
         if (layers.ShowPlayer) {
             var playerRow = (int)Math.Floor(document.PlayerStart.YCell);
             var playerCol = (int)Math.Floor(document.PlayerStart.XCell);
@@ -236,6 +253,76 @@ public static class WorldPreview3DBuilder
                 + $"{materials.ResolvedTextureCount} textured material(s), "
                 + $"{selectionHighlightCount} selection highlight(s)",
             hitTargets);
+    }
+
+    private static GeometryModel3D BuildColumn(
+        WorldColumn column, EditorMapDocument document, double floor, int defaultWallHeight, Material material)
+    {
+        const int sides = 24;
+        var mesh = new MeshGeometry3D();
+        var bottom = NormalizeHeight(floor, defaultWallHeight);
+        var top = NormalizeHeight(floor + column.Height, defaultWallHeight);
+        var centerX = column.XCell * CellSize;
+        var centerZ = column.YCell * CellSize;
+        var radiusX = (double)column.Radius / document.CellWidth * CellSize;
+        var radiusZ = (double)column.Radius / document.CellHeight * CellSize;
+        var ring = Enumerable.Range(0, sides)
+            .Select(i => Math.Tau * i / sides)
+            .Select(angle => (X: Math.Cos(angle), Z: Math.Sin(angle)))
+            .ToArray();
+
+        for (var i = 0; i <= sides; ++i) {
+            var (x, z) = ring[i % sides];
+            var u = 1.0 - (double)i / sides;
+            var normal = new Vector3D(x / radiusX, 0, z / radiusZ);
+            normal.Normalize();
+            mesh.Positions.Add(new Point3D(centerX + radiusX * x, bottom, centerZ + radiusZ * z));
+            mesh.Positions.Add(new Point3D(centerX + radiusX * x, top, centerZ + radiusZ * z));
+            mesh.Normals.Add(normal);
+            mesh.Normals.Add(normal);
+            mesh.TextureCoordinates.Add(new Point(u, 1));
+            mesh.TextureCoordinates.Add(new Point(u, 0));
+        }
+        for (var i = 0; i < sides; ++i) {
+            var v = i * 2;
+            AddFace(v, v + 1, v + 3);
+            AddFace(v, v + 3, v + 2);
+        }
+
+        AddCap(top, 1);
+        AddCap(bottom, -1);
+        return new GeometryModel3D(mesh, material);
+
+        void AddFace(int first, int second, int third)
+        {
+            mesh.TriangleIndices.Add(first);
+            mesh.TriangleIndices.Add(second);
+            mesh.TriangleIndices.Add(third);
+        }
+
+        void AddCap(double height, int direction)
+        {
+            var center = mesh.Positions.Count;
+            var normal = new Vector3D(0, direction, 0);
+            mesh.Positions.Add(new Point3D(centerX, height, centerZ));
+            mesh.TextureCoordinates.Add(new Point(0.5, 0.5));
+            mesh.Normals.Add(normal);
+            foreach (var (x, z) in ring) {
+                mesh.Positions.Add(new Point3D(centerX + radiusX * x, height, centerZ + radiusZ * z));
+                mesh.TextureCoordinates.Add(new Point(0.5 + 0.5 * x, 0.5 + 0.5 * z));
+                mesh.Normals.Add(normal);
+            }
+            for (var i = 0; i < sides; ++i) {
+                var current = center + 1 + i;
+                var next = center + 1 + (i + 1) % sides;
+                if (direction > 0) {
+                    AddFace(center, next, current);
+                }
+                else {
+                    AddFace(center, current, next);
+                }
+            }
+        }
     }
 
     private static void AddLights(Model3DGroup model)

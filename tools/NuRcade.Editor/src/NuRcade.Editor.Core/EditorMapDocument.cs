@@ -22,6 +22,10 @@ public sealed class EditorMapDocument
     public Dictionary<string, WorldBlockDefinition> Blocks { get; } =
         new(StringComparer.OrdinalIgnoreCase);
     public List<WorldLayerDefinition> Layers { get; } = [];
+    public List<WorldColumn> Columns { get; } = [];
+    public WorldLayerDefinition? ActiveLayer => Layers.FirstOrDefault(layer =>
+        string.Equals(layer.Id, ActiveLayerId, StringComparison.OrdinalIgnoreCase)) ?? Layers.FirstOrDefault();
+    public IReadOnlyList<WorldColumn> ActiveColumns => ActiveLayer is { } layer ? layer.Columns ?? [] : Columns;
     public List<WorldLayerTransition> LayerTransitions { get; } = [];
     public WorldGameGoal? GameGoal { get; set; }
     public string? ActiveLayerId { get; set; }

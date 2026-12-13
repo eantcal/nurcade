@@ -335,7 +335,12 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 
 double WorldMap::groundHeightAt(double x, double y) const noexcept
 {
-	if (!m_hasRampTerrain || x < 0.0 || y < 0.0 || x >= getMaxX() || y >= getMaxY()) {
+	return m_hasRampTerrain ? floorHeightAt(x, y) : 0.0;
+}
+
+double WorldMap::floorHeightAt(double x, double y) const noexcept
+{
+	if (!(x >= 0.0 && y >= 0.0 && x < getMaxX() && y < getMaxY())) {
 		return 0.0;
 	}
 	const auto u = x / getCellDx();

@@ -106,8 +106,15 @@ public static class LegacyWorldConverter
             world.Cells.Add(rowIds);
         }
 
+        if (!exportVersion2 && map.Layers.Count == 0 && map.Columns.Count > 0) {
+            world.Columns = map.Columns.Select(column => column with { }).ToList();
+        }
         foreach (var layer in map.Layers) {
-            world.Layers.Add(CloneLayer(layer));
+            var clone = CloneLayer(layer);
+            if (exportVersion2) {
+                clone.Columns = null;
+            }
+            world.Layers.Add(clone);
         }
 
         foreach (var transition in map.LayerTransitions) {
@@ -136,7 +143,9 @@ public static class LegacyWorldConverter
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 })
+        map.Columns.Count > 0
+        || map.Layers.Any(layer => layer.Columns is { Count: > 0 })
+        || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 })
             ? 3 : map.WorldVersion;
 
     public static EditorMapDocument ToEditorMap(WorldDocument world, string? sourcePath = null)
@@ -171,6 +180,9 @@ public static class LegacyWorldConverter
         };
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
+        if (world.Columns is { } columns) {
+            map.Columns.AddRange(columns.Select(column => column with { }));
+        }
         foreach (var layer in world.Layers) {
             map.Layers.Add(CloneLayer(layer));
         }
@@ -409,6 +421,7 @@ public static class LegacyWorldConverter
             DefaultHorizonImage = layer.DefaultHorizonImage,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
+            Columns = layer.Columns is { Count: > 0 } ? layer.Columns.Select(column => column with { }).ToList() : null,
             SpriteInstances = layer.SpriteInstances.Select(CloneSpriteInstance).ToList()
         };
     }

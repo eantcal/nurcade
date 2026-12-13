@@ -73,6 +73,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public ObservableCollection<string> ValidationMessages { get; } = [];
     public ObservableCollection<LayerConnectionOptionViewModel> SelectedCellLayerConnections { get; } = [];
     public ObservableCollection<TextureChoiceViewModel> TextureChoices { get; } = [];
+    public ObservableCollection<ColumnViewModel> Columns { get; } = [];
+    public RelayCommand AddColumnCommand { get; }
+    public RelayCommand RemoveColumnCommand { get; }
     public ObservableCollection<string> LayerModes { get; } =
     [
         "Walls",
@@ -628,6 +631,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         LoadActiveLayerSprites(layer);
+        RefreshColumns();
         RefreshSpriteCellMembership();
         SelectedCell = Cells.FirstOrDefault();
         RefreshPlayerCellMarkers();
@@ -1959,6 +1963,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             ClearSelectedCellWallsCommand.RaiseCanExecuteChanged();
             ClearSelectedCellSurfacesCommand.RaiseCanExecuteChanged();
             AddSpriteToSelectedCellCommand.RaiseCanExecuteChanged();
+            AddColumnCommand.RaiseCanExecuteChanged();
             AddItemToSelectedCellCommand.RaiseCanExecuteChanged();
             PlacePlayerAtSelectedCellCommand.RaiseCanExecuteChanged();
             SetSelectedCellAsGameGoalCommand.RaiseCanExecuteChanged();
@@ -2228,6 +2233,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OpenWorldJsonCommand = new RelayCommand(_ => OpenWorldJson());
         SaveWorldJsonAsCommand = new RelayCommand(_ => SaveWorldJsonAs(), _ => Document is not null);
         ExportWorldVersion2Command = new RelayCommand(_ => ExportWorldVersion2(), _ => Document is not null);
+        AddColumnCommand = new RelayCommand(_ => AddColumn(),
+            _ => SelectedCell is not null && Document?.TextureMap.Keys.Any(key => key is not (0 or 0xff)) == true);
+        RemoveColumnCommand = new RelayCommand(
+            item => RemoveColumn((ColumnViewModel)item!), item => item is ColumnViewModel);
         SaveAllOpenJsonFilesCommand = new RelayCommand(
             _ => SaveAllOpenJsonFiles(),
             _ => Document is not null || m_spriteMetadata is not null || m_weaponMetadata is not null);
@@ -2506,6 +2515,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         if (Document is not { } document) {
             yield break;
+        }
+
+        if (document.Columns.Count > 0) {
+            yield return $"World: {document.Columns.Count} decorative column(s) removed.";
+        }
+        foreach (var layer in document.Layers) {
+            if (layer.Columns is { Count: > 0 } columns) {
+                yield return $"Layer {layer.Id}: {columns.Count} decorative column(s) removed.";
+            }
         }
 
         foreach (var (id, block) in document.Blocks) {
@@ -3082,6 +3100,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
         RefreshTextureChoices();
         RefreshBlockPalette();
+        RefreshColumns();
 
         MapSummary = $"{Document.ColumnCount} x {Document.RowCount} cells";
         TextureSummary = $"{Document.TextureMap.Count} texture mappings";
@@ -5101,6 +5120,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             DefaultHorizonImage = layer.DefaultHorizonImage,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
+            Columns = layer.Columns?.Select(column => column with { }).ToList(),
             SpriteInstances = layer.SpriteInstances.Select(CloneSprite).ToList()
         };
     }
@@ -5329,10 +5349,61 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
     }
 
+    private void RefreshColumns()
+    {
+        Columns.Clear();
+        if (Document is not { } document) {
+            return;
+        }
+
+        foreach (var column in document.ActiveColumns) {
+            Columns.Add(new ColumnViewModel(column, document, SchedulePreview3DRefresh));
+        }
+        AddColumnCommand.RaiseCanExecuteChanged();
+    }
+
+    private void AddColumn()
+    {
+        if (Document is not { } document || SelectedCell is not { } cell) {
+            return;
+        }
+        var fallback = document.TextureMap.Keys.FirstOrDefault(key => key is not (0 or 0xff));
+        if (fallback == 0) {
+            return;
+        }
+
+        var floor = cell.Cell.Fields.FloorTexture;
+        var key = floor is not (0 or 0xff) && document.TextureMap.ContainsKey(floor) ? floor : fallback;
+        var column = new WorldColumn {
+            XCell = cell.Column + 0.5,
+            YCell = cell.Row + 0.5,
+            Radius = Math.Max(1, Math.Min(document.CellWidth, document.CellHeight) / 5),
+            Height = document.CellHeight,
+            Texture = key.ToString("x2")
+        };
+        var columns = document.ActiveLayer is { } layer ? layer.Columns ??= [] : document.Columns;
+        columns.Add(column);
+        Columns.Add(new ColumnViewModel(column, document, SchedulePreview3DRefresh));
+        SchedulePreview3DRefresh();
+    }
+
+    private void RemoveColumn(ColumnViewModel item)
+    {
+        var index = Columns.IndexOf(item);
+        if (Document is not { } document || index < 0) {
+            return;
+        }
+        var columns = document.ActiveLayer is { } layer ? layer.Columns! : document.Columns;
+        columns.RemoveAt(index);
+        Columns.RemoveAt(index);
+        SchedulePreview3DRefresh();
+    }
+
     private void RefreshTextureChoices()
     {
         TextureChoices.Clear();
         TextureChoices.Add(new TextureChoiceViewModel(string.Empty, "(none)", null));
+        AddColumnCommand.RaiseCanExecuteChanged();
         foreach (var texture in Textures.OrderBy(texture => texture.Asset.Key)) {
             var key = TextureKey(texture.Asset.Key);
             TextureChoices.Add(new TextureChoiceViewModel(

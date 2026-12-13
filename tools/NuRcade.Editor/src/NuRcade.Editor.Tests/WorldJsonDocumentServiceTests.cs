@@ -636,6 +636,68 @@ public sealed class WorldJsonDocumentServiceTests
     }
 
     [TestMethod]
+    public void EditorSavesColumnsWithTheirLevelAndOmitsThemInVersionTwo()
+    {
+        var directory = Directory.CreateTempSubdirectory("nurcade-column-");
+        try {
+            var sourcePath = Path.Combine(directory.FullName, "room.world.json");
+            var modernPath = Path.Combine(directory.FullName, "room-v3.world.json");
+            var legacyPath = Path.Combine(directory.FullName, "room-v2.world.json");
+            var world = new WorldDocument {
+                Grid = new WorldGridDefinition { Rows = 1, Columns = 1 },
+                ActiveLayer = "court",
+                Layers = [
+                    new WorldLayerDefinition { Id = "court", Cells = [["00"]] },
+                    new WorldLayerDefinition { Id = "hall", Cells = [["00"]] }
+                ]
+            };
+            world.Textures["01"] = new WorldTextureDefinition { File = "floor.png" };
+            world.Textures["02"] = new WorldTextureDefinition { File = "stone.png" };
+            world.Blocks["00"] = new WorldBlockDefinition { Floor = new WorldSurface { Texture = "01", Height = 12 } };
+            WorldJsonDocumentService.Save(world, sourcePath);
+
+            var editor = new MainWindowViewModel(loadDefaultWorld: false);
+            editor.LoadWorldJsonFrom(sourcePath);
+            Assert.IsTrue(editor.AddColumnCommand.CanExecute(null));
+            editor.AddColumnCommand.Execute(null);
+            var column = editor.Columns.Single();
+            column.XCell = 0.25;
+            column.Height = 320;
+            column.Texture = "02";
+            Assert.IsTrue(editor.Preview3DHitTargets.Values.Any(target => target.Face == "column"));
+            editor.SelectedWorldLayer = editor.WorldLayers[1];
+            Assert.HasCount(0, editor.Columns);
+            CollectionAssert.AreEqual(new[] { "Layer court: 1 decorative column(s) removed." },
+                editor.DescribeWorldVersion2Omissions().ToArray());
+            editor.SaveWorldJsonTo(modernPath);
+            editor.ExportWorldVersion2To(legacyPath);
+
+            var modern = WorldJsonDocumentService.Load(modernPath);
+            var legacy = WorldJsonDocumentService.Load(legacyPath);
+            Assert.IsTrue(modern.Success, string.Join(Environment.NewLine, modern.Errors));
+            Assert.IsTrue(legacy.Success, string.Join(Environment.NewLine, legacy.Errors));
+            Assert.AreEqual(3, modern.Document!.Version);
+            Assert.IsNull(modern.Document.Columns);
+            var saved = modern.Document.Layers[0].Columns!.Single();
+            Assert.AreEqual(0.25, saved.XCell);
+            Assert.AreEqual(320, saved.Height);
+            Assert.AreEqual("02", saved.Texture);
+            Assert.IsNull(modern.Document.Layers[1].Columns);
+            Assert.AreEqual(2, legacy.Document!.Version);
+            Assert.IsTrue(legacy.Document.Layers.All(layer => layer.Columns is null));
+
+            editor.LoadWorldJsonFrom(modernPath);
+            editor.SelectedWorldLayer = editor.WorldLayers[0];
+            Assert.AreEqual(320, editor.Columns.Single().Height);
+            editor.RemoveColumnCommand.Execute(editor.Columns.Single());
+            Assert.HasCount(0, editor.Document!.ActiveColumns);
+        }
+        finally {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void ShippedDemoWorldEditorRoundTripPreservesCellsAndTextureFiles()
     {
         var loaded = WorldJsonDocumentService.Load(DemoWorldPath());

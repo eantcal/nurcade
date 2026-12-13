@@ -234,6 +234,21 @@ $world = .\tests\New-DemoCourtyardRamp.ps1 -OutputDirectory .\out\courtyard-ramp
 
 Head north from the starting point and turn west through the first wooden
 opening. The ramp has a landing and can be crossed in either direction.
+Cross the ramp, then follow the outer wall north into the plaza with the stone
+column.
+
+### Decorative columns
+
+In the editor, select a map cell and choose **Columns → Add at selected cell**.
+Edit X and Y in cell coordinates to move the column within the level. Radius
+and height are positive world units, and the texture is an opaque ID from
+**Library**. The column stands vertically at the floor height under its center.
+It appears in the 3D Map View and in OpenGL, with no collision or line-of-sight
+effect.
+
+Columns are saved in version 3 as a `columns` array inside their level, or at
+the root of a single-level world. **File → Export world as version 2** reports
+the columns it removes.
 
 ### Compare the demo elevator
 

@@ -86,7 +86,8 @@ public static class WorldJsonDocumentService
 
     public static void Save(WorldDocument document, string path)
     {
-        if (document.Version == 3 || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
+        if (document.Version == 3 || document.Columns is not null || document.Layers.Any(layer => layer.Columns is not null)
+            || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
             var errors = new List<string>();
             Validate(document, errors);
             if (errors.Count != 0) {
@@ -160,6 +161,11 @@ public static class WorldJsonDocumentService
             "World",
             errors);
 
+        if (document.Layers.Count > 0 && document.Columns is not null) {
+            errors.Add("Layered worlds must declare columns inside each layer.");
+        }
+        ValidateColumns(document, document.Columns, document.Grid, "World", errors);
+
         var layerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var layer in document.Layers) {
             if (string.IsNullOrWhiteSpace(layer.Id)) {
@@ -172,6 +178,7 @@ public static class WorldJsonDocumentService
             }
 
             ValidateBackgroundMusic(layer.BackgroundMusic, $"Layer '{layer.Id}'", errors);
+            ValidateColumns(document, layer.Columns, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
 
             if (layer.Brightness is < 0.05 or > 2.0) {
                 errors.Add($"Layer '{layer.Id}' brightness must be between 0.05 and 2.0.");
@@ -220,6 +227,33 @@ public static class WorldJsonDocumentService
         }
         else if (document.GameGoal is not null) {
             errors.Add("Game goal requires a layered world.");
+        }
+    }
+
+    private static void ValidateColumns(
+        WorldDocument document,
+        List<WorldColumn>? columns,
+        WorldGridDefinition grid,
+        string label,
+        List<string> errors)
+    {
+        if (columns is null) {
+            return;
+        }
+        if (document.Version != 3) {
+            errors.Add($"{label} columns require world version 3.");
+        }
+        for (var index = 0; index < columns.Count; ++index) {
+            var column = columns[index];
+            if (column is null || !(column.XCell >= 0 && column.XCell < grid.Columns
+                                    && column.YCell >= 0 && column.YCell < grid.Rows)
+                || column.Radius <= 0 || column.Height <= 0
+                || column.Texture?.Length != 2
+                || !byte.TryParse(column.Texture, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+                || key is 0 or 0xff || !document.Textures.TryGetValue(column.Texture, out var texture)
+                || (string.IsNullOrWhiteSpace(texture.File) && string.IsNullOrWhiteSpace(texture.Name))) {
+                errors.Add($"{label} column {index + 1} needs a center inside the grid, positive radius and height, and a mapped opaque texture.");
+            }
         }
     }
 

@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -43,7 +44,7 @@ void appendQuad(
     }
 
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.quads.push_back({ texture, mesh.indices.size(), cutout, doorFace });
+    mesh.surfaces.push_back({ texture, mesh.indices.size(), cutout, doorFace });
     mesh.vertices.insert(mesh.vertices.end(), vertices.begin(), vertices.end());
     mesh.indices.insert(mesh.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
 }
@@ -234,6 +235,63 @@ void appendWallSegment(WorldMesh& mesh, const CellBounds& bounds, const nu::rcad
     appendQuad(mesh, segment.textureKey, corners);
 }
 
+void appendColumn(WorldMesh& mesh, const WorldMap& map, const WorldColumn& column)
+{
+    constexpr std::uint32_t sides = 24;
+    constexpr std::uint32_t vertexCount = 2 * (sides + 1) + 2 * (sides + 1);
+    if (mesh.vertices.size() > (std::numeric_limits<std::uint32_t>::max)() - (vertexCount - 1)) {
+        throw std::length_error("World mesh exceeds 32-bit vertex indices.");
+    }
+
+    const auto x = static_cast<float>(column.x);
+    const auto z = static_cast<float>(column.y);
+    const auto radius = static_cast<float>(column.radius);
+    const auto bottom = static_cast<float>(map.floorHeightAt(column.x, column.y));
+    const auto top = bottom + static_cast<float>(column.height);
+    const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+    const auto firstSideIndex = mesh.indices.size();
+    std::array<std::array<float, 2>, sides> ring{};
+    for (std::uint32_t i = 0; i < sides; ++i) {
+        const auto angle = 2.0f * std::numbers::pi_v<float> * i / sides;
+        ring[i] = { std::cos(angle), std::sin(angle) };
+    }
+
+    // Duplicate the seam vertices to wrap the texture once around the column.
+    for (std::uint32_t i = 0; i <= sides; ++i) {
+        const auto [nx, nz] = ring[i % sides];
+        const auto u = 1.0f - static_cast<float>(i) / sides;
+        const auto light = 0.68f + 0.32f * (std::max)(0.0f, -0.8f * nx - 0.6f * nz);
+        mesh.vertices.push_back({ x + radius * nx, bottom, z + radius * nz, u, 1, light });
+        mesh.vertices.push_back({ x + radius * nx, top, z + radius * nz, u, 0, light });
+    }
+    for (std::uint32_t i = 0; i < sides; ++i) {
+        const auto v = base + 2 * i;
+        mesh.indices.insert(mesh.indices.end(), { v, v + 1, v + 3, v, v + 3, v + 2 });
+    }
+    mesh.surfaces.push_back({ column.textureKey, firstSideIndex, false, {}, mesh.indices.size() - firstSideIndex });
+
+    const auto firstCapIndex = mesh.indices.size();
+    for (const auto capHeight : { top, bottom }) {
+        const auto center = static_cast<std::uint32_t>(mesh.vertices.size());
+        mesh.vertices.push_back({ x, capHeight, z, 0.5f, 0.5f });
+        for (const auto& [nx, nz] : ring) {
+            mesh.vertices.push_back({ x + radius * nx, capHeight, z + radius * nz,
+                0.5f + 0.5f * nx, 0.5f + 0.5f * nz });
+        }
+        for (std::uint32_t i = 0; i < sides; ++i) {
+            const auto current = center + 1 + i;
+            const auto next = center + 1 + (i + 1) % sides;
+            if (capHeight == top) {
+                mesh.indices.insert(mesh.indices.end(), { center, next, current });
+            }
+            else {
+                mesh.indices.insert(mesh.indices.end(), { center, current, next });
+            }
+        }
+    }
+    mesh.surfaces.push_back({ column.textureKey, firstCapIndex, false, {}, mesh.indices.size() - firstCapIndex });
+}
+
 } // namespace
 
 WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
@@ -280,5 +338,8 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
         }
     }
 
+    for (const auto& column : map.getColumns()) {
+        appendColumn(mesh, map, column);
+    }
     return mesh;
 }

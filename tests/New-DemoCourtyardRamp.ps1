@@ -49,8 +49,19 @@ for ($i = 0; $i -lt $rampCells.Count; $i++) {
     $level.cells[$row][$cell.Column] = $blockId
 }
 
+# The flat plaza north of the ramp has room to walk around the column.
+$columnFloor = $world.blocks[$level.cells[1][4]]
+$columnTexture = '81'
+if (!$columnFloor.floor -or $columnFloor.ceiling.texture -ne 'ff' -or
+    $columnFloor.walls.Count -ne 0 -or !$world.textures.ContainsKey($columnTexture)) {
+    throw 'The open-air column location or its stone texture was not found.'
+}
+$level.columns = @(
+    @{ xCell = 4.25; yCell = 1.6; radius = 112; height = 416; texture = $columnTexture }
+)
+
 $world.version = 3
-$world.name = 'demo - Courtyard ramp'
+$world.name = 'demo - Courtyard ramp and column'
 if (Test-Path -LiteralPath $OutputDirectory) {
     throw 'Choose a new directory for the courtyard ramp demo.'
 }
