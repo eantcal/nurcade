@@ -29,6 +29,8 @@ metallic response. The normal map uses the source OpenGL orientation.
 
 The rooftop's equirectangular panorama is Greg Zaal's
 [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise), an asset
-under the same CC0 license. The rooftop glass texture is original to nuRCADE.
+under the same CC0 license. The panorama was retouched to remove visible road
+vehicles while preserving fixed structures and the original view. The
+rooftop glass texture is original to nuRCADE.
 
 The manifests record the upper floors, objects, lights, and ramp routes.

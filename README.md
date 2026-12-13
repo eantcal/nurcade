@@ -300,8 +300,9 @@ a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
 The elevator also serves **Service Deck (8)** and **Coastal Rooftop (9)**.
-The roof is open-air, with two ramps, four lit lamps and a collidable glass
-parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
+All nine cabins use matching metal-lined walls and a single north-facing
+sliding door. The rooftop cabin has a concrete housing set into the deck.
+The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
 or down. The panorama is [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise).
 

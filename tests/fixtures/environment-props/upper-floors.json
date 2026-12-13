@@ -21,43 +21,6 @@
         }
       ]
     },
-    "L": {
-      "name": "Open-air elevator",
-      "floor": {
-        "texture": "04",
-        "height": 0
-      },
-      "walls": [
-        {
-          "kind": "transparent",
-          "texture": "d0",
-          "bottom": 0,
-          "top": 512,
-          "collision": true,
-          "passable": false
-        }
-      ],
-      "door": {
-        "enabled": true,
-        "blocksWhenClosed": true,
-        "triggerDistanceCells": 1.35,
-        "openTimeSeconds": 0.55,
-        "closeDelaySeconds": 1.1,
-        "openSound": "effects/Elevator_Opening_Sequence.mp3",
-        "openSoundVolumePercent": 100,
-        "frames": [
-          "d0",
-          "d1",
-          "d2",
-          "d3",
-          "d4",
-          "d5",
-          "d6",
-          "d7",
-          "d8"
-        ]
-      }
-    },
     "N": {
       "name": "Glass parapet, south",
       "walls": [
@@ -129,12 +92,58 @@
           }
         }
       ]
+    },
+    "J": {
+      "name": "Rooftop concrete elevator housing, west",
+      "walls": [
+        {
+          "kind": "solid",
+          "texture": "9e",
+          "bottom": 0,
+          "top": 512,
+          "collision": true,
+          "faceTextures": {
+            "east": "ea"
+          }
+        }
+      ]
+    },
+    "K": {
+      "name": "Rooftop concrete elevator housing, east",
+      "walls": [
+        {
+          "kind": "solid",
+          "texture": "9e",
+          "bottom": 0,
+          "top": 512,
+          "collision": true,
+          "faceTextures": {
+            "west": "ea"
+          }
+        }
+      ]
+    },
+    "B": {
+      "name": "Rooftop concrete elevator housing, back",
+      "walls": [
+        {
+          "kind": "solid",
+          "texture": "9e",
+          "bottom": 0,
+          "top": 512,
+          "collision": true,
+          "faceTextures": {
+            "north": "ea"
+          }
+        }
+      ]
     }
   },
   "existingBlocks": {
     "I": "5e",
     "X": "3d",
-    "E": "e1"
+    "E": "e1",
+    "M": "11"
   },
   "floors": [
     {
@@ -163,8 +172,8 @@
         "XIIIIIIIXIIIIIIX",
         "XIIIIIIIIIIIIIIX",
         "XIIIIIIIXIIIIIIX",
-        "XXEXXXXXXXXXXXXX",
-        "XXXXXXXXXXXXXXXX"
+        "XMEMXXXXXXXXXXXX",
+        "XXMXXXXXXXXXXXXX"
       ]
     },
     {
@@ -175,11 +184,11 @@
       "defaultHorizonImage": "props/coastal-roof.png",
       "panorama360": true,
       "playerStart": {
-        "xCell": 2.5,
-        "yCell": 14.5,
+        "xCell": 3.5,
+        "yCell": 12.5,
         "facingDegrees": 270
       },
-      "elevatorSymbol": "L",
+      "elevatorSymbol": "E",
       "rows": [
         "VVVVVVVVVVVVVVVV",
         "VPNNNNNNNNNNNNPV",
@@ -193,10 +202,10 @@
         "VWDDDDDDDDDDDDAV",
         "VWDDDDDDDDDDDDAV",
         "VWDDDDDDDDDDDDAV",
-        "VWDDDDDDDDDDDDAV",
-        "VPDPDDDDDDDDDDAV",
-        "VPLPSSSSSSSSSSPV",
-        "VVPVVVVVVVVVVVVV"
+        "VWJEKDDDDDDDDDAV",
+        "VWDBDDDDDDDDDDAV",
+        "VPSSSSSSSSSSSSPV",
+        "VVVVVVVVVVVVVVVV"
       ]
     }
   ]

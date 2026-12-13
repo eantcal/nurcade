@@ -916,17 +916,11 @@
       "walls": []
     },
     "11": {
-      "name": "elevator_museum_wall_metal_interior_faces_10_14",
+      "name": "Elevator cabin metal wall",
       "walls": [
         {
           "kind": "solid",
-          "texture": "04",
-          "faceTextures": {
-            "east": "04",
-            "west": "04",
-            "north": "04",
-            "south": "04"
-          },
+          "texture": "ea",
           "bottom": 0,
           "top": 512,
           "collision": true,
@@ -3498,11 +3492,11 @@
     "b0": {
       "name": "blue_vault_level_transition_elevator_door",
       "floor": {
-        "texture": "c4",
+        "texture": "04",
         "height": 0
       },
       "ceiling": {
-        "texture": "c5",
+        "texture": "90",
         "height": 512
       },
       "walls": [
@@ -3512,7 +3506,12 @@
           "bottom": 0,
           "top": 512,
           "collision": true,
-          "passable": false
+          "passable": false,
+          "facesEnabled": {
+            "east": false,
+            "south": false,
+            "west": false
+          }
         }
       ],
       "door": {
@@ -3766,7 +3765,7 @@
         "height": 0
       },
       "ceiling": {
-        "texture": "04",
+        "texture": "90",
         "height": 512
       },
       "walls": [
@@ -3776,7 +3775,12 @@
           "bottom": 0,
           "top": 512,
           "collision": true,
-          "passable": false
+          "passable": false,
+          "facesEnabled": {
+            "east": false,
+            "south": false,
+            "west": false
+          }
         }
       ],
       "door": {
@@ -10726,9 +10730,9 @@
         ],
         [
           "39",
-          "3b",
+          "11",
           "e1",
-          "3b",
+          "11",
           "5e",
           "5e",
           "5e",
@@ -10745,7 +10749,7 @@
         [
           "39",
           "39",
-          "3b",
+          "11",
           "39",
           "39",
           "39",
@@ -12119,9 +12123,9 @@
         ],
         [
           "95",
-          "80",
+          "11",
           "b0",
-          "80",
+          "11",
           "9a",
           "9e",
           "9e",
@@ -12138,7 +12142,7 @@
         [
           "9d",
           "9d",
-          "80",
+          "11",
           "9a",
           "9a",
           "9a",
