@@ -22,4 +22,13 @@ are simplified with their original UVs. Multi-material props share one opaque
 base-color atlas per model. The editor imported the prepared GLBs and
 resampled their textures to its 512-pixel limit.
 
-The placement manifest records the objects, lights, and indoor ramp routes.
+The medical cart also uses the original normal and packed AO/roughness/metal
+images of both source models. Their atlas follows the same UV placement as
+the base color. OpenGL uses the green and blue channels for roughness and
+metallic response. The normal map uses the source OpenGL orientation.
+
+The rooftop's equirectangular panorama is Greg Zaal's
+[Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise), an asset
+under the same CC0 license. The rooftop glass texture is original to nuRCADE.
+
+The manifests record the upper floors, objects, lights, and ramp routes.

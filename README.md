@@ -299,6 +299,18 @@ in the interior. The west and east rooms in Laboratory's south wing each have
 a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
+The elevator also serves **Service Deck (8)** and **Coastal Rooftop (9)**.
+The roof is open-air, with two ramps, four lit lamps and a collidable glass
+parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
+OpenGL samples it in the viewing direction as the player turns and looks up
+or down. The panorama is [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise).
+
+The medical cart demonstrates optional OpenGL PBR with point-light highlights,
+a tangent-space normal map and the glTF roughness (green) and metallic (blue)
+channels. The model's optional material stores texture IDs and scalar factors
+with the world. Model assets without that material retain their original
+shading. The current example uses direct lighting.
+
 The demo places textured Poly Haven models across the facility, including
 microscope benches in Laboratory, book carts in Library, compressors in
 Industrial Complex, and drawers and transit crates in the secure areas.

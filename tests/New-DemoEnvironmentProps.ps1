@@ -7,40 +7,50 @@ param(
 $ErrorActionPreference = 'Stop'
 $fixtures = Join-Path $PSScriptRoot 'fixtures/environment-props'
 $layout = Get-Content -LiteralPath (Join-Path $fixtures 'placements.json') -Raw | ConvertFrom-Json -AsHashtable
-$assets = foreach ($entry in $layout.assets) {
-    @{
-        Mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
-        Image = Get-Item -LiteralPath (Join-Path $fixtures "$($entry.id).png")
-        Name = $entry.name
-    }
-}
-
 $worldPath = & (Join-Path $PSScriptRoot 'New-DemoCourtyardRamp.ps1') -OutputDirectory $OutputDirectory -SolidObjects
 $world = Get-Content -LiteralPath $worldPath -Raw | ConvertFrom-Json -AsHashtable
+$entries = @($layout.assets) + @($layout.textures)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
-    Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $assets.Count)
-if ($textureIds.Count -ne $assets.Count) {
+    Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
+if ($textureIds.Count -ne $entries.Count) {
     throw 'The demo texture palette does not have enough free slots for the environment props.'
 }
 
 $textureDirectory = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'props')
-$world.modelAssets = [ordered]@{}
-for ($index = 0; $index -lt $assets.Count; ++$index) {
-    $asset = $assets[$index]
+$textureKeys = @{}
+for ($index = 0; $index -lt $entries.Count; ++$index) {
+    $entry = $entries[$index]
     $textureId = $textureIds[$index]
-    $textureFile = $asset.Image.Name
-    $relativeTexture = "props/$textureFile"
-    Copy-Item -LiteralPath $asset.Image.FullName -Destination (Join-Path $textureDirectory.FullName $textureFile)
-    $world.textures[$textureId] = @{ name = $asset.Name; file = $relativeTexture }
-    $asset.Mesh.texture = $textureId
-    $world.modelAssets[$asset.Name] = $asset.Mesh
+    $textureFile = "$($entry.id).png"
+    $textureKeys[$entry.id] = $textureId
+    Copy-Item -LiteralPath (Join-Path $fixtures $textureFile) -Destination (Join-Path $textureDirectory.FullName $textureFile)
+    $world.textures[$textureId] = @{ name = $entry.name; file = "props/$textureFile" }
 }
+
+$world.modelAssets = [ordered]@{}
+foreach ($entry in $layout.assets) {
+    $mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
+    $mesh.texture = $textureKeys[$entry.id]
+    if ($entry.material) {
+        $mesh.material = @{
+            metallic = $entry.material.metallic
+            roughness = $entry.material.roughness
+            metallicRoughnessTexture = $textureKeys[$entry.material.metallicRoughnessTexture]
+            normalTexture = $textureKeys[$entry.material.normalTexture]
+        }
+    }
+    $world.modelAssets[$entry.name] = $mesh
+}
+
+Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
+. (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')
+Add-DemoUpperFloors -World $world -LayoutPath (Join-Path $fixtures 'upper-floors.json') -GlassTexture $textureKeys['roof-glass']
 
 $ramps = @($layout.layers.Values | ForEach-Object { $_.ramps } | Where-Object { $_ })
 $blockIds = @(0..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.blocks.ContainsKey($_) } | Select-Object -First ($ramps.Count * 3))
 if ($blockIds.Count -ne $ramps.Count * 3) {
-    throw 'The demo block palette does not have enough free slots for the indoor ramps.'
+    throw 'The demo block palette does not have enough free slots for the additional ramps.'
 }
 $nextBlock = 0
 
@@ -62,9 +72,10 @@ foreach ($layerId in $layout.layers.Keys) {
         $lastColumn = $ramp.westColumn + $sections.Count
         foreach ($column in $firstColumn..$lastColumn) {
             $template = $world.blocks[$level.cells[$row][$column]]
+            $openSky = !$template.ceiling -or $template.ceiling.texture -eq 'ff'
             if (!$template.floor -or $template.floor.height -ne 0 -or $template.walls.Count -ne 0 -or
-                $template.door -or $template.ramp -or $template.ceiling.texture -eq 'ff') {
-                throw "Expected clear indoor floor and ramp approaches in '$layerId' at row $row, column $column."
+                $template.door -or $template.ramp -or $openSky -ne [bool]$ramp.outdoor) {
+                throw "Expected a clear floor and ramp approaches in '$layerId' at row $row, column $column."
             }
         }
         for ($offset = 0; $offset -lt $sections.Count; ++$offset) {
@@ -90,6 +101,6 @@ foreach ($layerId in $layout.layers.Keys) {
         $level.columns = ($level.columns ?? @()) + $placements.columns
     }
 }
-$world.name = 'demo - Furnished facility'
+$world.name = 'demo - Coastal facility'
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

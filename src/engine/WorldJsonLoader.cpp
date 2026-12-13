@@ -1123,6 +1123,30 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 					result.errors.push_back("Model asset '" + name + "' has invalid geometry or texture.");
 					return result;
 				}
+				if (const auto config = asset->find("material"); config != asset->end() && !config->is_null()) {
+					WorldModelMaterial material;
+					const auto readFactor = [&](const char* key, float& value) {
+						const auto field = config->find(key);
+						if (field == config->end()) return true;
+						if (!field->is_number()) return false;
+						value = field->get<float>();
+						return value >= 0.0f && value <= 1.0f;
+					};
+					const auto readMap = [&](const char* key, MapCell::TextureKey& value) {
+						const auto field = config->find(key);
+						return field == config->end() || field->is_null()
+							|| (field->is_string() && tryParseHexByte(field->get<std::string>(), value)
+								&& isMappedOpaqueTexture(value));
+					};
+					if (!config->is_object() || !readFactor("metallic", material.metallic)
+						|| !readFactor("roughness", material.roughness)
+						|| !readMap("metallicRoughnessTexture", material.metallicRoughnessTexture)
+						|| !readMap("normalTexture", material.normalTexture)) {
+						result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");
+						return result;
+					}
+					parsed->material = material;
+				}
 				mesh = loadedModels.emplace(name, std::move(parsed)).first;
 			}
 			std::optional<WorldModelLight> light;
@@ -1143,6 +1167,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 
 	target.resizeCell(cellWidth, cellDepth);
 	target.setRampTerrain(hasRampTerrain);
+	target.setPanorama360(readBool(worldNode, "panorama360", false));
 	target.setColumns(std::move(decorativeColumns));
 	target.setModels(std::move(models));
 

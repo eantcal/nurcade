@@ -42,10 +42,18 @@ struct WorldModelVertex {
 	std::array<float, 2> uv;
 };
 
+struct WorldModelMaterial {
+	float metallic = 0;
+	float roughness = 1;
+	MapCell::TextureKey metallicRoughnessTexture = 0;
+	MapCell::TextureKey normalTexture = 0;
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
 	std::vector<std::uint32_t> indices;
+	std::optional<WorldModelMaterial> material;
 };
 
 struct WorldModelLight {
@@ -252,6 +260,8 @@ public:
 	void setColumns(std::vector<WorldColumn> columns) { m_columns = std::move(columns); }
 	const std::vector<WorldColumn>& getColumns() const noexcept { return m_columns; }
 	void setModels(std::vector<WorldModel> models);
+	void setPanorama360(bool enabled) noexcept { m_panorama360 = enabled; }
+	bool panorama360() const noexcept { return m_panorama360; }
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
@@ -497,6 +507,7 @@ private:
 	std::vector<WorldModel> m_models;
 	std::vector<ModelCollisionBounds> m_solidModelBounds;
 	int m_solidSegmentBlockCount = 0;
+	bool m_panorama360 = false;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;

@@ -206,6 +206,7 @@ public static class EditorSceneExporter
             Brightness = document.Brightness,
             DepthShading = document.DepthShading,
             DefaultHorizonImage = document.DefaultHorizonImage,
+            Panorama360 = document.Panorama360,
             PlayerStart = new WorldPlayerStart {
                 XCell = document.PlayerStart.XCell,
                 YCell = document.PlayerStart.YCell,
@@ -502,6 +503,7 @@ public static class EditorSceneExporter
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
             DefaultHorizonImage = layer.DefaultHorizonImage,
+            Panorama360 = layer.Panorama360,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),

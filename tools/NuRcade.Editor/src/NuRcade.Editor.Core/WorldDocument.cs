@@ -16,6 +16,8 @@ public sealed class WorldDocument
     public double DepthShading { get; set; } = 100.0;
     public string TextureRoot { get; set; } = ".";
     public string? DefaultHorizonImage { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Panorama360 { get; set; }
     public WorldPlayerWeapon? PlayerWeapon { get; set; }
     public List<WorldPlayerWeapon> PlayerWeapons { get; set; } = [];
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
@@ -61,6 +63,8 @@ public sealed class WorldLayerDefinition
     public WorldGridDefinition? Grid { get; set; }
     public WorldPlayerStart? PlayerStart { get; set; }
     public string? DefaultHorizonImage { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Panorama360 { get; set; }
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
     public List<List<string>> Cells { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
@@ -71,9 +75,18 @@ public sealed class WorldLayerDefinition
 public sealed record WorldModelAsset
 {
     public string Texture { get; init; } = string.Empty;
+    public WorldModelMaterial? Material { get; init; }
     // Each vertex stores position, normal, and UV in that order.
     public float[][] Vertices { get; init; } = [];
     public uint[] Indices { get; init; } = [];
+}
+
+public sealed record WorldModelMaterial
+{
+    public double Metallic { get; init; }
+    public double Roughness { get; init; } = 1;
+    public string? MetallicRoughnessTexture { get; init; }
+    public string? NormalTexture { get; init; }
 }
 
 public sealed record WorldModelInstance

@@ -1,0 +1,203 @@
+{
+  "blocks": {
+    "V": {
+      "name": "Outside deck"
+    },
+    "D": {
+      "name": "Roof paving",
+      "floor": {
+        "texture": "08",
+        "height": 0
+      }
+    },
+    "P": {
+      "name": "Roof corner pier",
+      "walls": [
+        {
+          "kind": "solid",
+          "texture": "81",
+          "top": 320,
+          "collision": true
+        }
+      ]
+    },
+    "L": {
+      "name": "Open-air elevator",
+      "floor": {
+        "texture": "04",
+        "height": 0
+      },
+      "walls": [
+        {
+          "kind": "transparent",
+          "texture": "d0",
+          "bottom": 0,
+          "top": 512,
+          "collision": true,
+          "passable": false
+        }
+      ],
+      "door": {
+        "enabled": true,
+        "blocksWhenClosed": true,
+        "triggerDistanceCells": 1.35,
+        "openTimeSeconds": 0.55,
+        "closeDelaySeconds": 1.1,
+        "openSound": "effects/Elevator_Opening_Sequence.mp3",
+        "openSoundVolumePercent": 100,
+        "frames": [
+          "d0",
+          "d1",
+          "d2",
+          "d3",
+          "d4",
+          "d5",
+          "d6",
+          "d7",
+          "d8"
+        ]
+      }
+    },
+    "N": {
+      "name": "Glass parapet, south",
+      "walls": [
+        {
+          "kind": "transparent",
+          "texture": "roof-glass",
+          "bottom": 0,
+          "top": 318,
+          "collision": true,
+          "facesEnabled": {
+            "south": true,
+            "north": false,
+            "east": false,
+            "west": false
+          }
+        }
+      ]
+    },
+    "S": {
+      "name": "Glass parapet, north",
+      "walls": [
+        {
+          "kind": "transparent",
+          "texture": "roof-glass",
+          "bottom": 0,
+          "top": 318,
+          "collision": true,
+          "facesEnabled": {
+            "south": false,
+            "north": true,
+            "east": false,
+            "west": false
+          }
+        }
+      ]
+    },
+    "W": {
+      "name": "Glass parapet, east",
+      "walls": [
+        {
+          "kind": "transparent",
+          "texture": "roof-glass",
+          "bottom": 0,
+          "top": 318,
+          "collision": true,
+          "facesEnabled": {
+            "south": false,
+            "north": false,
+            "east": true,
+            "west": false
+          }
+        }
+      ]
+    },
+    "A": {
+      "name": "Glass parapet, west",
+      "walls": [
+        {
+          "kind": "transparent",
+          "texture": "roof-glass",
+          "bottom": 0,
+          "top": 318,
+          "collision": true,
+          "facesEnabled": {
+            "south": false,
+            "north": false,
+            "east": false,
+            "west": true
+          }
+        }
+      ]
+    }
+  },
+  "existingBlocks": {
+    "I": "5e",
+    "X": "3d",
+    "E": "e1"
+  },
+  "floors": [
+    {
+      "id": "level_service",
+      "name": "Service Deck",
+      "brightness": 0.81,
+      "depthShading": 172,
+      "playerStart": {
+        "xCell": 2.5,
+        "yCell": 14.5,
+        "facingDegrees": 270
+      },
+      "elevatorSymbol": "E",
+      "rows": [
+        "XXXXXXXXXXXXXXXX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIIIIIIIIX",
+        "XIIIIIIIIIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XXIIXXXIIXXXIIXX",
+        "XIIIIIIIIIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XIIIIIIIIIIIIIIX",
+        "XIIIIIIIXIIIIIIX",
+        "XXEXXXXXXXXXXXXX",
+        "XXXXXXXXXXXXXXXX"
+      ]
+    },
+    {
+      "id": "level_roof",
+      "name": "Coastal Rooftop",
+      "brightness": 0.97,
+      "depthShading": 1,
+      "defaultHorizonImage": "props/coastal-roof.png",
+      "panorama360": true,
+      "playerStart": {
+        "xCell": 2.5,
+        "yCell": 14.5,
+        "facingDegrees": 270
+      },
+      "elevatorSymbol": "L",
+      "rows": [
+        "VVVVVVVVVVVVVVVV",
+        "VPNNNNNNNNNNNNPV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VWDDDDDDDDDDDDAV",
+        "VPDPDDDDDDDDDDAV",
+        "VPLPSSSSSSSSSSPV",
+        "VVPVVVVVVVVVVVVV"
+      ]
+    }
+  ]
+}

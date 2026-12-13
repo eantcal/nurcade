@@ -537,6 +537,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         };
         activeLayer.PlayerStart = ClonePlayerStart(Document.PlayerStart);
         activeLayer.DefaultHorizonImage = Document.DefaultHorizonImage;
+        activeLayer.Panorama360 = Document.Panorama360;
         activeLayer.BackgroundMusic = CloneBackgroundMusic(Document.BackgroundMusic);
 
         // Hand the active layer's own sprites back to the layer and drop them from
@@ -600,6 +601,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         Document.CellWidth = grid.CellWidth > 0 ? grid.CellWidth : Document.CellWidth;
         Document.CellHeight = grid.CellDepth > 0 ? grid.CellDepth : Document.CellHeight;
         Document.DefaultHorizonImage = layer.DefaultHorizonImage;
+        Document.Panorama360 = layer.Panorama360;
         Document.BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic);
         if (layer.PlayerStart is not null) {
             Document.PlayerStart = ClonePlayerStart(layer.PlayerStart);
@@ -5146,6 +5148,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
             DefaultHorizonImage = layer.DefaultHorizonImage,
+            Panorama360 = layer.Panorama360,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),

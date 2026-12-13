@@ -53,6 +53,8 @@ constexpr GLenum kTexture0 = 0x84C0;
 constexpr GLenum kTexture1 = 0x84C1;
 constexpr GLenum kTexture2 = 0x84C2;
 constexpr GLenum kTexture3 = 0x84C3;
+constexpr GLenum kTexture4 = 0x84C4;
+constexpr GLenum kTexture5 = 0x84C5;
 constexpr GLenum kTextureCubeMap = 0x8513;
 constexpr GLenum kCubePositiveX = 0x8515;
 constexpr GLenum kTextureWrapR = 0x8072;
@@ -298,6 +300,9 @@ struct DrawMaterial {
     GLuint overlay;
     OverlayMode overlayMode;
     ShadingDistance shadingDistance;
+    std::array<GLfloat, 4> pbr{ -1.0f, 1.0f, 0.0f, 0.0f };
+    GLuint metallicRoughness = 0;
+    GLuint normal = 0;
 };
 
 DrawMaterial makeMaterial(
@@ -546,6 +551,10 @@ in float surfaceLight;
 in vec3 worldPosition;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
+uniform sampler2D metallicRoughnessMap;
+uniform sampler2D normalMap;
+uniform vec4 modelMaterial;
+uniform float cameraHeight;
 uniform int alphaMode;
 uniform int overlayMode;
 uniform bool translucentPass;
@@ -562,15 +571,56 @@ uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
 out vec4 color;
 
-vec3 pointLight() {
+const float pi = 3.14159265359;
+
+vec3 pbrResponse(vec3 base, vec3 normal, vec3 light, vec3 view, float metallic, float roughness, float nDotL) {
+    vec3 halfVector = normalize(light + view);
+    float nDotV = max(0.001, dot(normal, view));
+    float nDotH = max(0.0, dot(normal, halfVector));
+    float vDotH = max(0.0, dot(view, halfVector));
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float d = nDotH * nDotH * (a2 - 1.0) + 1.0;
+    float distribution = a2 / (pi * max(d * d, 1.0e-7));
+    float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    float visibility = 1.0 / (4.0 * (nDotV * (1.0 - k) + k) * (nDotL * (1.0 - k) + k));
+    vec3 f0 = mix(vec3(0.04), base, metallic);
+    vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vDotH, 5.0);
+    return (1.0 - metallic) * (1.0 - fresnel) * base / pi + fresnel * distribution * visibility;
+}
+
+vec3 pointLight(vec3 base) {
     if (pointLightCount == 0) {
         return vec3(0.0);
     }
 
     // Visible triangles give a surface normal from their world-space screen derivatives.
     // Evaluate this before the texture alpha test so neighboring fragments are available.
-    vec3 surface = cross(dFdx(worldPosition), dFdy(worldPosition));
+    vec3 dx = dFdx(worldPosition);
+    vec3 dy = dFdy(worldPosition);
+    vec3 surface = cross(dx, dy);
     vec3 normal = surface * inversesqrt(max(dot(surface, surface), 1.0e-12));
+    bool pbr = modelMaterial.x >= 0.0;
+    vec2 parameters = modelMaterial.xy;
+    vec3 view = vec3(0.0);
+    if (pbr) {
+        view = normalize(vec3(-cameraOffset.x, cameraHeight - worldPosition.y, -cameraOffset.y));
+        if (modelMaterial.z > 0.0) {
+            parameters *= texture(metallicRoughnessMap, texcoord).bg;
+        }
+        parameters.y = clamp(parameters.y, 0.07, 1.0);
+        if (modelMaterial.w > 0.0) {
+            vec2 uvDx = dFdx(texcoord);
+            vec2 uvDy = dFdy(texcoord);
+            float det = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+            if (abs(det) > 1.0e-9) {
+                vec3 tangent = normalize((dx * uvDy.y - dy * uvDx.y) * sign(det));
+                vec3 bitangent = cross(normal, tangent) * sign(det);
+                vec3 mapped = textureGrad(normalMap, texcoord, uvDx, uvDy).rgb * 2.0 - 1.0;
+                normal = normalize(mat3(tangent, bitangent, normal) * mapped);
+            }
+        }
+    }
     vec3 result = vec3(0.0);
     for (int i = 0; i < pointLightCount; ++i) {
         vec4 source = pointLightPositionRange[i];
@@ -591,6 +641,10 @@ vec3 pointLight() {
             }
             // Nonzero 8-bit texels already saturate at this multiplier.
             vec3 contribution = (tint.rgb * incidence * attenuation * attenuation) * tint.w;
+            if (pbr && incidence > 0.0) {
+                vec3 direction = delta * inversesqrt(max(dot(delta, delta), 1.0e-4));
+                contribution *= pi * pbrResponse(base, normal, direction, view, parameters.x, parameters.y, incidence);
+            }
             result = min(vec3(255.0), result + contribution);
         }
     }
@@ -615,7 +669,6 @@ float distanceLight() {
 }
 
 void main() {
-    vec3 localLight = pointLight();
     vec4 texel = texture(albedo, texcoord);
     if (alphaMode == 0) {
         texel.a = 1.0;
@@ -637,10 +690,17 @@ void main() {
         }
     }
 
+    bool pbr = modelMaterial.x >= 0.0;
+    vec3 base = pbr ? pow(texel.rgb, vec3(2.2)) : texel.rgb;
+    vec3 localLight = pointLight(base);
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
     }
-    if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
+    if (pbr) {
+        float ambient = brightness * surfaceLight;
+        if (inverseDepthShading > 0.0) ambient *= distanceLight();
+        texel.rgb = pow(clamp(base * ambient + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
+    } else if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
         float light = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) {
@@ -721,6 +781,8 @@ uniform ivec4 weaponRect;
 uniform ivec2 weaponViewport;
 uniform bool weaponHasAlpha;
 uniform int hasPanorama;
+uniform bool panorama360;
+uniform vec2 panoramaVerticalProjection;
 uniform int rayOffset;
 uniform int projectionWidth;
 uniform int projectionHeight;
@@ -745,7 +807,17 @@ void main() {
     vec4 world = texelFetch(worldColor, ivec2(column, pixel.y), 0);
 
     vec3 background = vec3(0.06, 0.08, 0.1);
-    if (world.a < 1.0 && hasPanorama != 0) {
+    if (world.a < 1.0 && hasPanorama != 0 && panorama360) {
+        float screenX = 2.0 * gl_FragCoord.x / float(frameSize.x) - 1.0;
+        float screenY = 2.0 * gl_FragCoord.y / float(frameSize.y) - 1.0;
+        float angle = panoramic ? atan(screenX / focalX)
+            : firstRayAngle + rayAngleStep * float(pixel.x);
+        float heading = float(rayOffset) * radiansPerRay - (panoramic ? 0.0 : firstRayAngle);
+        float height = (screenY - panoramaVerticalProjection.y) / panoramaVerticalProjection.x;
+        float elevation = atan(height * cos(angle));
+        vec2 uv = vec2((heading + angle) / 6.28318530718, 0.5 - elevation / 3.14159265359);
+        background = texture(panorama, uv).rgb;
+    } else if (world.a < 1.0 && hasPanorama != 0) {
         // The panorama follows Texture::fillBuffer in the final viewport.
         ivec2 skySize = textureSize(panorama, 0);
         int ray = pixel.x;
@@ -822,8 +894,13 @@ const GpuTexture* loadWorldTexture(
     }
     glGenTextures(1, &cached.name);
     glBindTexture(GL_TEXTURE_2D, cached.name);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const bool spherical = MapCell::isTransparentTexture(key) && map.panorama360();
+    const auto filter = spherical ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    if (spherical) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
+    }
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
         kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
     return &cached;
@@ -858,6 +935,9 @@ struct OpenGLRenderer::Impl {
     GLint overlayModeLocation = -1;
     GLint translucentPassLocation = -1;
     GLint cameraXZLocation = -1;
+    GLint cameraHeightLocation = -1;
+    GLint modelMaterialLocation = -1;
+    bool pbrBound = false;
     GLint shadingDistanceLocation = -1;
     GLint brightnessLocation = -1;
     GLint inverseDepthShadingLocation = -1;
@@ -874,6 +954,8 @@ struct OpenGLRenderer::Impl {
     GLint panoramicLocation = -1;
     GLint radiansPerRayLocation = -1;
     GLint hasPanoramaLocation = -1;
+    GLint panorama360Location = -1;
+    GLint panoramaVerticalLocation = -1;
     GLint focalXLocation = -1;
     GLint firstRayAngleLocation = -1;
     GLint rayAngleStepLocation = -1;
@@ -892,6 +974,10 @@ struct OpenGLRenderer::Impl {
         translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
+        cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
+        modelMaterialLocation = gl.getUniformLocation(worldProgram, "modelMaterial");
+        const auto metallicRoughnessMap = gl.getUniformLocation(worldProgram, "metallicRoughnessMap");
+        const auto normalMap = gl.getUniformLocation(worldProgram, "normalMap");
         shadingDistanceLocation = gl.getUniformLocation(worldProgram, "shadingDistance");
         brightnessLocation = gl.getUniformLocation(worldProgram, "brightness");
         inverseDepthShadingLocation = gl.getUniformLocation(worldProgram, "inverseDepthShading");
@@ -904,6 +990,7 @@ struct OpenGLRenderer::Impl {
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
+            || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
             || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
@@ -912,6 +999,10 @@ struct OpenGLRenderer::Impl {
         }
         gl.useProgram(worldProgram);
         gl.uniform1i(overlayLocation, 1);
+        gl.uniform1i(metallicRoughnessMap, 4);
+        gl.uniform1i(normalMap, 5);
+        const std::array<GLfloat, 4> legacyMaterial{ -1.0f, 1.0f, 0.0f, 0.0f };
+        gl.uniform4fv(modelMaterialLocation, 1, legacyMaterial.data());
         gl.uniform1i(shadowMapLocation, 3);
         gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
 
@@ -923,6 +1014,8 @@ struct OpenGLRenderer::Impl {
         panoramicLocation = gl.getUniformLocation(program, "panoramic");
         radiansPerRayLocation = gl.getUniformLocation(program, "radiansPerRay");
         hasPanoramaLocation = gl.getUniformLocation(program, "hasPanorama");
+        panorama360Location = gl.getUniformLocation(program, "panorama360");
+        panoramaVerticalLocation = gl.getUniformLocation(program, "panoramaVerticalProjection");
         focalXLocation = gl.getUniformLocation(program, "focalX");
         firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
         rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
@@ -932,6 +1025,7 @@ struct OpenGLRenderer::Impl {
         weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
         weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
         if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || projectionHeightLocation < 0
+            || panorama360Location < 0 || panoramaVerticalLocation < 0
             || panoramicLocation < 0 || radiansPerRayLocation < 0 || hasPanoramaLocation < 0
             || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
             || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
@@ -1105,6 +1199,8 @@ struct OpenGLRenderer::Impl {
         glBindTexture(GL_TEXTURE_2D, resources.worldColor);
 
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
+        gl.uniform1i(panorama360Location, scene.map.panorama360());
+        gl.uniform2f(panoramaVerticalLocation, projection.focalY, projection.horizon);
         const auto& camera = scene.camera;
         gl.uniform1i(rayOffsetLocation, camera.getAlpha() + (panoramic ? camera.degHalfVisual() : 0));
         gl.uniform1i(projectionWidthLocation, camera.getXProjRes());
@@ -1126,6 +1222,8 @@ struct OpenGLRenderer::Impl {
         const auto wallMinimum = std::max(1.0, std::min(scene.map.getCellDx(), scene.map.getCellDy()) / 16.0);
         const auto inverseDepthShading = lighting.depthShading > 0.0 ? 1.0 / std::max(1.0, lighting.depthShading) : 0.0;
         gl.uniform2f(cameraXZLocation, static_cast<float>(x), static_cast<float>(z));
+        gl.uniform1f(cameraHeightLocation, static_cast<float>(
+            scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(x, z)));
         gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
         gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
@@ -1166,6 +1264,18 @@ struct OpenGLRenderer::Impl {
 
     void bindMaterial(const DrawMaterial& material)
     {
+        const bool pbr = material.pbr[0] >= 0.0f;
+        if (pbr || pbrBound) {
+            gl.uniform4fv(modelMaterialLocation, 1, material.pbr.data());
+            pbrBound = pbr;
+        }
+        if (pbr) {
+            gl.activeTexture(kTexture4);
+            glBindTexture(GL_TEXTURE_2D, material.metallicRoughness);
+            gl.activeTexture(kTexture5);
+            glBindTexture(GL_TEXTURE_2D, material.normal);
+            gl.activeTexture(kTexture0);
+        }
         glBindTexture(GL_TEXTURE_2D, material.albedo);
         gl.uniform1i(alphaModeLocation, static_cast<GLint>(material.alphaMode));
         gl.uniform1i(shadingDistanceLocation, static_cast<GLint>(material.shadingDistance));
@@ -1321,7 +1431,16 @@ struct OpenGLRenderer::Impl {
             const auto* overlay = overlayKey && !MapCell::isTransparentTexture(overlayKey)
                 ? loadWorldTexture(resources, scene.map, overlayKey)
                 : nullptr;
-            const auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
+            auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
+            if (quad.modelIndex) {
+                if (const auto& pbr = scene.map.getModels()[*quad.modelIndex].mesh->material) {
+                    const auto* packed = pbr->metallicRoughnessTexture ? loadWorldTexture(resources, scene.map, pbr->metallicRoughnessTexture) : nullptr;
+                    const auto* normal = pbr->normalTexture ? loadWorldTexture(resources, scene.map, pbr->normalTexture) : nullptr;
+                    material.pbr = { pbr->metallic, pbr->roughness, packed ? 1.0f : 0.0f, normal ? 1.0f : 0.0f };
+                    material.metallicRoughness = packed ? packed->name : 0;
+                    material.normal = normal ? normal->name : 0;
+                }
+            }
             bindMaterial(material);
             drawSurface(quad);
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {

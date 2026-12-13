@@ -33,6 +33,7 @@ public sealed class EditorMapDocument
     public WorldGameGoal? GameGoal { get; set; }
     public string? ActiveLayerId { get; set; }
     public string? DefaultHorizonImage { get; set; }
+    public bool Panorama360 { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();
     public WorldCombatStats PlayerStats { get; set; } = new();
     public WorldPlayerTurn PlayerTurn { get; set; } = new();

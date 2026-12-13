@@ -22,7 +22,13 @@
     },
     {
       "id": "medical-cart",
-      "name": "Medical supply cart"
+      "name": "Medical supply cart",
+      "material": {
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "medical-cart-material",
+        "normalTexture": "medical-cart-normal"
+      }
     },
     {
       "id": "book-cart",
@@ -229,6 +235,21 @@
           "yawDegrees": 180,
           "scaleCells": 0.54,
           "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 10.77,
+          "yCell": 9.4,
+          "yawDegrees": 110,
+          "scaleCells": 0.57,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#E4F6FF",
+            "rangeCells": 1.9,
+            "intensity": 1.3,
+            "heightFraction": 0.86
+          }
         }
       ]
     },
@@ -557,6 +578,149 @@
           "collision": true
         }
       ]
+    },
+    "level_service": {
+      "models": [
+        {
+          "asset": "Workshop compressor",
+          "xCell": 3.9,
+          "yCell": 3.8,
+          "yawDegrees": 65,
+          "scaleCells": 0.57,
+          "collision": true
+        },
+        {
+          "asset": "Workshop compressor",
+          "xCell": 11.25,
+          "yCell": 4.0,
+          "yawDegrees": 90,
+          "scaleCells": 0.62,
+          "collision": true
+        },
+        {
+          "asset": "Vault transit case",
+          "xCell": 5.2,
+          "yCell": 12.75,
+          "yawDegrees": 90,
+          "scaleCells": 0.38,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 8.7,
+          "yCell": 9.45,
+          "yawDegrees": 10,
+          "scaleCells": 0.64,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#C5E7FF",
+            "rangeCells": 2.0,
+            "intensity": 1.0,
+            "heightFraction": 0.86
+          }
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 12.5,
+          "yCell": 11.5,
+          "yawDegrees": 180,
+          "scaleCells": 0.5,
+          "collision": true
+        }
+      ]
+    },
+    "level_roof": {
+      "ramps": [
+        {
+          "row": 5,
+          "westColumn": 5,
+          "rise": 128,
+          "outdoor": true
+        },
+        {
+          "row": 9,
+          "westColumn": 8,
+          "rise": 112,
+          "outdoor": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Street lamp",
+          "xCell": 4.45,
+          "yCell": 3.05,
+          "yawDegrees": 0,
+          "scaleCells": 1.4,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#FFB979",
+            "rangeCells": 3.0,
+            "intensity": 1.19,
+            "heightFraction": 0.86
+          }
+        },
+        {
+          "asset": "Street lamp",
+          "xCell": 10.55,
+          "yCell": 3.04,
+          "yawDegrees": 180,
+          "scaleCells": 1.4,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#FFD295",
+            "rangeCells": 3.1,
+            "intensity": 1.1,
+            "heightFraction": 0.86
+          }
+        },
+        {
+          "asset": "Street lamp",
+          "xCell": 3.8,
+          "yCell": 10.5,
+          "yawDegrees": 0,
+          "scaleCells": 1.4,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#FFB979",
+            "rangeCells": 2.8,
+            "intensity": 1.12,
+            "heightFraction": 0.86
+          }
+        },
+        {
+          "asset": "Street lamp",
+          "xCell": 12.45,
+          "yCell": 9.5,
+          "yawDegrees": 180,
+          "scaleCells": 1.4,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#FFD295",
+            "rangeCells": 2.8,
+            "intensity": 1.12,
+            "heightFraction": 0.86
+          }
+        }
+      ]
     }
-  }
+  },
+  "textures": [
+    {
+      "id": "roof-glass",
+      "name": "Rooftop laminated glass"
+    },
+    {
+      "id": "medical-cart-material",
+      "name": "Medical cart roughness and metalness"
+    },
+    {
+      "id": "medical-cart-normal",
+      "name": "Medical cart tangent-space normal map"
+    }
+  ]
 }

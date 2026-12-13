@@ -26,6 +26,7 @@ public static class LegacyWorldConverter
             Brightness = map.Brightness,
             DepthShading = map.DepthShading,
             DefaultHorizonImage = map.DefaultHorizonImage,
+            Panorama360 = map.Panorama360,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
                 Rows = map.RowCount,
@@ -131,6 +132,7 @@ public static class LegacyWorldConverter
             activeLayer.Grid = CloneGrid(world.Grid);
             activeLayer.PlayerStart = ClonePlayerStart(world.PlayerStart);
             activeLayer.DefaultHorizonImage = world.DefaultHorizonImage;
+            activeLayer.Panorama360 = world.Panorama360;
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
                 .Where(map.ActiveLayerSprites.Contains)
@@ -176,6 +178,7 @@ public static class LegacyWorldConverter
             CellWidth = activeGrid.CellWidth,
             CellHeight = activeGrid.CellDepth,
             DefaultHorizonImage = activeLayer?.DefaultHorizonImage ?? world.DefaultHorizonImage,
+            Panorama360 = activeLayer?.Panorama360 ?? world.Panorama360,
             PlayerStart = new WorldPlayerStart {
                 XCell = activePlayerStart.XCell,
                 YCell = activePlayerStart.YCell,
@@ -438,6 +441,7 @@ public static class LegacyWorldConverter
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
             DefaultHorizonImage = layer.DefaultHorizonImage,
+            Panorama360 = layer.Panorama360,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
             Models = layer.Models is { Count: > 0 } ? layer.Models.Select(model => model with { }).ToList() : null,

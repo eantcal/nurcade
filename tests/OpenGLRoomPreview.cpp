@@ -385,6 +385,39 @@ void verifyWallProjection()
     std::cout << "Verified horizontal and vertical wall edges against the software renderer.\n";
 }
 
+void verifySphericalPanorama()
+{
+    const std::array<Cell, 9> cells{};
+    WorldMap map;
+    if (!map.setCells(cells.data(), 3, 3)) {
+        throw std::runtime_error("Could not create the spherical panorama test map.");
+    }
+    map.resizeCell(64, 64);
+    map.setPanorama360(true);
+    Player camera(96, 96, 60, 80, 50);
+    const std::array<Color, 4> cardinal{
+        makeColor(230, 60, 50), makeColor(56, 200, 80),
+        makeColor(38, 90, 214), makeColor(250, 190, 62)
+    };
+    auto sky = std::make_shared<Texture>(16, 8);
+    for (unsigned y = 0; y < sky->height(); ++y) {
+        for (unsigned x = 0; x < sky->width(); ++x) {
+            sky->setPixel(x, y, cardinal[((x + 2) / 4) % cardinal.size()]);
+        }
+    }
+    map.applyTexture(MapCell::TRANSPARENT_TEXTURE_KEY, std::move(sky));
+
+    OpenGLRenderer gl(1600);
+    for (const auto projection : { OpenGLProjection::Legacy, OpenGLProjection::Panoramic }) {
+        for (unsigned direction = 0; direction < cardinal.size(); ++direction) {
+            camera.setAlpha(static_cast<int>(direction) * camera.deg90() - camera.degHalfVisual());
+            const auto& frame = gl.render({ camera, map }, 80, 50, {}, projection);
+            expectPixel(frame, 40, 25, cardinal[direction], "heading in the 360-degree panorama");
+        }
+    }
+    std::cout << "Verified all four panorama headings, including the wrap at zero degrees.\n";
+}
+
 void verifyPanorama(OpenGLRenderer& renderer)
 {
     const std::array<Cell, 9> cells{};
@@ -1230,6 +1263,7 @@ int wmain(int argc, wchar_t* argv[])
         writePng(output, frame.width(), frame.height(), frame.pixels());
         std::cout << "Rendered the room to " << output.string() << '\n';
         verifyPanorama(renderer);
+        verifySphericalPanorama();
         return 0;
     }
     catch (const std::exception& error) {

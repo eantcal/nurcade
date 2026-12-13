@@ -6146,10 +6146,9 @@ bool SetupWorld(const std::string& worldPath,
 		};
 
 	for (const auto& item : textureList) {
-		worldMap->applyTextureToPanel(
-			stoi(item.first, 0, 16),
-			loadTextureRelative(item.second)
-		);
+		const auto key = stoi(item.first, 0, 16);
+		const auto size = key == MapCell::TRANSPARENT_TEXTURE_KEY && worldMap->panorama360() ? 0 : CELL_SIZE;
+		worldMap->applyTextureToPanel(key, loadTextureRelative(item.second, size, size));
 	}
 
 #define SKY_BMP_RESOURCE "clouds"

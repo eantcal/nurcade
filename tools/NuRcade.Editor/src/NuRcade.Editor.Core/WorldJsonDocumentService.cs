@@ -256,7 +256,21 @@ public static class WorldJsonDocumentService
                 || (string.IsNullOrWhiteSpace(texture.File) && string.IsNullOrWhiteSpace(texture.Name))) {
                 errors.Add($"Model asset '{name}' has invalid geometry or texture.");
             }
+            if (asset?.Material is { } material
+                && (!(material.Metallic is >= 0 and <= 1) || !(material.Roughness is >= 0 and <= 1)
+                    || !IsOptionalMaterialTexture(document, material.MetallicRoughnessTexture)
+                    || !IsOptionalMaterialTexture(document, material.NormalTexture))) {
+                errors.Add($"Model asset '{name}' has an invalid PBR material.");
+            }
         }
+    }
+
+    private static bool IsOptionalMaterialTexture(WorldDocument document, string? id)
+    {
+        return id is null || (id.Length == 2
+            && byte.TryParse(id, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+            && key is not (0 or 0xff) && document.Textures.TryGetValue(id, out var texture)
+            && (!string.IsNullOrWhiteSpace(texture.File) || !string.IsNullOrWhiteSpace(texture.Name)));
     }
 
     private static void ValidateModelPlacements(
