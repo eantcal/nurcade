@@ -2475,6 +2475,24 @@
                                 X and Y are map coordinates in cells. Positive yaw rotates clockwise in the map.
                                 Scale is the model height in cells. Collision blocks movement at the rotated model bounds.
                             </TextBlock>
+                            <GroupBox Header="Point light" DockPanel.Dock="Bottom" Margin="0,8,0,0"
+                                      DataContext="{Binding ElementName=ModelGrid, Path=SelectedItem}">
+                                <StackPanel Margin="4">
+                                    <CheckBox Content="Enable light" IsChecked="{Binding LightEnabled}" Margin="0,0,0,4" />
+                                    <WrapPanel IsEnabled="{Binding LightEnabled, FallbackValue=False}">
+                                        <Label Content="Color" Target="{Binding ElementName=ModelLightColor}" />
+                                        <TextBox x:Name="ModelLightColor" Text="{Binding LightColor, ValidatesOnExceptions=True}"
+                                                 Width="82" ToolTip="#RRGGBB" />
+                                        <Label Content="Range (cells)" Target="{Binding ElementName=ModelLightRange}" />
+                                        <TextBox x:Name="ModelLightRange" Text="{Binding LightRangeCells, ValidatesOnExceptions=True}" Width="48" />
+                                        <Label Content="Intensity" Target="{Binding ElementName=ModelLightIntensity}" />
+                                        <TextBox x:Name="ModelLightIntensity" Text="{Binding LightIntensity, ValidatesOnExceptions=True}" Width="48" />
+                                        <Label Content="Height (0–1)" Target="{Binding ElementName=ModelLightHeight}" />
+                                        <TextBox x:Name="ModelLightHeight" Text="{Binding LightHeightFraction, ValidatesOnExceptions=True}"
+                                                 Width="48" ToolTip="Height relative to the model" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
                             <DataGrid x:Name="ModelGrid" ItemsSource="{Binding Models}"
                                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                       CanUserSortColumns="False" SelectionMode="Single">

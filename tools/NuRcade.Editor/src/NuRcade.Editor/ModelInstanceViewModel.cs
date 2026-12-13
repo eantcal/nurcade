@@ -1,9 +1,14 @@
+using System.ComponentModel;
 using NuRcade.Editor.Core;
 
 namespace NuRcade.Editor;
 
 public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDocument document, Action changed)
+    : INotifyPropertyChanged
 {
+    private static readonly WorldModelLight DefaultLight = new();
+    private WorldModelLight Light => model.Light ?? DefaultLight;
+    public event PropertyChangedEventHandler? PropertyChanged;
     public string Asset => model.Asset;
 
     public double XCell {
@@ -52,6 +57,45 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
             model.Collision = value;
             changed();
         }
+    }
+
+    public bool LightEnabled {
+        get => model.Light?.Enabled == true;
+        set {
+            if (LightEnabled != value) {
+                SetLight(Light with { Enabled = value });
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LightEnabled)));
+            }
+        }
+    }
+
+    public string LightColor {
+        get => Light.Color;
+        set => SetLight(Light with { Color = value.Trim().ToUpperInvariant() });
+    }
+
+    public double LightRangeCells {
+        get => Light.RangeCells;
+        set => SetLight(Light with { RangeCells = value });
+    }
+
+    public double LightIntensity {
+        get => Light.Intensity;
+        set => SetLight(Light with { Intensity = value });
+    }
+
+    public double LightHeightFraction {
+        get => Light.HeightFraction;
+        set => SetLight(Light with { HeightFraction = value });
+    }
+
+    private void SetLight(WorldModelLight light)
+    {
+        if (!light.IsValid(document.CellHeight)) {
+            throw new ArgumentException("Use #RRGGBB, a positive range, nonnegative intensity and height between 0 and 1.");
+        }
+        model.Light = light;
+        changed();
     }
 
     private static void ValidateCoordinate(double value, int bound)

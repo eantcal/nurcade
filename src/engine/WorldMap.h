@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <string>
@@ -47,6 +48,13 @@ struct WorldModelMesh {
 	std::vector<std::uint32_t> indices;
 };
 
+struct WorldModelLight {
+	std::array<float, 3> color;
+	double range;
+	double intensity;
+	double heightFraction;
+};
+
 struct WorldModel {
 	std::shared_ptr<const WorldModelMesh> mesh;
 	double x;
@@ -54,6 +62,7 @@ struct WorldModel {
 	double yawDegrees;
 	double height;
 	bool collision = false;
+	std::optional<WorldModelLight> light;
 };
 
 class WorldMap

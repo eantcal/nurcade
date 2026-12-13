@@ -270,6 +270,15 @@ Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
 enable movement collision for the courtyard objects. Placed objects default to
 decorative, and the version 2 export reports any solid objects it removes.
 
+### Point lights
+
+Select a model in **Models**, open its **Point light** settings and enable the
+light. Set its color in RGB hex, range in cells and intensity. Height is
+relative to the model, with 0 at the floor and 1 at the top. Disabling the
+light preserves its settings. OpenGL draws direct illumination with a soft
+falloff from up to 16 nearby lights per view. The editor shows the light in
+the 3D Map View.
+
 ### Courtyard and gallery furnishings
 
 Run the following in PowerShell 7 from the repository root to try the
@@ -281,8 +290,10 @@ $world = .\tests\New-DemoEnvironmentProps.ps1 -OutputDirectory .\out\courtyard-p
 ```
 
 The retro workstation and chair sit along the gallery near the player start.
-The cast-iron lamp is in the north courtyard near the stone column. These
-props use static OpenGL materials and have movement collision enabled.
+The cast-iron lamp casts warm light in the north courtyard near the stone
+column. Other levels have spaced columns and workstations. The large north
+hall of **Legal Office** has nine chairs in a U around a workstation.
+The props have movement collision enabled.
 [Asset credits](tests/fixtures/environment-props/README.md)
 
 ### Compare the demo elevator

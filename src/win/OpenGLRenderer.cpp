@@ -32,6 +32,8 @@
 
 namespace {
 
+constexpr std::size_t kMaxPointLights = 16;
+
 constexpr GLenum kVertexShader = 0x8B31;
 constexpr GLenum kFragmentShader = 0x8B30;
 constexpr GLenum kCompileStatus = 0x8B81;
@@ -203,6 +205,7 @@ struct OpenGLFunctions {
     GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
     GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
+    GlProc<void, GLint, GLsizei, const GLfloat*> uniform4fv = loadGlProc<decltype(uniform4fv)>("glUniform4fv");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
         loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
     GlProc<void, GLsizei, GLuint*> genVertexArrays = loadGlProc<decltype(genVertexArrays)>("glGenVertexArrays");
@@ -253,6 +256,11 @@ enum class ShadingDistance : GLint {
     Wall,
     Horizontal,
     Sprite,
+};
+
+struct GpuPointLight {
+    std::array<GLfloat, 4> positionRange;
+    std::array<GLfloat, 4> colorIntensity;
 };
 
 struct WorldDraw {
@@ -509,16 +517,20 @@ uniform vec2 cameraXZ;
 out vec2 texcoord;
 out vec2 cameraOffset;
 out float surfaceLight;
+out vec3 worldPosition;
 void main() {
     gl_Position = worldToClip * vec4(position, 1.0);
     texcoord = uv;
     cameraOffset = position.xz - cameraXZ;
     surfaceLight = light;
+    worldPosition = position;
 })";
-    constexpr auto fragmentSource = R"(#version 330 core
+    const auto fragmentSource = "#version 330 core\n#define MAX_POINT_LIGHTS " + std::to_string(kMaxPointLights) +
+        R"(
 in vec2 texcoord;
 in vec2 cameraOffset;
 in float surfaceLight;
+in vec3 worldPosition;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
 uniform int alphaMode;
@@ -530,7 +542,38 @@ uniform float brightness;
 uniform float inverseDepthShading;
 uniform float projectionScale;
 uniform float minWallDistance;
+uniform int pointLightCount;
+uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
+uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
 out vec4 color;
+
+vec3 pointLight() {
+    if (pointLightCount == 0) {
+        return vec3(0.0);
+    }
+
+    // Visible triangles give a surface normal from their world-space screen derivatives.
+    // Evaluate this before the texture alpha test so neighboring fragments are available.
+    vec3 surface = cross(dFdx(worldPosition), dFdy(worldPosition));
+    vec3 normal = surface * inversesqrt(max(dot(surface, surface), 1.0e-12));
+    vec3 result = vec3(0.0);
+    for (int i = 0; i < pointLightCount; ++i) {
+        vec4 source = pointLightPositionRange[i];
+        vec3 delta = source.xyz - worldPosition;
+        // Divide before squaring to avoid overflow for a very large range.
+        vec3 relative = delta / source.w;
+        float fractionSquared = dot(relative, relative);
+        if (fractionSquared < 1.0) {
+            float incidence = clamp(dot(normal, delta) * inversesqrt(max(dot(delta, delta), 1.0e-4)), 0.0, 1.0);
+            float attenuation = 1.0 - fractionSquared;
+            vec4 tint = pointLightColorIntensity[i];
+            // Nonzero 8-bit texels already saturate at this multiplier.
+            vec3 contribution = (tint.rgb * incidence * attenuation * attenuation) * tint.w;
+            result = min(vec3(255.0), result + contribution);
+        }
+    }
+    return result;
+}
 
 float distanceLight() {
     float depth = 1.0 / gl_FragCoord.w;
@@ -550,6 +593,7 @@ float distanceLight() {
 }
 
 void main() {
+    vec3 localLight = pointLight();
     vec4 texel = texture(albedo, texcoord);
     if (alphaMode == 0) {
         texel.a = 1.0;
@@ -574,17 +618,18 @@ void main() {
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
     }
-    if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0) {
+    if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
+        || any(greaterThan(localLight, vec3(0.0)))) {
         float light = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) {
             light *= distanceLight();
         }
-        texel.rgb = floor(clamp(texel.rgb * light, 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
+        texel.rgb = floor(clamp(texel.rgb * (light + localLight), 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
     }
     color = texel;
 })";
 
-    linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource);
+    linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource.c_str());
 }
 
 void linkCompositeProgram(DrawResources& resources)
@@ -732,6 +777,7 @@ struct OpenGLRenderer::Impl {
     FrameBuffer frame;
     const WorldMap* world = nullptr;
     std::vector<WorldDraw> worldDraws;
+    std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
     GLint matrixLocation = -1;
     GLint alphaModeLocation = -1;
@@ -743,6 +789,9 @@ struct OpenGLRenderer::Impl {
     GLint brightnessLocation = -1;
     GLint inverseDepthShadingLocation = -1;
     GLint minWallDistanceLocation = -1;
+    GLint pointLightCountLocation = -1;
+    GLint pointLightPositionRangeLocation = -1;
+    GLint pointLightColorIntensityLocation = -1;
     GLint rayOffsetLocation = -1;
     GLint projectionWidthLocation = -1;
     GLint projectionHeightLocation = -1;
@@ -771,11 +820,15 @@ struct OpenGLRenderer::Impl {
         brightnessLocation = gl.getUniformLocation(worldProgram, "brightness");
         inverseDepthShadingLocation = gl.getUniformLocation(worldProgram, "inverseDepthShading");
         minWallDistanceLocation = gl.getUniformLocation(worldProgram, "minWallDistance");
+        pointLightCountLocation = gl.getUniformLocation(worldProgram, "pointLightCount");
+        pointLightPositionRangeLocation = gl.getUniformLocation(worldProgram, "pointLightPositionRange[0]");
+        pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
-            || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0) {
+            || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
+            || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
@@ -863,6 +916,17 @@ struct OpenGLRenderer::Impl {
         std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
             return !draw.surface.cutout;
         });
+        pointLights.clear();
+        for (const auto& model : map.getModels()) {
+            if (const auto& light = model.light) {
+                const auto y = map.floorHeightAt(model.x, model.y) + model.height * light->heightFraction;
+                pointLights.push_back({
+                    { static_cast<float>(model.x), static_cast<float>(y), static_cast<float>(model.y),
+                        static_cast<float>(light->range) },
+                    { light->color[0], light->color[1], light->color[2], static_cast<float>(light->intensity) }
+                });
+            }
+        }
         world = &map;
     }
 
@@ -923,6 +987,29 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
         gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
+        const auto count = std::min(pointLights.size(), kMaxPointLights);
+        gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
+        if (count == 0) {
+            return;
+        }
+        if (pointLights.size() > count) {
+            const auto distanceToInfluence = [x, z](const GpuPointLight& light) {
+                const auto& [lightX, lightY, lightZ, range] = light.positionRange;
+                return std::hypot(lightX - x, lightZ - z) - range;
+            };
+            std::partial_sort(pointLights.begin(), pointLights.begin() + count, pointLights.end(),
+                [&distanceToInfluence](const GpuPointLight& a, const GpuPointLight& b) {
+                    return distanceToInfluence(a) < distanceToInfluence(b);
+                });
+        }
+        std::array<GLfloat, kMaxPointLights * 4> positions;
+        std::array<GLfloat, kMaxPointLights * 4> colors;
+        for (std::size_t i = 0; i < count; ++i) {
+            std::copy(pointLights[i].positionRange.begin(), pointLights[i].positionRange.end(), positions.begin() + i * 4);
+            std::copy(pointLights[i].colorIntensity.begin(), pointLights[i].colorIntensity.end(), colors.begin() + i * 4);
+        }
+        gl.uniform4fv(pointLightPositionRangeLocation, static_cast<GLsizei>(count), positions.data());
+        gl.uniform4fv(pointLightColorIntensityLocation, static_cast<GLsizei>(count), colors.data());
     }
 
     void bindMaterial(const DrawMaterial& material)

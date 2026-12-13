@@ -274,6 +274,9 @@ public static class WorldJsonDocumentService
                 || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ScaleCells <= float.MaxValue / grid.CellDepth)) {
                 errors.Add($"{label} has an invalid model placement or transform.");
             }
+            if (model?.Light is { } light && !light.IsValid(grid.CellDepth)) {
+                errors.Add($"{label} model '{model.Asset}' has an invalid point light.");
+            }
         }
     }
 

@@ -727,11 +727,25 @@ public sealed class WorldJsonDocumentServiceTests
             Assert.IsFalse(editor.Columns.Single().Collision);
             Assert.IsFalse(editor.Models.Single().Collision);
             editor.Columns.Single().Collision = true;
-            editor.Models.Single().Collision = true;
+            var model = editor.Models.Single();
+            model.Collision = true;
+            Assert.IsFalse(model.LightEnabled);
+            model.LightEnabled = true;
+            model.LightColor = "#FFC17F";
+            model.LightRangeCells = 3.5;
+            model.LightIntensity = 1.4;
+            model.LightHeightFraction = 0.85;
             editor.SaveWorldJsonTo(modern);
             editor.LoadWorldJsonFrom(modern);
             Assert.IsTrue(editor.Columns.Single().Collision);
             Assert.IsTrue(editor.Models.Single().Collision);
+            model = editor.Models.Single();
+            Assert.IsTrue(model.LightEnabled);
+            Assert.AreEqual("#FFC17F", model.LightColor);
+            Assert.AreEqual(3.5, model.LightRangeCells);
+            Assert.AreEqual(1.4, model.LightIntensity);
+            Assert.AreEqual(0.85, model.LightHeightFraction);
+            Assert.IsTrue(editor.Preview3DModel.Children.OfType<System.Windows.Media.Media3D.PointLight>().Any());
             CollectionAssert.AreEqual(new[] {
                 "World: 1 solid column(s) removed (movement collision).",
                 "World: 1 solid model(s) removed (movement collision)."
@@ -746,10 +760,13 @@ public sealed class WorldJsonDocumentServiceTests
 
             editor.Columns.Single().Collision = false;
             editor.Models.Single().Collision = false;
+            editor.Models.Single().LightEnabled = false;
             editor.SaveWorldJsonTo(modern);
             var disabled = JsonNode.Parse(File.ReadAllText(modern))!;
             Assert.IsFalse(disabled["columns"]![0]!.AsObject().ContainsKey("collision"));
             Assert.IsFalse(disabled["models"]![0]!.AsObject().ContainsKey("collision"));
+            Assert.IsFalse(disabled["models"]![0]!["light"]!["enabled"]!.GetValue<bool>());
+            Assert.AreEqual("#FFC17F", disabled["models"]![0]!["light"]!["color"]!.GetValue<string>());
         }
         finally {
             directory.Delete(recursive: true);

@@ -12,4 +12,6 @@ the [Poly Haven CC0 license](https://polyhaven.com/license).
 The source meshes use their glTF scene transforms. Each prop was prepared as
 one opaque GLB primitive with a 512-pixel base-color texture. The workstation
 shares an atlas between the laptop and the furniture. The nuRCADE editor
-imported these GLBs and generated the meshes and placements in this folder.
+imported these GLBs and generated the meshes in this folder. The placement
+manifest reuses those assets across the demo levels and records the warm
+point light on the courtyard lamp.

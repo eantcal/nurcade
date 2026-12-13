@@ -227,6 +227,19 @@ public static class WorldPreview3DBuilder
                     materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
                 model.Children.Add(geometry);
                 hitTargets[geometry] = WorldPreview3DHitTarget.Cell(row, column, "model");
+                if (instance.Light is { Enabled: true, Intensity: > 0 } light
+                    && WorldModelLight.TryParseRgb(light.Color, out var rgb)) {
+                    byte Channel(int shift) => (byte)Math.Min(255, ((rgb >> shift) & 0xff) * light.Intensity);
+                    model.Children.Add(new PointLight {
+                        Position = new Point3D(instance.XCell,
+                            NormalizeHeight(floor, defaultWallHeight) + instance.ScaleCells * light.HeightFraction,
+                            instance.YCell),
+                        Color = Color.FromRgb(Channel(16), Channel(8), Channel(0)),
+                        Range = light.RangeCells,
+                        ConstantAttenuation = 1,
+                        LinearAttenuation = 2 / Math.Max(0.001, light.RangeCells)
+                    });
+                }
             }
         }
 

@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <limits>
 #include <cctype>
 #include <fstream>
@@ -52,6 +53,44 @@ namespace {
 	int clampInt(int value, int minValue, int maxValue) noexcept
 	{
 		return (std::min)(maxValue, (std::max)(minValue, value));
+	}
+
+	bool readModelLight(const nlohmann::json& node, int cellDepth, std::optional<WorldModelLight>& light)
+	{
+		if (!node.is_object() || (node.contains("enabled") && !node["enabled"].is_boolean())) {
+			return false;
+		}
+		const auto readNumber = [&node](const char* key, double fallback) {
+			const auto field = node.find(key);
+			if (field == node.end()) {
+				return fallback;
+			}
+			return field->is_number() ? field->get<double>() : std::numeric_limits<double>::quiet_NaN();
+		};
+		const auto range = readNumber("rangeCells", 3.0) * cellDepth;
+		const auto intensity = readNumber("intensity", 1.0);
+		const auto height = readNumber("heightFraction", 0.86);
+		const auto color = readString(node, "color", node.contains("color") ? "" : "#FFCE90");
+		if (color.size() != 7 || color.front() != '#'
+			|| !(range > 0.0 && range <= (std::numeric_limits<float>::max)())
+			|| !(intensity >= 0.0 && intensity <= (std::numeric_limits<float>::max)())
+			|| !(height >= 0.0 && height <= 1.0)) {
+			return false;
+		}
+		std::array<float, 3> rgb{};
+		for (std::size_t channel = 0; channel < rgb.size(); ++channel) {
+			const auto start = color.data() + 1 + channel * 2;
+			unsigned value = 0;
+			const auto [end, error] = std::from_chars(start, start + 2, value, 16);
+			if (error != std::errc{} || end != start + 2) {
+				return false;
+			}
+			rgb[channel] = value / 255.0f;
+		}
+		if (node.value("enabled", true) && intensity > 0.0) {
+			light = WorldModelLight{ rgb, range, intensity, height };
+		}
+		return true;
 	}
 
 	bool readSegmentPoint(const nlohmann::json& node, const char* key, std::array<float, 2>& point)
@@ -1086,8 +1125,14 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				}
 				mesh = loadedModels.emplace(name, std::move(parsed)).first;
 			}
+			std::optional<WorldModelLight> light;
+			if (const auto config = instance.find("light"); config != instance.end() && !config->is_null()
+				&& !readModelLight(*config, cellDepth, light)) {
+				result.errors.push_back("Model '" + name + "' has an invalid point light.");
+				return result;
+			}
 			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height,
-				readBool(instance, "collision", false) });
+				readBool(instance, "collision", false), light });
 		}
 	}
 

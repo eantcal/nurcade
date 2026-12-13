@@ -1,35 +1,313 @@
-[
-  {
-    "id": "street-lamp",
-    "placement": {
-      "asset": "Street lamp",
-      "xCell": 5.45,
-      "yCell": 1.6,
-      "yawDegrees": 0,
-      "scaleCells": 1.75,
-      "collision": true
+{
+  "assets": [
+    {
+      "id": "street-lamp",
+      "name": "Street lamp"
+    },
+    {
+      "id": "retro-workstation",
+      "name": "Retro workstation"
+    },
+    {
+      "id": "blue-chair",
+      "name": "Blue chair"
     }
-  },
-  {
-    "id": "retro-workstation",
-    "placement": {
-      "asset": "Retro workstation",
-      "xCell": 9.36,
-      "yCell": 7.8,
-      "yawDegrees": 180,
-      "scaleCells": 0.68,
-      "collision": true
-    }
-  },
-  {
-    "id": "blue-chair",
-    "placement": {
-      "asset": "Blue chair",
-      "xCell": 10.13,
-      "yCell": 7.17,
-      "yawDegrees": 0,
-      "scaleCells": 0.45,
-      "collision": true
+  ],
+  "layers": {
+    "level_0": {
+      "columns": [
+        {
+          "xCell": 3.4,
+          "yCell": 9.65,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 4.5,
+          "yCell": 12.25,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Retro workstation",
+          "xCell": 5.75,
+          "yCell": 1.42,
+          "yawDegrees": 0,
+          "scaleCells": 0.68,
+          "collision": true
+        }
+      ]
+    },
+    "level_1": {
+      "columns": [
+        {
+          "xCell": 5.5,
+          "yCell": 10.2,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 5.5,
+          "yCell": 12.55,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Street lamp",
+          "xCell": 5.45,
+          "yCell": 1.6,
+          "yawDegrees": 0,
+          "scaleCells": 1.75,
+          "collision": true,
+          "light": {
+            "enabled": true,
+            "color": "#FFC17F",
+            "rangeCells": 3.4,
+            "intensity": 1.45,
+            "heightFraction": 0.86
+          }
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 9.36,
+          "yCell": 7.8,
+          "yawDegrees": 180,
+          "scaleCells": 0.68,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 10.13,
+          "yCell": 7.17,
+          "yawDegrees": 0,
+          "scaleCells": 0.45,
+          "collision": true
+        }
+      ]
+    },
+    "level_2": {
+      "columns": [
+        {
+          "xCell": 4.5,
+          "yCell": 10.15,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 7.5,
+          "yCell": 10.15,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Retro workstation",
+          "xCell": 11.55,
+          "yCell": 3.8,
+          "yawDegrees": 270,
+          "scaleCells": 0.68,
+          "collision": true
+        }
+      ]
+    },
+    "level_3": {
+      "columns": [
+        {
+          "xCell": 5.6,
+          "yCell": 2.5,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 9.0,
+          "yCell": 2.5,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Retro workstation",
+          "xCell": 10.5,
+          "yCell": 1.45,
+          "yawDegrees": 0,
+          "scaleCells": 0.68,
+          "collision": true
+        }
+      ]
+    },
+    "level_4": {
+      "columns": [
+        {
+          "xCell": 5.4,
+          "yCell": 10.15,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 5.4,
+          "yCell": 12.85,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Retro workstation",
+          "xCell": 9.45,
+          "yCell": 1.5,
+          "yawDegrees": 0,
+          "scaleCells": 0.68,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 7.65,
+          "yCell": 2.85,
+          "yawDegrees": 270,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 7.65,
+          "yCell": 3.95,
+          "yawDegrees": 270,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 7.65,
+          "yCell": 5.05,
+          "yawDegrees": 270,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 11.25,
+          "yCell": 2.85,
+          "yawDegrees": 90,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 11.25,
+          "yCell": 3.95,
+          "yawDegrees": 90,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 11.25,
+          "yCell": 5.05,
+          "yawDegrees": 90,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 8.4,
+          "yCell": 5.85,
+          "yawDegrees": 180,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 9.45,
+          "yCell": 5.85,
+          "yawDegrees": 180,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Blue chair",
+          "xCell": 10.5,
+          "yCell": 5.85,
+          "yawDegrees": 180,
+          "scaleCells": 0.47,
+          "collision": true
+        }
+      ]
+    },
+    "level_5": {
+      "columns": [
+        {
+          "xCell": 3.55,
+          "yCell": 6.35,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 5.75,
+          "yCell": 3.65,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ],
+      "models": [
+        {
+          "asset": "Retro workstation",
+          "xCell": 13.7,
+          "yCell": 1.38,
+          "yawDegrees": 0,
+          "scaleCells": 0.68,
+          "collision": true
+        }
+      ]
+    },
+    "level_final": {
+      "columns": [
+        {
+          "xCell": 5.4,
+          "yCell": 1.95,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        },
+        {
+          "xCell": 10.1,
+          "yCell": 1.95,
+          "radius": 88,
+          "height": 512,
+          "texture": "81",
+          "collision": true
+        }
+      ]
     }
   }
-]
+}

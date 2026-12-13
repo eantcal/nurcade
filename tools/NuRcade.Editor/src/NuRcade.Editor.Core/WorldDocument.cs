@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace NuRcade.Editor.Core;
@@ -86,6 +87,27 @@ public sealed record WorldModelInstance
     public double ScaleCells { get; set; } = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Collision { get; set; }
+    public WorldModelLight? Light { get; set; }
+}
+
+public sealed record WorldModelLight
+{
+    public bool Enabled { get; init; } = true;
+    public string Color { get; init; } = "#FFCE90";
+    public double RangeCells { get; init; } = 3;
+    public double Intensity { get; init; } = 1;
+    public double HeightFraction { get; init; } = 0.86;
+
+    public static bool TryParseRgb(string? value, out uint rgb)
+    {
+        rgb = 0;
+        return value is { Length: 7 } && value[0] == '#'
+            && uint.TryParse(value.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out rgb);
+    }
+
+    public bool IsValid(int cellDepth) =>
+        TryParseRgb(Color, out _) && cellDepth > 0 && RangeCells > 0 && RangeCells <= (double)float.MaxValue / cellDepth
+        && Intensity >= 0 && Intensity <= float.MaxValue && HeightFraction is >= 0 and <= 1;
 }
 
 public sealed record WorldColumn

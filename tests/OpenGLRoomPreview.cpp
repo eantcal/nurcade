@@ -737,6 +737,35 @@ void verifyDistanceShading()
         expectPixel(frame, kCenter, middle, shade(wallColor, std::floor(scale / 96.0)), "near wall brightness", 1);
     });
     std::cout << "Verified distance shading on walls, floor, ceiling, and a translucent sprite in both renderers.\n";
+
+    camera.setPos({ 96.0, 224.0 });
+    auto lightFixture = std::make_shared<WorldModelMesh>();
+    lightFixture->textureKey = 0x02;
+    lightFixture->vertices = {
+        { { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0 } },
+        { { 1, -1, 0 }, { 0, 1, 0 }, { 1, 0 } },
+        { { 0, -1, 1 }, { 0, 1, 0 }, { 0, 1 } }
+    };
+    lightFixture->indices = { 0, 1, 2 };
+    WorldModel fixture{ lightFixture, 96.0 + floorDepth, 224.0, 0.0, 32.0 };
+    map.setModels({ fixture });
+    opengl.invalidateWorld();
+    const auto& unlit = opengl.render({ camera, map }, kWidth, kHeight, lighting);
+    const auto unlitFloor = unlit.pixel(kCenter, middle + distanceRows);
+    const auto unlitWall = unlit.pixel(kCenter, middle);
+    fixture.light = WorldModelLight{ { 1.0f, 0.5f, 0.0f }, 60.0, 1.0, 1.0 };
+    map.setModels({ fixture });
+    opengl.invalidateWorld();
+    const auto& lit = opengl.render({ camera, map }, kWidth, kHeight, lighting);
+    const auto litFloor = lit.pixel(kCenter, middle + distanceRows);
+    // The OpenGL framebuffer is read back as BGRA.
+    const auto red = [](Color pixel) { return (pixel >> 16) & 0xFF; };
+    const auto blue = [](Color pixel) { return pixel & 0xFF; };
+    if (red(litFloor) <= red(unlitFloor) + 15 || blue(litFloor) != blue(unlitFloor)
+        || lit.pixel(kCenter, middle) != unlitWall) {
+        throw std::runtime_error("The point light did not tint the floor within range while leaving the distant wall unchanged.");
+    }
+    std::cout << "Verified point-light color and range on OpenGL world surfaces.\n";
 }
 
 void verifyDirectionalSprites()

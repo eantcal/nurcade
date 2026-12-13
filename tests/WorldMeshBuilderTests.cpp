@@ -86,7 +86,8 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
         ], "indices": [0,1,2]}},
         "layers": [
           {"id": "court", "cells": [["00", "00"]], "models": [
-            {"asset": "triangle", "xCell": 1.25, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5}
+            {"asset": "triangle", "xCell": 1.25, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5,
+             "light": {"color": "#FFC080", "rangeCells": 2, "intensity": 1.5, "heightFraction": 0.8}}
           ]},
           {"id": "hall", "cells": [["00", "00"]]}
         ]
@@ -95,6 +96,13 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
     const auto loaded = WorldJsonLoader{}.loadFromString(world, map, "court");
     ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
     ASSERT_EQ(1u, map.getModels().size());
+    ASSERT_TRUE(map.getModels()[0].light.has_value());
+    const auto& light = *map.getModels()[0].light;
+    EXPECT_FLOAT_EQ(1.0f, light.color[0]);
+    EXPECT_FLOAT_EQ(192.0f / 255.0f, light.color[1]);
+    EXPECT_DOUBLE_EQ(192.0, light.range);
+    EXPECT_DOUBLE_EQ(1.5, light.intensity);
+    EXPECT_DOUBLE_EQ(0.8, light.heightFraction);
     EXPECT_FALSE(map.isSolidAtWorld(80, 48));
 
     const auto mesh = WorldMeshBuilder{}.build(map);
