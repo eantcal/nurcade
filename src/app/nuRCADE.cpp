@@ -488,6 +488,8 @@ SavePointPanel g_savePointPanel;
 std::map<std::string, std::string> g_savedStateSignatureByPoint;
 bool g_savePointEnterWasPressed = false;
 bool g_savePointEscapeWasPressed = false;
+// Set when Esc closes an overlay; the rest of that press is ignored until Esc is released.
+bool g_escapeConsumedByOverlay = false;
 ULONGLONG g_lastDoorEffectTimeMs = 0;
 int g_lastDoorEffectRow = -1;
 int g_lastDoorEffectColumn = -1;
@@ -3543,6 +3545,7 @@ namespace {
 		const bool escapePressed = pollKey(VK_ESCAPE);
 		if (escapePressed && !g_savePointEscapeWasPressed) {
 			hideSavePointPanel();
+			g_escapeConsumedByOverlay = true;
 			pushEventMessage("Recovery cancelled");
 		}
 		else if (enterPressed && !g_savePointEnterWasPressed) {
@@ -8270,7 +8273,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 	case WM_KEYDOWN:
 		// Handle any non-accelerated key commands
-		if (wParam == VK_F5 || (wParam == VK_ESCAPE && g_fullscreen)) {
+		// Esc belongs to the topmost overlay first; it leaves fullscreen only when no overlay is open.
+		if (wParam == VK_ESCAPE && g_escapeConsumedByOverlay) {
+			return 0L;
+		}
+		if (wParam == VK_F5) {
 			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
 				ToggleFullscreen(hWnd);
 			}
@@ -8281,6 +8288,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {
+			g_escapeConsumedByOverlay = true;
 			g_completionSummary.playerName = "PLAYER";
 			submitCompletionLeaderboardName();
 			return 0L;
@@ -8298,12 +8306,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 
 		if (handleElevatorSelectionKey(wParam, (HIWORD(lParam) & KF_REPEAT) != 0)) {
+			if (wParam == VK_ESCAPE) {
+				g_escapeConsumedByOverlay = true;
+			}
 			return 0L;
 		}
 
 		if (g_savePointPanel.visible && wParam == VK_ESCAPE) {
 			hideSavePointPanel();
+			g_escapeConsumedByOverlay = true;
 			pushEventMessage("Recovery cancelled");
+			return 0L;
+		}
+
+		if (wParam == VK_ESCAPE && g_fullscreen) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				ToggleFullscreen(hWnd);
+			}
 			return 0L;
 		}
 
@@ -8360,6 +8379,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		default:
 			break;
 		}
+		break;
+
+	case WM_KEYUP:
+		if (wParam == VK_ESCAPE) {
+			g_escapeConsumedByOverlay = false;
+		}
+		break;
+
+	case WM_KILLFOCUS:
+		g_escapeConsumedByOverlay = false;
 		break;
 
 	case WM_DESTROY:
