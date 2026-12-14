@@ -280,6 +280,8 @@ public:
 	void setModels(std::vector<WorldModel> models);
 	void setPanorama360(bool enabled) noexcept { m_panorama360 = enabled; }
 	bool panorama360() const noexcept { return m_panorama360; }
+	void setSolarSkyMask(MapCell::TextureKey key) noexcept { m_solarSkyMask = key; }
+	MapCell::TextureKey solarSkyMask() const noexcept { return m_solarSkyMask; }
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
 	bool usesModelTexture(MapCell::TextureResourceKey key) const noexcept;
 	// Floor corner order is northwest, southwest, southeast, northeast.
@@ -537,6 +539,7 @@ private:
 	std::vector<ModelWalkwayPlacement> m_modelWalkways;
 	int m_solidSegmentBlockCount = 0;
 	bool m_panorama360 = false;
+	MapCell::TextureKey m_solarSkyMask = 0;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;

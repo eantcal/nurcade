@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See COPYING file in the project root.
 
 #include "OpenGLRenderer.h"
+#include "OpenGLDaylight.h"
 #include "FrameBuffer.h"
 #include "Player.h"
 #include "RenderSceneView.h"
@@ -56,11 +57,14 @@ constexpr GLenum kTexture3 = 0x84C3;
 constexpr GLenum kTexture4 = 0x84C4;
 constexpr GLenum kTexture5 = 0x84C5;
 constexpr GLenum kTexture6 = 0x84C6;
+constexpr GLenum kTexture7 = 0x84C7;
+constexpr GLenum kTexture8 = 0x84C8;
 constexpr GLenum kTextureCubeMap = 0x8513;
 constexpr GLenum kCubePositiveX = 0x8515;
 constexpr GLenum kTextureWrapR = 0x8072;
 constexpr GLenum kClampToEdge = 0x812F;
 constexpr int kShadowSize = 512;
+constexpr int kSolarShadowSize = 1536;
 
 template<class Proc>
 Proc loadGlProc(const char* name)
@@ -347,6 +351,9 @@ struct DrawResources {
     ShaderProgram shadowProgram;
     GLuint shadowFramebuffer = 0;
     GLuint shadowCube = 0;
+    ShaderProgram solarShadowProgram;
+    GLuint solarShadowFramebuffer = 0;
+    GLuint solarShadowDepth = 0;
     ShaderProgram compositeProgram;
     GLuint worldFramebuffer = 0;
     GLuint worldColor = 0;
@@ -429,6 +436,9 @@ struct DrawResources {
         shadowProgram.release(gl);
         gl.deleteFramebuffers(1, &shadowFramebuffer);
         glDeleteTextures(1, &shadowCube);
+        solarShadowProgram.release(gl);
+        gl.deleteFramebuffers(1, &solarShadowFramebuffer);
+        glDeleteTextures(1, &solarShadowDepth);
     }
 };
 
@@ -575,7 +585,10 @@ uniform int shadowLightIndex;
 uniform samplerCube pointShadowMap;
 uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
+uniform sampler2D solarShadowDepth;
+uniform mat4 solarToClip;
 out vec4 color;
+)" + daylight::panoramaShader + R"(
 
 const float pi = 3.14159265359;
 
@@ -600,16 +613,41 @@ vec3 reflectedPanorama(vec3 reflection, float roughness) {
         0.5 - asin(clamp(reflection.y, -1.0, 1.0)) / pi);
     // The existing panoramic sky is LDR. A wider sample softens the reflection on rough finishes.
     vec2 spread = roughness * roughness * vec2(0.13, 0.09);
-    vec3 srgb = 0.4 * texture(reflectionPanorama, uv).rgb
-        + 0.15 * (texture(reflectionPanorama, uv + vec2(spread.x, spread.y)).rgb
-        + texture(reflectionPanorama, uv + vec2(-spread.x, spread.y)).rgb
-        + texture(reflectionPanorama, uv + vec2(spread.x, -spread.y)).rgb
-        + texture(reflectionPanorama, uv - spread).rgb);
+    vec3 srgb = 0.4 * sampleEnvironment(reflectionPanorama, uv, false)
+        + 0.15 * (sampleEnvironment(reflectionPanorama, uv + vec2(spread.x, spread.y), false)
+        + sampleEnvironment(reflectionPanorama, uv + vec2(-spread.x, spread.y), false)
+        + sampleEnvironment(reflectionPanorama, uv + vec2(spread.x, -spread.y), false)
+        + sampleEnvironment(reflectionPanorama, uv - spread, false));
     return pow(srgb, vec3(2.2));
 }
 
+float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
+    vec3 projected = (solarToClip * vec4(worldPosition, 1.0)).xyz * 0.5 + 0.5;
+    if (any(lessThan(projected, vec3(0.0))) || any(greaterThan(projected, vec3(1.0)))) return 1.0;
+    ivec2 size = textureSize(solarShadowDepth, 0);
+    ivec2 nearest = ivec2(projected.xy * vec2(size));
+    float bias = max(0.00055, 0.0010 * (1.0 - incidence));
+    // Offset each comparison along the receiver plane so filtering does not shadow a sloped surface by itself.
+    vec3 dx = (solarToClip * vec4(worldDx, 0.0)).xyz;
+    vec3 dy = (solarToClip * vec4(worldDy, 0.0)).xyz;
+    float det = dx.x * dy.y - dx.y * dy.x;
+    vec2 depthSlope = abs(det) > 1.0e-12
+        ? clamp(vec2(dy.y * dx.z - dx.y * dy.z, dx.x * dy.z - dy.x * dx.z) / det, -6.0, 6.0)
+        : vec2(0.0);
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 tap = clamp(nearest + ivec2(x, y), ivec2(0), size - 1);
+            vec2 offset = (vec2(tap) + 0.5) / vec2(size) - projected.xy;
+            float stored = texelFetch(solarShadowDepth, tap, 0).r;
+            lit += step(projected.z + dot(depthSlope, offset) - bias, stored);
+        }
+    }
+    return lit / 9.0;
+}
+
 vec3 materialLight(vec3 base) {
-    if (pointLightCount == 0 && panoramaReflection <= 0.0) {
+    if (pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
         return vec3(0.0);
     }
 
@@ -650,6 +688,14 @@ vec3 materialLight(vec3 base) {
         vec3 fresnel = mix(f0, vec3(1.0), grazing);
         float strength = panoramaReflection * reflectionOcclusion * (1.0 - 0.70 * parameters.y);
         result = reflectedPanorama(reflect(-view, normal), parameters.y) * fresnel * strength;
+    }
+    if (solarActive) {
+        float incidence = max(0.0, dot(normal, sunDirection));
+        if (incidence > 0.0) {
+            vec3 sunlight = sunDirect * incidence * solarVisibility(incidence, dx, dy);
+            if (pbr) sunlight *= pi * pbrResponse(base, normal, sunDirection, view, parameters.x, parameters.y, incidence);
+            result += sunlight;
+        }
     }
     for (int i = 0; i < pointLightCount; ++i) {
         vec4 source = pointLightPositionRange[i];
@@ -728,14 +774,16 @@ void main() {
     if (pbr) {
         float ambient = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) ambient *= distanceLight();
-        texel.rgb = pow(clamp(base * ambient + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
-    } else if (brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
+        vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
+        texel.rgb = pow(clamp(base * ambient * ambientColor + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
+    } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
         float light = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) {
             light *= distanceLight();
         }
-        texel.rgb = floor(clamp(texel.rgb * (light + localLight), 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
+        vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
+        texel.rgb = floor(clamp(texel.rgb * (light * ambientColor + localLight), 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
     }
     color = texel;
 })";
@@ -794,6 +842,21 @@ std::array<GLfloat, 16> shadowFaceMatrix(const std::array<GLfloat, 4>& source, s
     };
 }
 
+void linkSolarShadowProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+layout(location = 0) in vec3 position;
+uniform mat4 lightToClip;
+uniform mat4 modelTransform;
+void main() {
+    gl_Position = lightToClip * modelTransform * vec4(position, 1.0);
+})";
+    constexpr auto fragmentSource = R"(#version 330 core
+void main() {}
+)";
+    linkProgram(resources.gl, resources.solarShadowProgram, vertexSource, fragmentSource);
+}
+
 void linkCompositeProgram(DrawResources& resources)
 {
     constexpr auto vertexSource = R"(#version 330 core
@@ -802,7 +865,7 @@ void main() {
     gl_Position = vec4(corners[gl_VertexID], 0, 1);
 }
 )";
-    constexpr auto fragmentSource = R"(#version 330 core
+    const auto fragmentSource = std::string(R"(#version 330 core
 uniform sampler2D worldColor;
 uniform sampler2D panorama;
 uniform sampler2D weaponFrame;
@@ -821,6 +884,7 @@ uniform float focalX;
 uniform float firstRayAngle;
 uniform float rayAngleStep;
 out vec4 color;
+)") + daylight::panoramaShader + R"(
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 frameSize = textureSize(worldColor, 0);
@@ -845,7 +909,7 @@ void main() {
         float height = (screenY - panoramaVerticalProjection.y) / panoramaVerticalProjection.x;
         float elevation = atan(height * cos(angle));
         vec2 uv = vec2((heading + angle) / 6.28318530718, 0.5 - elevation / 3.14159265359);
-        background = texture(panorama, uv).rgb;
+        background = sampleEnvironment(panorama, uv, true);
     } else if (world.a < 1.0 && hasPanorama != 0) {
         // The panorama follows Texture::fillBuffer in the final viewport.
         ivec2 skySize = textureSize(panorama, 0);
@@ -878,7 +942,7 @@ void main() {
     color = vec4(surface, 1.0);
 }
 )";
-    linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource);
+    linkProgram(resources.gl, resources.compositeProgram, vertexSource, fragmentSource.c_str());
 }
 
 WorldMap::TextureLayer worldTextureLayer(const WorldMap& map, const WorldMeshSurface& quad)
@@ -923,7 +987,7 @@ const GpuTexture* loadWorldTexture(
     }
     glGenTextures(1, &cached.name);
     glBindTexture(GL_TEXTURE_2D, cached.name);
-    const bool spherical = MapCell::isTransparentTexture(key) && map.panorama360();
+    const bool spherical = (MapCell::isTransparentTexture(key) && map.panorama360()) || key == map.solarSkyMask();
     const bool detailedModel = map.usesModelTexture(key) && std::max(texture->width(), texture->height()) > 512;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
         detailedModel ? GL_LINEAR_MIPMAP_LINEAR : (spherical ? GL_LINEAR : GL_NEAREST));
@@ -951,6 +1015,35 @@ void setVertexLayout(const OpenGLFunctions& gl)
         reinterpret_cast<const void*>(offsetof(WorldMeshVertex, light)));
 }
 
+struct SolarUniforms {
+    GLint active = -1;
+    GLint direction = -1;
+    GLint direct = -1;
+    GLint ambient = -1;
+
+    void locate(const OpenGLFunctions& gl, GLuint program)
+    {
+        active = gl.getUniformLocation(program, "solarActive");
+        direction = gl.getUniformLocation(program, "sunDirection");
+        direct = gl.getUniformLocation(program, "sunDirect");
+        ambient = gl.getUniformLocation(program, "sunAmbient");
+        gl.uniform1i(gl.getUniformLocation(program, "solarSkyMask"), 7);
+    }
+
+    void update(const OpenGLFunctions& gl, const daylight::Sun* sun) const
+    {
+        gl.uniform1i(active, sun != nullptr);
+        if (sun) {
+            const auto write = [&gl](GLint location, const daylight::Vec3& values) {
+                gl.uniform3f(location, values[0], values[1], values[2]);
+            };
+            write(direction, sun->direction);
+            write(direct, sun->direct);
+            write(ambient, sun->ambient);
+        }
+    }
+};
+
 } // namespace
 
 struct OpenGLRenderer::Impl {
@@ -964,6 +1057,16 @@ struct OpenGLRenderer::Impl {
     std::vector<WorldDraw> worldDraws;
     std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
+    SolarUniforms worldSolarUniforms;
+    SolarUniforms compositeSolarUniforms;
+    daylight::Vec3 solarBoundsCenter{};
+    daylight::Vec3 solarBoundsHalfExtents{};
+    std::array<float, 16> solarToClip{};
+    std::optional<OpenGLSolarTime> cachedSolarTime;
+    bool cachedSolarPosed = false;
+    GLint solarToClipLocation = -1;
+    GLint solarShadowMatrixLocation = -1;
+    GLint solarShadowModelLocation = -1;
     GLint matrixLocation = -1;
     GLint modelTransformLocation = -1;
     GLint alphaModeLocation = -1;
@@ -1039,6 +1142,9 @@ struct OpenGLRenderer::Impl {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
+        worldSolarUniforms.locate(gl, worldProgram);
+        solarToClipLocation = gl.getUniformLocation(worldProgram, "solarToClip");
+        gl.uniform1i(gl.getUniformLocation(worldProgram, "solarShadowDepth"), 8);
         gl.uniform1i(overlayLocation, 1);
         gl.uniform1i(metallicRoughnessMap, 4);
         gl.uniform1i(normalMap, 5);
@@ -1075,6 +1181,7 @@ struct OpenGLRenderer::Impl {
             throw std::runtime_error("Could not find the OpenGL composite shader uniforms.");
         }
         gl.useProgram(program);
+        compositeSolarUniforms.locate(gl, program);
         gl.uniform1i(panoramaLocation, 1);
         gl.uniform1i(weaponFrameLocation, 2);
 
@@ -1112,6 +1219,16 @@ struct OpenGLRenderer::Impl {
     void uploadWorld(const WorldMap& map)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
+        cachedSolarTime.reset();
+        if (map.solarSkyMask() && !mesh.vertices.empty()) {
+            const auto heights = std::minmax_element(mesh.vertices.begin(), mesh.vertices.end(),
+                [](const auto& a, const auto& b) { return a.y < b.y; });
+            const float bottom = heights.first->y;
+            // Leave room for the animated arrival above the rooftop geometry.
+            const float top = heights.second->y + 3.0f * map.getCellDy();
+            solarBoundsCenter = { map.getMaxX() * 0.5f, (bottom + top) * 0.5f, map.getMaxY() * 0.5f };
+            solarBoundsHalfExtents = { solarBoundsCenter[0], (top - bottom) * 0.5f, solarBoundsCenter[2] };
+        }
         resources.clearTextures();
         gl.bindVertexArray(resources.vertexArray);
         gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
@@ -1164,6 +1281,68 @@ struct OpenGLRenderer::Impl {
                 [](const GpuPointLight& entry) { return entry.castsShadow; });
             renderPointShadow(*light, *shadowEmitter);
         }
+    }
+
+    const ModelPose* findPose(const RenderSceneView& scene, const WorldMeshSurface& surface) const
+    {
+        if (!surface.modelIndex || scene.modelPoses.empty()) return nullptr;
+        const auto pose = std::find_if(scene.modelPoses.begin(), scene.modelPoses.end(),
+            [&](const auto& entry) { return entry.modelIndex == *surface.modelIndex; });
+        return pose == scene.modelPoses.end() ? nullptr : &*pose;
+    }
+
+    void updateSolarShadow(const RenderSceneView& scene, OpenGLSolarTime time, const daylight::Sun& sun)
+    {
+        const bool posed = !scene.modelPoses.empty();
+        if (cachedSolarTime == time && !posed && !cachedSolarPosed) return;
+
+        gl.activeTexture(kTexture8);
+        if (!resources.solarShadowDepth) {
+            linkSolarShadowProgram(resources);
+            const auto program = resources.solarShadowProgram.name;
+            solarShadowMatrixLocation = gl.getUniformLocation(program, "lightToClip");
+            solarShadowModelLocation = gl.getUniformLocation(program, "modelTransform");
+            gl.genFramebuffers(1, &resources.solarShadowFramebuffer);
+            glGenTextures(1, &resources.solarShadowDepth);
+            glBindTexture(GL_TEXTURE_2D, resources.solarShadowDepth);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, kClampToEdge);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
+            glTexImage2D(GL_TEXTURE_2D, 0, kDepthComponent24, kSolarShadowSize, kSolarShadowSize,
+                0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            gl.bindFramebuffer(kFramebuffer, resources.solarShadowFramebuffer);
+            gl.framebufferTexture2D(kFramebuffer, kDepthAttachment, GL_TEXTURE_2D, resources.solarShadowDepth, 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+                throw std::runtime_error("Could not allocate the OpenGL solar shadow map.");
+            }
+        }
+        gl.activeTexture(kTexture0);
+        gl.bindFramebuffer(kFramebuffer, resources.solarShadowFramebuffer);
+        gl.bindVertexArray(resources.vertexArray);
+        glViewport(0, 0, kSolarShadowSize, kSolarShadowSize);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_CULL_FACE);
+        gl.useProgram(resources.solarShadowProgram.name);
+        solarToClip = daylight::shadowMatrix(sun.direction, solarBoundsCenter, solarBoundsHalfExtents);
+        gl.uniformMatrix4fv(solarShadowMatrixLocation, 1, GL_FALSE, solarToClip.data());
+        gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, kIdentityModelTransform.data());
+        for (const auto& draw : worldDraws) {
+            const auto& surface = draw.surface;
+            if (surface.cutout || !surface.textureKey || MapCell::isTransparentTexture(surface.textureKey)
+                || (surface.wallFace && surface.wallFace->door)) {
+                continue;
+            }
+            const auto* pose = findPose(scene, surface);
+            if (pose) gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, pose->transform.data());
+            drawSurface(surface);
+            if (pose) gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, kIdentityModelTransform.data());
+        }
+        glEnable(GL_CULL_FACE);
+        cachedSolarTime = time;
+        cachedSolarPosed = posed;
     }
 
     void renderPointShadow(const GpuPointLight& light, std::size_t emitter)
@@ -1241,10 +1420,11 @@ struct OpenGLRenderer::Impl {
     }
 
     void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection,
-        int width, int height, bool panoramic)
+        int width, int height, bool panoramic, const daylight::Sun* sun)
     {
         gl.bindFramebuffer(kFramebuffer, 0);
         gl.useProgram(resources.compositeProgram.name);
+        compositeSolarUniforms.update(gl, sun);
         gl.bindVertexArray(resources.vertexArray);
         const auto* panorama = loadWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
         gl.activeTexture(kTexture1);
@@ -1465,12 +1645,27 @@ struct OpenGLRenderer::Impl {
             frame.resize(width, height);
         }
 
+        const auto* skyMask = scene.map.solarSkyMask() && scene.map.getTexture(MapCell::TRANSPARENT_TEXTURE_KEY)
+            ? loadWorldTexture(resources, scene.map, scene.map.solarSkyMask()) : nullptr;
+        std::optional<daylight::Sun> sun;
+        if (skyMask) {
+            sun = daylight::preset(lighting.solarTime);
+            updateSolarShadow(scene, lighting.solarTime, *sun);
+            gl.activeTexture(kTexture7);
+            glBindTexture(GL_TEXTURE_2D, skyMask->name);
+            gl.activeTexture(kTexture8);
+            glBindTexture(GL_TEXTURE_2D, resources.solarShadowDepth);
+            gl.activeTexture(kTexture0);
+        }
+        const auto* activeSun = sun ? &*sun : nullptr;
         resources.bindWorldTarget(width, height);
         gl.bindVertexArray(resources.vertexArray);
         glViewport(0, 0, width, height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         gl.useProgram(resources.worldProgram.name);
+        worldSolarUniforms.update(gl, activeSun);
+        if (activeSun) gl.uniformMatrix4fv(solarToClipLocation, 1, GL_FALSE, solarToClip.data());
         setLighting(scene, lighting);
         const bool reflectiveModels = scene.map.panorama360()
             && std::any_of(scene.map.getModels().begin(), scene.map.getModels().end(), [](const auto& model) {
@@ -1516,13 +1711,12 @@ struct OpenGLRenderer::Impl {
                 }
             }
             bindMaterial(material);
-            const auto pose = quad.modelIndex ? std::find_if(scene.modelPoses.begin(), scene.modelPoses.end(),
-                [&](const auto& entry) { return entry.modelIndex == *quad.modelIndex; }) : scene.modelPoses.end();
-            if (pose != scene.modelPoses.end()) {
+            const auto* pose = findPose(scene, quad);
+            if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, pose->transform.data());
             }
             drawSurface(quad);
-            if (pose != scene.modelPoses.end()) {
+            if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
             }
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
@@ -1532,7 +1726,7 @@ struct OpenGLRenderer::Impl {
 
         drawSprites(scene, heading, blended);
         drawBlended(blended);
-        compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic);
+        compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);
 
         glReadBuffer(GL_BACK);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);

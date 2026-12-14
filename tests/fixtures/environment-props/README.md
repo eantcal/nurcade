@@ -59,3 +59,16 @@ uses opaque tinted glass with roughness-controlled reflections from the roof's
 360-degree panorama. `panoramaReflection` in the OpenGL material controls how
 much of the panorama contributes. The red channel of the packed map limits
 that contribution in sheltered areas such as the cargo bay.
+
+## Rooftop daylight preview
+
+Generate the demo with `-LandingIntro -SolarPreview` to see the dropship under
+the moving sun. On the rooftop, press F4 to cycle through 08:00, 12:00 and
+18:00. These are fixed preview times. The chosen sun drives the procedural sky,
+direct lighting, model reflections and directional shadows.
+
+The rooftop `solarSkyMask` references a texture registered in the version 3
+world's texture table. Its red channel marks sky pixels to replace in the
+360-degree panorama. Its green channel identifies the old sun glint on the
+water, and blue feathers the atmospheric haze around the horizon. The city
+and sea use the original panorama coordinates.

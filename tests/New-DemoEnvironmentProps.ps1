@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)]
     [string] $OutputDirectory,
 
-    [switch] $LandingIntro
+    [switch] $LandingIntro,
+
+    [switch] $SolarPreview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +29,9 @@ if ($LandingIntro) {
         @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
         @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' }
     )
+}
+if ($SolarPreview) {
+    $layout.textures += @{ name = 'Coastal sky and water mask'; id = 'coastal-sky-mask' }
 }
 $entries = @($layout.assets) + @($layout.textures)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
@@ -124,8 +129,11 @@ foreach ($layerId in $layout.layers.Keys) {
     }
 }
 $world.name = 'demo - Coastal facility'
+$roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
+if ($SolarPreview) {
+    $roof.solarSkyMask = $textureKeys['coastal-sky-mask']
+}
 if ($LandingIntro) {
-    $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
     $landing = Get-Content -LiteralPath (Join-Path $fixtures 'dropship-landing.json') -Raw | ConvertFrom-Json -AsHashtable
     $rampName = 'Tevy dropship ramp'
     $ramp = Get-Content -LiteralPath (Join-Path $fixtures 'tevy-dropship-ramp.mesh.json') -Raw | ConvertFrom-Json -AsHashtable

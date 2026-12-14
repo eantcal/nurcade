@@ -9,9 +9,12 @@
 class FrameBuffer;
 struct RenderSceneView;
 
+enum class OpenGLSolarTime { Morning, Noon, Sunset };
+
 struct OpenGLLighting {
     double brightness = 1.0;
     double depthShading = 0.0; // Zero disables distance attenuation.
+    OpenGLSolarTime solarTime = OpenGLSolarTime::Morning;
 };
 
 enum class OpenGLProjection { Legacy, Panoramic };

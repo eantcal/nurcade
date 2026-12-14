@@ -169,6 +169,7 @@ public static class WorldJsonDocumentService
         if (document.Layers.Count > 0 && document.Models is not null) {
             errors.Add("Layered worlds must declare model placements inside each layer.");
         }
+        ValidateSolarSkyMask(document, document.SolarSkyMask, document.Panorama360, "World", errors);
         ValidateModelAssets(document, errors);
         ValidateModelPlacements(document, document.Models, document.Grid, "World", errors);
 
@@ -185,6 +186,7 @@ public static class WorldJsonDocumentService
 
             ValidateBackgroundMusic(layer.BackgroundMusic, $"Layer '{layer.Id}'", errors);
             ValidateColumns(document, layer.Columns, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
+            ValidateSolarSkyMask(document, layer.SolarSkyMask, layer.Panorama360, $"Layer '{layer.Id}'", errors);
             ValidateModelPlacements(document, layer.Models, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
 
             if (layer.Brightness is < 0.05 or > 2.0) {
@@ -234,6 +236,13 @@ public static class WorldJsonDocumentService
         }
         else if (document.GameGoal is not null) {
             errors.Add("Game goal requires a layered world.");
+        }
+    }
+
+    private static void ValidateSolarSkyMask(WorldDocument document, string? mask, bool panorama, string label, List<string> errors)
+    {
+        if (mask is not null && (document.Version != 3 || !panorama || !IsOptionalMaterialTexture(document, mask))) {
+            errors.Add($"{label} solar sky mask requires a mapped texture and a 360-degree panorama in a version 3 world.");
         }
     }
 

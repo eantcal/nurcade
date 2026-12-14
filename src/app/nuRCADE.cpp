@@ -215,6 +215,7 @@ static std::optional<LandingIntro> g_landingIntro;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
 OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
+static OpenGLSolarTime g_solarTime = OpenGLSolarTime::Morning;
 SpriteCollection g_sceneSprites;
 ActorSystem g_actorSystem;
 std::vector<SpriteActor> g_spriteActors;
@@ -6205,7 +6206,7 @@ bool SetupWorld(const std::string& worldPath,
 	for (const auto& item : textureList) {
 		const auto key = stoi(item.first, 0, 16);
 		const bool nativeSize = (key == MapCell::TRANSPARENT_TEXTURE_KEY && worldMap->panorama360())
-			|| worldMap->usesModelTexture(key);
+			|| worldMap->usesModelTexture(key) || (key != 0 && key == worldMap->solarSkyMask());
 		const auto size = nativeSize ? 0 : CELL_SIZE;
 		worldMap->applyTextureToPanel(key, loadTextureRelative(item.second, size, size));
 	}
@@ -6557,6 +6558,7 @@ bool SetupWorld(const std::string& worldPath,
 	g_sceneLighting = scene
 		? OpenGLLighting{ scene->brightness, (std::max)(1.0, scene->depthShading) }
 		: OpenGLLighting{ 1.0, 100.0 };
+	g_sceneLighting.solarTime = g_solarTime;
 	g_softwareRenderer.reset();
 	if (g_openGLRenderer) {
 		g_openGLRenderer->invalidateWorld();
@@ -8310,6 +8312,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 		switch (wParam) {
+		case VK_F4:
+			if (g_openGLRenderer && theWorldMap && theWorldMap->solarSkyMask()
+				&& (HIWORD(lParam) & KF_REPEAT) == 0) {
+				constexpr std::array times{ OpenGLSolarTime::Morning, OpenGLSolarTime::Noon, OpenGLSolarTime::Sunset };
+				constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
+				const auto choice = (static_cast<std::size_t>(g_solarTime) + 1) % times.size();
+				g_solarTime = times[choice];
+				g_sceneLighting.solarTime = g_solarTime;
+				pushEventMessage(labels[choice]);
+			}
+			return 0L;
+
 		case VK_F6:
 			g_showPerfHud = !g_showPerfHud;
 			return 0L;

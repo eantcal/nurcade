@@ -207,6 +207,7 @@ public static class EditorSceneExporter
             DepthShading = document.DepthShading,
             DefaultHorizonImage = document.DefaultHorizonImage,
             Panorama360 = document.Panorama360,
+            SolarSkyMask = document.SolarSkyMask,
             PlayerStart = new WorldPlayerStart {
                 XCell = document.PlayerStart.XCell,
                 YCell = document.PlayerStart.YCell,
@@ -504,6 +505,7 @@ public static class EditorSceneExporter
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
+            SolarSkyMask = layer.SolarSkyMask,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),

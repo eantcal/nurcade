@@ -18,6 +18,7 @@ public sealed class WorldDocument
     public string? DefaultHorizonImage { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Panorama360 { get; set; }
+    public string? SolarSkyMask { get; set; }
     public WorldPlayerWeapon? PlayerWeapon { get; set; }
     public List<WorldPlayerWeapon> PlayerWeapons { get; set; } = [];
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
@@ -67,6 +68,7 @@ public sealed class WorldLayerDefinition
     public string? DefaultHorizonImage { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Panorama360 { get; set; }
+    public string? SolarSkyMask { get; set; }
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
     public List<List<string>> Cells { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];

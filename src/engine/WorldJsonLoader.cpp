@@ -930,6 +930,17 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			});
 	};
 
+	const bool panorama360 = readBool(worldNode, "panorama360", false);
+	MapCell::TextureKey solarSkyMask{};
+	if (worldNode.contains("solarSkyMask") && !worldNode["solarSkyMask"].is_null()) {
+		if (result.version != 3 || !panorama360 || !textureList.contains("ff")
+			|| !tryParseHexByte(readString(worldNode, "solarSkyMask", {}), solarSkyMask)
+			|| !isMappedOpaqueTexture(solarSkyMask)) {
+			result.errors.push_back("A solar sky mask requires a mapped texture and a 360-degree panorama in a version 3 world.");
+			return result;
+		}
+	}
+
 	BlockDefinition parsedBlocks[256]{};
 	bool parsedPresent[256]{};
 	Cell packedCellOverrides[256]{};
@@ -1221,7 +1232,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 
 	target.resizeCell(cellWidth, cellDepth);
 	target.setRampTerrain(hasRampTerrain);
-	target.setPanorama360(readBool(worldNode, "panorama360", false));
+	target.setPanorama360(panorama360);
+	target.setSolarSkyMask(solarSkyMask);
 	target.setColumns(std::move(decorativeColumns));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {

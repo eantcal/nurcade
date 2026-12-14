@@ -27,6 +27,7 @@ public static class LegacyWorldConverter
             DepthShading = map.DepthShading,
             DefaultHorizonImage = map.DefaultHorizonImage,
             Panorama360 = map.Panorama360,
+            SolarSkyMask = !exportVersion2 && map.Layers.Count == 0 ? map.SolarSkyMask : null,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
                 Rows = map.RowCount,
@@ -115,6 +116,7 @@ public static class LegacyWorldConverter
             if (exportVersion2) {
                 clone.Columns = null;
                 clone.Models = null;
+                clone.SolarSkyMask = null;
             }
             world.Layers.Add(clone);
         }
@@ -133,6 +135,7 @@ public static class LegacyWorldConverter
             activeLayer.PlayerStart = ClonePlayerStart(world.PlayerStart);
             activeLayer.DefaultHorizonImage = world.DefaultHorizonImage;
             activeLayer.Panorama360 = world.Panorama360;
+            activeLayer.SolarSkyMask = exportVersion2 ? null : map.SolarSkyMask;
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
                 .Where(map.ActiveLayerSprites.Contains)
@@ -188,6 +191,7 @@ public static class LegacyWorldConverter
             CellHeight = activeGrid.CellDepth,
             DefaultHorizonImage = activeLayer?.DefaultHorizonImage ?? world.DefaultHorizonImage,
             Panorama360 = activeLayer?.Panorama360 ?? world.Panorama360,
+            SolarSkyMask = activeLayer is null ? world.SolarSkyMask : activeLayer.SolarSkyMask,
             PlayerStart = new WorldPlayerStart {
                 XCell = activePlayerStart.XCell,
                 YCell = activePlayerStart.YCell,
@@ -454,6 +458,7 @@ public static class LegacyWorldConverter
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
+            SolarSkyMask = layer.SolarSkyMask,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
             Models = layer.Models is { Count: > 0 } ? layer.Models.Select(model => model with { }).ToList() : null,
