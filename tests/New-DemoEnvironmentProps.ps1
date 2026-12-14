@@ -98,6 +98,63 @@ function Get-DemoFreeWallBlock {
 }
 
 $facadeTexture = '9e' # Neutral precast concrete from the demo palette.
+# Console, medical/armory equipment, service fixtures, and elevator cabinet finishes.
+$equipmentTextures = @(
+    '0e', '30', '3b', '3c', '3d', '3e', '3f', '40', '41',
+    '91', '93', '98', '99', '9a', '9b', '9c', '9d', 'ea'
+)
+$facadeBlocks = @{}
+$facadeVariants = @{}
+
+function Get-DemoFacadeBlock([string]$SourceId, [string[]]$OutsideFaces) {
+    $source = $world.blocks[$SourceId]
+    if (!$source.walls -or $source.door) { return $SourceId }
+
+    $cabin = $source.name -eq 'Elevator cabin metal wall'
+    $variant = $SourceId
+    if ($cabin) { $variant += "/$($OutsideFaces -join ',')" }
+    if ($facadeVariants.ContainsKey($variant)) { return $facadeVariants[$variant] }
+
+    $block = $source | ConvertTo-Json -Compress -Depth 100 | ConvertFrom-Json -AsHashtable
+    $changed = $false
+    foreach ($wall in $block.walls) {
+        if ($wall.kind -ne 'solid') { continue }
+        if ($cabin) {
+            # The cabin's inward faces still use its steel wall finish.
+            if (!$wall.faceTextures) { $wall.faceTextures = @{} }
+            foreach ($face in $OutsideFaces) { $wall.faceTextures[$face] = $facadeTexture }
+            $changed = $true
+        } else {
+            if ($wall.texture -in $equipmentTextures) {
+                $wall.texture = $facadeTexture
+                $changed = $true
+            }
+            foreach ($face in @($wall.faceTextures.Keys)) {
+                if ($face -and $wall.faceTextures[$face] -in $equipmentTextures) {
+                    $wall.faceTextures[$face] = $facadeTexture
+                    $changed = $true
+                }
+            }
+        }
+    }
+
+    $id = $SourceId
+    if ($changed) {
+        # Reuse equivalent walls to stay within the world block palette.
+        $block.name = 'Precast concrete facade'
+        if ($cabin) { $block.name = 'Elevator cabin with concrete exterior' }
+        $signature = ConvertTo-Json -InputObject $block -Compress -Depth 100
+        if (!$facadeBlocks.ContainsKey($signature)) {
+            $id = Get-DemoFreeWallBlock
+            $world.blocks[$id] = $block
+            $facadeBlocks[$signature] = $id
+        }
+        $id = $facadeBlocks[$signature]
+    }
+    $facadeVariants[$variant] = $id
+    return $id
+}
+
 $oppositeFace = @{ north = 'south'; south = 'north'; east = 'west'; west = 'east' }
 $roomOffsets = @{ north = @(-1, 0); south = @(1, 0); east = @(0, 1); west = @(0, -1) }
 foreach ($layerId in $layout.layers.Keys) {
@@ -179,6 +236,7 @@ foreach ($layerId in $layout.layers.Keys) {
             if ($span.faceTextures -and $span.faceTextures[$face]) {
                 $insideTexture = $span.faceTextures[$face]
             }
+            if ($insideTexture -in $equipmentTextures) { $insideTexture = $facadeTexture }
             $cacheKey = "$($span.top)/$face/$roomId/$insideTexture"
             if (!$windowBlocks.ContainsKey($cacheKey)) {
                 $id = Get-DemoFreeWallBlock
@@ -239,6 +297,22 @@ foreach ($layerId in $layout.layers.Keys) {
     }
     if ($placements.columns) {
         $level.columns = ($level.columns ?? @()) + $placements.columns
+    }
+}
+foreach ($level in $world.layers) {
+    $lastRow = $level.cells.Count - 1
+    $lastColumn = $level.cells[0].Count - 1
+    for ($row = 0; $row -le $lastRow; ++$row) {
+        $columns = if ($row -in 0, $lastRow) { 0..$lastColumn } else { 0, $lastColumn }
+        foreach ($column in $columns) {
+            $outside = @(
+                if ($row -eq 0) { 'north' }
+                if ($row -eq $lastRow) { 'south' }
+                if ($column -eq 0) { 'west' }
+                if ($column -eq $lastColumn) { 'east' }
+            )
+            $level.cells[$row][$column] = Get-DemoFacadeBlock $level.cells[$row][$column] $outside
+        }
     }
 }
 $world.name = 'demo - Coastal facility'

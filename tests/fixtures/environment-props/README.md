@@ -40,13 +40,14 @@ The manifests record the upper floors, objects, lights, and ramp routes.
 ## Coastal windows and workstations
 
 The furnished demo places glazing halfway through the exterior wall cells on
-the eight interior floors. The room-facing side keeps the original wall
-texture, the outside face uses neutral concrete, and the reveals use matte
-metal. OpenGL projects the face texture across the opaque sections so the
-pattern continues across sills, lintels, and jambs. Selected facade sections
-and Service Deck partitions occupy 32% of a
-cell's depth. The glazing shows the coastal panorama with the rooftop daylight
-presets when `-SolarPreview` is enabled.
+the eight interior floors. Room-facing window walls keep their architectural
+finish or use neutral precast concrete where the original texture depicted
+equipment. The outward faces of the windows and perimeter walls with equipment
+textures also use precast concrete. Window reveals use matte metal. OpenGL
+aligns the face texture across the sill, lintel, and jambs. Selected facade
+sections and Service Deck partitions occupy 32% of a cell's depth. The
+glazing shows the coastal panorama with the rooftop daylight presets when
+`-SolarPreview` is enabled.
 
 A version 3 wall span can set `footprint` to `minX`, `minZ`, `maxX` and `maxZ`
 in cell fractions. The editor accepts the same four values as space-separated
