@@ -2404,6 +2404,11 @@
                                                 <StackPanel Grid.Row="1"
                                                              Grid.ColumnSpan="4"
                                                              Margin="0,4,0,0">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                        <TextBlock Text="Footprint" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBox Width="136" Text="{Binding Footprint, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}"
+                                                                 ToolTip="Min X, min Z, max X, max Z in cell fractions separated by spaces. Leave blank for the whole cell." />
+                                                    </StackPanel>
                                                     <TextBlock Text="Per-face: enable + texture override per side" FontSize="10" Foreground="#777" Margin="0,0,0,3" />
                                                     <UniformGrid Columns="2" Rows="2">
                                                         <StackPanel Orientation="Horizontal" Margin="0,1,4,1">

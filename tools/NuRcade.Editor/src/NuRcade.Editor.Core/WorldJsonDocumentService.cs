@@ -88,7 +88,8 @@ public static class WorldJsonDocumentService
     {
         if (document.Version == 3 || document.ModelAssets is not null || document.Models is not null
             || document.Columns is not null || document.Layers.Any(layer => layer.Columns is not null || layer.Models is not null)
-            || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null)) {
+            || document.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is not null
+                || block.Walls.Any(wall => wall.Footprint is not null))) {
             var errors = new List<string>();
             Validate(document, errors);
             if (errors.Count != 0) {
@@ -482,6 +483,9 @@ public static class WorldJsonDocumentService
                 }
             }
 
+            if (wall.Footprint is { } footprint && (document.Version != 3 || !footprint.IsValid())) {
+                errors.Add($"Block '{blockId}' has an invalid wall footprint or requires version 3.");
+            }
             if (wall.Top <= wall.Bottom) {
                 errors.Add($"Block '{blockId}' has an invalid wall span.");
             }

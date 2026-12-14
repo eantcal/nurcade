@@ -39,10 +39,17 @@ The manifests record the upper floors, objects, lights, and ramp routes.
 
 ## Coastal windows and workstations
 
-The furnished demo places glass in exterior wall cells on the eight interior
-floors. The original wall material remains on the sill and lintel. The glass
-uses the coastal panorama, with the same daylight presets as the rooftop when
-`-SolarPreview` is enabled. The windows are collidable.
+The furnished demo places glazing halfway through the exterior wall cells on
+the eight interior floors. A matte metal texture covers sills, lintels and
+jambs. Selected facade sections and Service Deck partitions occupy 32% of a
+cell's depth. The glazing shows the coastal panorama with the rooftop daylight
+presets when `-SolarPreview` is enabled.
+
+A version 3 wall span can set `footprint` to `minX`, `minZ`, `maxX` and `maxZ`
+in cell fractions. The editor accepts the same four values as space-separated
+coordinates. OpenGL and swept movement use the bounded rectangle. In version 2
+export, colliding spans expand to the full cell and bounded decorative spans
+are omitted.
 
 The new desk, multimeter, tool cart and smaller work light use the supplied
 base color, OpenGL normal and packed AO/roughness/metal maps. They preserve the

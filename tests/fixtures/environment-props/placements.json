@@ -302,6 +302,38 @@
           12,
           0
         ]
+      ],
+      "thinWalls": [
+        [
+          0,
+          2,
+          "south"
+        ],
+        [
+          0,
+          5,
+          "south"
+        ],
+        [
+          0,
+          6,
+          "south"
+        ],
+        [
+          0,
+          10,
+          "south"
+        ],
+        [
+          0,
+          13,
+          "south"
+        ],
+        [
+          0,
+          14,
+          "south"
+        ]
       ]
     },
     "level_1": {
@@ -529,6 +561,23 @@
         [
           15,
           6
+        ]
+      ],
+      "thinWalls": [
+        [
+          9,
+          0,
+          "east"
+        ],
+        [
+          10,
+          0,
+          "east"
+        ],
+        [
+          13,
+          0,
+          "east"
         ]
       ]
     },
@@ -812,6 +861,48 @@
         [
           15,
           6
+        ]
+      ],
+      "thinWalls": [
+        [
+          0,
+          6,
+          "south"
+        ],
+        [
+          0,
+          7,
+          "south"
+        ],
+        [
+          0,
+          8,
+          "south"
+        ],
+        [
+          0,
+          12,
+          "south"
+        ],
+        [
+          0,
+          13,
+          "south"
+        ],
+        [
+          2,
+          0,
+          "east"
+        ],
+        [
+          3,
+          0,
+          "east"
+        ],
+        [
+          6,
+          0,
+          "east"
         ]
       ]
     },
@@ -1098,6 +1189,48 @@
           12,
           0
         ]
+      ],
+      "thinWalls": [
+        [
+          0,
+          2,
+          "south"
+        ],
+        [
+          0,
+          5,
+          "south"
+        ],
+        [
+          0,
+          10,
+          "south"
+        ],
+        [
+          0,
+          13,
+          "south"
+        ],
+        [
+          2,
+          8,
+          "east"
+        ],
+        [
+          3,
+          8,
+          "east"
+        ],
+        [
+          10,
+          8,
+          "east"
+        ],
+        [
+          11,
+          8,
+          "east"
+        ]
       ]
     },
     "level_roof": {
@@ -1227,6 +1360,10 @@
     {
       "id": "facility-window",
       "name": "Framed coastal window"
+    },
+    {
+      "id": "facility-window-trim",
+      "name": "Matte grey window surround"
     }
   ]
 }

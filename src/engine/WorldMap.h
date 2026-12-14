@@ -262,13 +262,7 @@ public:
 		return m_map[row][col];
 	}
 
-	bool isSolidAtWorld(double x, double y) const noexcept {
-		if (x < 0.0 || y < 0.0 || x >= getMaxX() || y >= getMaxY()) {
-			return true;
-		}
-
-		return isSolidAtCell(static_cast<int>(y / getCellDy()), static_cast<int>(x / getCellDx()));
-	}
+	bool isSolidAtWorld(double x, double y) const noexcept;
 
 	bool isSolidCellHit(int row, int column, Cell cell) const noexcept;
 
@@ -386,8 +380,10 @@ public:
 		block.hasAnySolidSpan = false;
 		block.hasAnyTransparentSpan = false;
 		block.hasAnyCollidingSpan = false;
+		block.hasBoundedWalls = false;
 		const auto movementHeight = static_cast<int32_t>(getCellDy());
 		for (const auto& span : block.walls) {
+			block.hasBoundedWalls |= span.footprint.has_value();
 			if (span.kind == nu::rcade::WallSpanKind::Solid) {
 				block.hasAnySolidSpan = true;
 			}
@@ -476,7 +472,7 @@ public:
 
 private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
-	bool isSolidAtCell(int row, int column) const noexcept;
+	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 

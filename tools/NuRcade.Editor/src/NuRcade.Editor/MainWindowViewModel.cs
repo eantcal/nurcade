@@ -2543,6 +2543,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             if (block.Ramp is not null) {
                 yield return $"{blockLabel}: ramp removed. Its floor will be flat at the low end height.";
             }
+            var thinBarriers = block.Walls.Count(wall => wall.Footprint is not null && wall.Collision);
+            var thinDecorations = block.Walls.Count(wall => wall.Footprint is not null && !wall.Collision);
+            if (thinBarriers > 0) {
+                yield return $"{blockLabel}: {thinBarriers} bounded wall span(s) expanded to fill the cell.";
+            }
+            if (thinDecorations > 0) {
+                yield return $"{blockLabel}: {thinDecorations} bounded decorative wall span(s) removed.";
+            }
             if (block.WallSegments is not { Count: > 0 } segments) {
                 continue;
             }
@@ -6834,6 +6842,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                         wall.FacesEnabled,
                         StringComparer.OrdinalIgnoreCase),
                 InteriorTexture = wall.InteriorTexture,
+                Footprint = wall.Footprint,
                 Bottom = wall.Bottom,
                 Top = wall.Top,
                 Collision = wall.Collision

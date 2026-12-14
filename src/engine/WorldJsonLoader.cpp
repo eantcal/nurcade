@@ -1030,6 +1030,23 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				}
 
 				auto span = buildSpan(wallNode, defaultWallHeight);
+				if (const auto bounds = wallNode.find("footprint"); bounds != wallNode.end() && !bounds->is_null()) {
+					const auto minX = readDouble(*bounds, "minX", -1.0);
+					const auto minZ = readDouble(*bounds, "minZ", -1.0);
+					const auto maxX = readDouble(*bounds, "maxX", -1.0);
+					const auto maxZ = readDouble(*bounds, "maxZ", -1.0);
+					const nu::rcade::WallFootprint footprint{
+						static_cast<float>(minX), static_cast<float>(minZ),
+						static_cast<float>(maxX), static_cast<float>(maxZ)
+					};
+					if (result.version != 3 || !(minX >= 0 && minZ >= 0 && footprint.minX < footprint.maxX
+						&& footprint.minZ < footprint.maxZ
+						&& maxX <= 1 && maxZ <= 1)) {
+						result.errors.push_back("Block '" + entry.key() + "' has an invalid wall footprint or requires version 3.");
+						continue;
+					}
+					span.footprint = footprint;
+				}
 				if (span.top <= span.bottom) {
 					result.errors.push_back(
 						"Block '" + entry.key() + "' has an invalid wall span.");

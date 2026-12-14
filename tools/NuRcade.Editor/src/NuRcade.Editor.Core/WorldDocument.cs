@@ -336,6 +336,11 @@ public sealed class WorldSurface
     public int Height { get; set; }
 }
 
+public sealed record WorldWallFootprint(double MinX, double MinZ, double MaxX, double MaxZ)
+{
+    public bool IsValid() => MinX >= 0 && MinZ >= 0 && MinX < MaxX && MinZ < MaxZ && MaxX <= 1 && MaxZ <= 1;
+}
+
 public sealed class WorldWallSpan
 {
     public string Kind { get; set; } = "solid";
@@ -349,6 +354,7 @@ public sealed class WorldWallSpan
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InteriorTexture { get; set; }
+    public WorldWallFootprint? Footprint { get; set; }
 
     public int Bottom { get; set; }
     public int Top { get; set; } = 512;

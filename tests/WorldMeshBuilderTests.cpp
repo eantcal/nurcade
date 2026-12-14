@@ -119,6 +119,47 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
     EXPECT_TRUE(map.getModels().empty());
 }
 
+TEST(WorldMeshBuilderTests, BoundedWallUsesTheSameFootprintForDrawingAndMovement)
+{
+    std::string world = R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 3, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "floor.png"}, "02": {"file": "wall.png"}},
+        "blocks": {
+          "00": {"floor": {"texture": "01", "height": 0}},
+          "01": {"floor": {"texture": "01", "height": 0}, "walls": [
+            {"texture": "02", "top": 48, "footprint": {"minX": 0.375, "minZ": 0, "maxX": 0.625, "maxZ": 1}}
+          ]}
+        },
+        "cells": [["00","01","00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    const auto mesh = WorldMeshBuilder{}.build(map);
+    const auto* wall = findQuad(mesh, 0x02);
+    ASSERT_NE(nullptr, wall);
+    expectVertex(mesh, *wall, 0, { 104, 0, 0, 0, 1 });
+    expectVertex(mesh, *wall, 1, { 88, 0, 0, 1, 1 });
+    EXPECT_EQ(5, std::count_if(mesh.surfaces.begin(), mesh.surfaces.end(), [](const auto& face) {
+        return face.textureKey == 0x02;
+    }));
+
+    EXPECT_FALSE(map.isSolidAtWorld(80, 32));
+    EXPECT_TRUE(map.isSolidAtWorld(96, 32));
+    EXPECT_FALSE(map.blocksMovement({ 72, 32 }, { 80, 32 }, 4));
+    EXPECT_TRUE(map.blocksMovement({ 72, 32 }, { 87, 32 }, 4));
+    EXPECT_TRUE(map.blocksMovement({ 116, 32 }, { 104, 32 }, 4));
+    EXPECT_FALSE(map.blocksLineOfSight({ 74, 32 }, { 80, 32 }));
+    EXPECT_TRUE(map.blocksLineOfSight({ 74, 32 }, { 110, 32 }));
+    EXPECT_TRUE(map.blocksLineOfSight({ 110, 32 }, { 74, 32 }));
+
+    const auto version = world.find("\"version\": 3");
+    ASSERT_NE(std::string::npos, version);
+    world[version + sizeof("\"version\": ") - 1] = '2';
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world, map).success);
+}
+
 TEST(WorldMeshBuilderTests, WalksThroughRotatedModelOpeningAndFollowsItsRamp)
 {
     const std::string world = R"({

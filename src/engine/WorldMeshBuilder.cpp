@@ -28,6 +28,15 @@ struct CellBounds {
     float south;
 };
 
+CellBounds wallBounds(const CellBounds& cell, const WallSpan& wall)
+{
+    if (const auto& bounds = wall.footprint) {
+        return { std::lerp(cell.west, cell.east, bounds->minX), std::lerp(cell.west, cell.east, bounds->maxX),
+            std::lerp(cell.north, cell.south, bounds->minZ), std::lerp(cell.north, cell.south, bounds->maxZ) };
+    }
+    return cell;
+}
+
 void appendQuad(
     WorldMesh& mesh,
     MapCell::TextureKey texture,
@@ -209,10 +218,25 @@ void appendWallUnderside(
     }
 
     const auto coveredBelow = std::any_of(block.walls.begin(), block.walls.end(), [&](const WallSpan& below) {
-        return below.kind == WallSpanKind::Solid && below.bottom < span.bottom && below.top >= span.bottom;
+        return below.kind == WallSpanKind::Solid && below.bottom < span.bottom && below.top >= span.bottom
+            && (!below.footprint || below.footprint == span.footprint);
     });
     if (!coveredBelow) {
         appendHorizontalSurface(mesh, bounds, { span.textureKey, span.bottom, true }, true);
+    }
+}
+
+void appendBoundedWallTop(WorldMesh& mesh, const CellBounds& bounds, const BlockDefinition& block, const WallSpan& span)
+{
+    if (!span.footprint || span.kind != WallSpanKind::Solid || (block.ceiling.present && span.top == block.ceiling.height)) {
+        return;
+    }
+    const auto covered = std::any_of(block.walls.begin(), block.walls.end(), [&](const WallSpan& above) {
+        return above.kind == WallSpanKind::Solid && above.bottom <= span.top && above.top > span.top
+            && (!above.footprint || above.footprint == span.footprint);
+    });
+    if (!covered) {
+        appendHorizontalSurface(mesh, bounds, { span.textureKey, span.top, true }, false);
     }
 }
 
@@ -366,8 +390,10 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                 if (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty()) {
                     wallFace = WorldMeshWallFace{ row, column, index, WallFace::North, false, door.enabled };
                 }
-                appendWallSpan(mesh, bounds, span, wallFace);
-                appendWallUnderside(mesh, bounds, *block, span);
+                const auto footprint = wallBounds(bounds, span);
+                appendWallSpan(mesh, footprint, span, wallFace);
+                appendWallUnderside(mesh, footprint, *block, span);
+                appendBoundedWallTop(mesh, footprint, *block, span);
             }
         }
     }

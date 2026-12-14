@@ -140,14 +140,15 @@ public static class WorldPreview3DBuilder
                             top = bottom + 1.0;
                         }
 
+                        var footprint = wall.Footprint;
                         var boxFaces = AddWallSpanBox(
                             model,
-                            x0 + WallInset,
-                            x1 - WallInset,
+                            footprint is null ? x0 + WallInset : x0 + (x1 - x0) * footprint.MinX,
+                            footprint is null ? x1 - WallInset : x0 + (x1 - x0) * footprint.MaxX,
                             bottom,
                             top,
-                            z0 + WallInset,
-                            z1 - WallInset,
+                            footprint is null ? z0 + WallInset : z0 + (z1 - z0) * footprint.MinZ,
+                            footprint is null ? z1 - WallInset : z0 + (z1 - z0) * footprint.MaxZ,
                             block,
                             wall,
                             spanIndex,

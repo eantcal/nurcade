@@ -81,7 +81,23 @@ if ($blockIds.Count -ne $ramps.Count * 3) {
 }
 $nextBlock = 0
 $windowBlocks = @{}
+$thinWallBlocks = @{}
 
+function Get-DemoWallFootprint($Face, [double]$Near, [double]$Far, [double]$Start = 0, [double]$End = 1) {
+    if ($Face -in 'north', 'south') {
+        return @{ minX = $Start; minZ = $Near; maxX = $End; maxZ = $Far }
+    }
+    return @{ minX = $Near; minZ = $Start; maxX = $Far; maxZ = $End }
+}
+
+function Get-DemoFreeWallBlock {
+    $id = 0..254 | ForEach-Object { '{0:x2}' -f $_ } |
+        Where-Object { $_ -notin $blockIds -and !$world.blocks.ContainsKey($_) } | Select-Object -First 1
+    if (!$id) { throw 'The demo block palette does not have enough free wall slots.' }
+    return $id
+}
+
+$roomOffsets = @{ north = @(-1, 0); south = @(1, 0); east = @(0, 1); west = @(0, -1) }
 foreach ($layerId in $layout.layers.Keys) {
     $level = $world.layers | Where-Object { $_.id -eq $layerId } | Select-Object -First 1
     if (!$level) {
@@ -151,42 +167,64 @@ foreach ($layerId in $layout.layers.Keys) {
             $sourceId = $level.cells[$row][$column]
             $source = $world.blocks[$sourceId]
             $span = $source.walls[0]
-            $room = $world.blocks[$level.cells[$insideRow][$insideColumn]]
+            $roomId = $level.cells[$insideRow][$insideColumn]
+            $room = $world.blocks[$roomId]
             if ($source.walls.Count -ne 1 -or $source.door -or $span.kind -ne 'solid' -or $span.bottom -ne 0 -or
                 $span.top -lt 432 -or !$room.floor -or !$room.ceiling -or $room.ceiling.texture -eq 'ff' -or $room.walls.Count) {
                 throw "Expected a solid outer wall facing a room in '$layerId' at row $row, column $column."
             }
-            $cacheKey = "$sourceId/$face"
+            $cacheKey = "$($span.top)/$face/$roomId"
             if (!$windowBlocks.ContainsKey($cacheKey)) {
-                $id = 0..254 | ForEach-Object { '{0:x2}' -f $_ } |
-                    Where-Object { $_ -notin $blockIds -and !$world.blocks.ContainsKey($_) } | Select-Object -First 1
-                if (!$id) { throw 'The demo block palette does not have enough free slots for the windows.' }
-                $block = $source | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
-                $block.name = "Coastal window $sourceId ($face)"
-                $sill = $span.Clone()
-                $sill.top = 100
-                $lintel = $span.Clone()
-                $lintel.bottom = 432
-                $sill.collision = $true
-                $lintel.collision = $true
+                $id = Get-DemoFreeWallBlock
+                $wallStrip = Get-DemoWallFootprint $face 0.34 0.66
+                $pane = Get-DemoWallFootprint $face 0.494 0.50
+                if ($face -in 'north', 'west') { $pane = Get-DemoWallFootprint $face 0.50 0.506 }
                 $paneFaces = @{ north = $false; south = $false; east = $false; west = $false }
                 $paneFaces[$face] = $true
-                # Align the wall strips with the pane so the old cell depth does not obstruct the view down.
-                $sill.facesEnabled = $paneFaces
-                $lintel.facesEnabled = $paneFaces
-                $block.walls = @($sill, @{
-                    kind = 'transparent'
-                    texture = $textureKeys['facility-window']
-                    bottom = $sill.top
-                    top = $lintel.bottom
-                    collision = $true
-                    facesEnabled = $paneFaces
-                }, $lintel)
-                $world.blocks[$id] = $block
+                $trim = $textureKeys['facility-window-trim']
+                $world.blocks[$id] = @{
+                    name = "Coastal window ($face)"
+                    floor = $room.floor
+                    ceiling = $room.ceiling
+                    walls = @(
+                        @{ kind = 'solid'; texture = $trim; bottom = 0; top = 96; footprint = $wallStrip },
+                        @{ kind = 'transparent'; texture = $textureKeys['facility-window']; bottom = 96; top = 416
+                            footprint = $pane; collision = $true; facesEnabled = $paneFaces },
+                        @{ kind = 'solid'; texture = $trim; bottom = 416; top = $span.top; footprint = $wallStrip },
+                        @{ kind = 'solid'; texture = $trim; bottom = 96; top = 416; collision = $false
+                            footprint = (Get-DemoWallFootprint $face 0.34 0.66 0 0.027) },
+                        @{ kind = 'solid'; texture = $trim; bottom = 96; top = 416; collision = $false
+                            footprint = (Get-DemoWallFootprint $face 0.34 0.66 0.973 1) }
+                    )
+                }
                 $windowBlocks[$cacheKey] = $id
             }
             $level.cells[$row][$column] = $windowBlocks[$cacheKey]
         }
+    }
+    foreach ($thinWall in $placements.thinWalls) {
+        $row, $column, $face = $thinWall
+        $deltaRow, $deltaColumn = $roomOffsets[$face]
+        $roomId = $level.cells[$row + $deltaRow][$column + $deltaColumn]
+        $room = $world.blocks[$roomId]
+        $sourceId = $level.cells[$row][$column]
+        $source = $world.blocks[$sourceId]
+        if ($source.walls.Count -ne 1 -or $source.walls[0].kind -ne 'solid' -or $source.door -or
+            !$room.floor -or !$room.ceiling -or $room.walls.Count) {
+            throw "Expected a simple wall along an open room in '$layerId' at row $row, column $column."
+        }
+        $cacheKey = "$sourceId/$face/$roomId"
+        if (!$thinWallBlocks.ContainsKey($cacheKey)) {
+            $id = Get-DemoFreeWallBlock
+            $block = $source | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
+            $block.name = "Thin wall $sourceId ($face)"
+            $block.floor = $room.floor
+            $block.ceiling = $room.ceiling
+            $block.walls[0].footprint = Get-DemoWallFootprint $face 0.34 0.66
+            $world.blocks[$id] = $block
+            $thinWallBlocks[$cacheKey] = $id
+        }
+        $level.cells[$row][$column] = $thinWallBlocks[$cacheKey]
     }
     if ($placements.models) {
         $level.models = $placements.models

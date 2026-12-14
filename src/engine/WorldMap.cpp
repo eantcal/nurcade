@@ -138,6 +138,15 @@ namespace {
 		return { col * width, (col + 1) * width, row * depth, (row + 1) * depth };
 	}
 
+	CellBounds wallBounds(const CellBounds& cell, const nu::rcade::WallSpan& wall) noexcept
+	{
+		if (const auto& bounds = wall.footprint) {
+			return { std::lerp(cell.west, cell.east, bounds->minX), std::lerp(cell.west, cell.east, bounds->maxX),
+				std::lerp(cell.north, cell.south, bounds->minZ), std::lerp(cell.north, cell.south, bounds->maxZ) };
+		}
+		return cell;
+	}
+
 	bool insideWorld(const WorldMap& map, Point2d point, double radius = 0.0) noexcept
 	{
 		return point.first >= radius && point.second >= radius
@@ -437,16 +446,32 @@ bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius
 	return false;
 }
 
-bool WorldMap::isSolidAtCell(int row, int column) const noexcept
+bool WorldMap::isSolidAtWorld(double x, double y) const noexcept
+{
+	const Point2d position{ x, y };
+	return !insideWorld(*this, position)
+		|| cellBlocksMovement(static_cast<int>(y / getCellDy()), static_cast<int>(x / getCellDx()),
+			position, position, 0.0);
+}
+
+bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept
 {
 	const auto* block = blockAtCell(row, column);
+	const auto bounds = cellBounds(*this, row, column);
 	if (!block) {
-		return MapCell::hasSolidWall(m_map[row][column]);
+		return MapCell::hasSolidWall(m_map[row][column]) && bounds.blocksPath(from, to, radius);
 	}
-	if (block->door.enabled) {
-		return block->door.blocksWhenClosed && !isDoorOpenAt(row, column);
+	const bool door = block->door.enabled;
+	if (door ? !block->door.blocksWhenClosed || isDoorOpenAt(row, column) : !block->hasAnyCollidingSpan) {
+		return false;
 	}
-	return block->hasAnyCollidingSpan;
+	if (!block->hasBoundedWalls) {
+		return bounds.blocksPath(from, to, radius);
+	}
+	return std::any_of(block->walls.begin(), block->walls.end(), [&](const auto& wall) {
+		return (door || (wall.collision && wall.bottom < static_cast<int32_t>(getCellDy())))
+			&& wallBounds(bounds, wall).blocksPath(from, to, radius);
+	});
 }
 
 bool WorldMap::usesModelTexture(MapCell::TextureResourceKey key) const noexcept
@@ -530,7 +555,7 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noe
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
-			if (isSolidAtCell(row, col) && cellBounds(*this, row, col).blocksPath(from, to, radius)) {
+			if (cellBlocksMovement(row, col, from, to, radius)) {
 				return true;
 			}
 		}
@@ -550,10 +575,25 @@ bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, 0.0);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
-			if (row == originRow && col == originCol) {
+			const bool originCell = row == originRow && col == originCol;
+			const auto* block = blockAtCell(row, col);
+			if (block && block->hasBoundedWalls) {
+				const bool door = block->door.enabled;
+				if (door && (!block->door.blocksWhenClosed || isDoorOpenAt(row, col))) {
+					continue;
+				}
+				const auto bounds = cellBounds(*this, row, col);
+				for (const auto& wall : block->walls) {
+					if ((door || wall.kind == nu::rcade::WallSpanKind::Solid) && (!originCell || wall.footprint)
+						&& wallBounds(bounds, wall).blocksPath(from, to, 0.0)) {
+						return true;
+					}
+				}
 				continue;
 			}
-			const auto* block = blockAtCell(row, col);
+			if (originCell) {
+				continue;
+			}
 			const bool opaque = block && block->door.enabled
 				? block->door.blocksWhenClosed && !isDoorOpenAt(row, col)
 				: isSolidCellHit(row, col, m_map[row][col]);

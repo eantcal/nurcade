@@ -67,6 +67,10 @@ public static class LegacyWorldConverter
             if (exportVersion2) {
                 clone.WallSegments = null;
                 clone.Ramp = null;
+                clone.Walls.RemoveAll(wall => wall.Footprint is not null && !wall.Collision);
+                foreach (var wall in clone.Walls) {
+                    wall.Footprint = null;
+                }
             }
             world.Blocks[block.Key] = clone;
         }
@@ -172,7 +176,8 @@ public static class LegacyWorldConverter
     public static int GetWorldVersion(EditorMapDocument map) =>
         map.Columns.Count > 0 || map.Models.Count > 0
         || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 })
-        || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 })
+        || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 }
+            || block.Walls.Any(wall => wall.Footprint is not null))
             ? 3 : map.WorldVersion;
 
     public static EditorMapDocument ToEditorMap(WorldDocument world, string? sourcePath = null)
@@ -420,6 +425,7 @@ public static class LegacyWorldConverter
                 FaceTextures = CloneFaceTextures(wall.FaceTextures),
                 FacesEnabled = CloneFacesEnabled(wall.FacesEnabled),
                 InteriorTexture = wall.InteriorTexture,
+                Footprint = wall.Footprint,
                 Bottom = wall.Bottom,
                 Top = wall.Top,
                 Collision = wall.Collision
@@ -779,8 +785,10 @@ public static class LegacyWorldConverter
                     wall.FacesEnabled
                         .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
                         .Select(entry => $"{entry.Key}:{(entry.Value ? 1 : 0)}"));
+            var footprint = wall.Footprint is { } f
+                ? FormattableString.Invariant($"{f.MinX:R},{f.MinZ:R},{f.MaxX:R},{f.MaxZ:R}") : string.Empty;
             parts.Add(
-                $"w:{wall.Kind}:{wall.Texture}:{faceParts}:{faceEnabledParts}:{wall.InteriorTexture ?? string.Empty}:{wall.Bottom}:{wall.Top}:{(wall.Collision ? 1 : 0)}");
+                $"w:{wall.Kind}:{wall.Texture}:{faceParts}:{faceEnabledParts}:{wall.InteriorTexture ?? string.Empty}:{wall.Bottom}:{wall.Top}:{(wall.Collision ? 1 : 0)}:{footprint}");
         }
 
         if (block.Ramp is { } ramp) {

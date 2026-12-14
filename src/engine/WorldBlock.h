@@ -41,6 +41,12 @@ namespace nu::rcade {
 		std::vector<MapCell::TextureKey> textureKeys;
 	};
 
+	// Horizontal bounds in cell coordinates. WallSpan supplies the heights separately.
+	struct WallFootprint {
+		float minX, minZ, maxX, maxZ;
+		bool operator==(const WallFootprint&) const = default;
+	};
+
 	struct WallSpan {
 		WallSpan() = default;
 
@@ -60,6 +66,7 @@ namespace nu::rcade {
 		MapCell::TextureKey textureKey = 0;
 		std::array<MapCell::TextureKey, 4> faceTextureKeys{};
 		MapCell::TextureKey interiorTextureKey = 0;
+		std::optional<WallFootprint> footprint;
 		std::array<bool, 4> facesEnabled{ true, true, true, true };
 		std::vector<WallTextureAnimation> baseAnimations;
 		std::vector<WallTextureAnimation> overlayAnimations;
@@ -133,6 +140,7 @@ namespace nu::rcade {
 		bool hasAnySolidSpan = false;
 		bool hasAnyTransparentSpan = false;
 		bool hasAnyCollidingSpan = false;
+		bool hasBoundedWalls = false;
 	};
 
 } // namespace nu::rcade

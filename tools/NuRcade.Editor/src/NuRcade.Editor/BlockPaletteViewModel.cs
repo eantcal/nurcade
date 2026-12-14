@@ -1009,6 +1009,38 @@ public sealed class BlockWallSpanViewModel : INotifyPropertyChanged
         }
     }
 
+    public string Footprint
+    {
+        get => m_span.Footprint is { } bounds
+            ? FormattableString.Invariant($"{bounds.MinX:R} {bounds.MinZ:R} {bounds.MaxX:R} {bounds.MaxZ:R}")
+            : string.Empty;
+        set
+        {
+            WorldWallFootprint? bounds = null;
+            if (!string.IsNullOrWhiteSpace(value)) {
+                var fields = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                var coordinates = new double[4];
+                if (fields.Length != coordinates.Length) {
+                    throw new ArgumentException("Enter four coordinates in this order: min X, min Z, max X, max Z.");
+                }
+                for (var i = 0; i < fields.Length; ++i) {
+                    if (!double.TryParse(fields[i], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out coordinates[i])) {
+                        throw new ArgumentException("Enter coordinates using a decimal point.");
+                    }
+                }
+                bounds = new(coordinates[0], coordinates[1], coordinates[2], coordinates[3]);
+                if (!bounds.IsValid()) {
+                    throw new ArgumentException("Use coordinates from 0 to 1 with each minimum below its maximum.");
+                }
+            }
+            if (bounds != m_span.Footprint) {
+                m_span.Footprint = bounds;
+                NotifyChanged();
+            }
+        }
+    }
+
     public bool NorthEnabled
     {
         get => FaceEnabled("north");
