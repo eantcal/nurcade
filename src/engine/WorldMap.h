@@ -49,12 +49,28 @@ struct WorldModelMaterial {
 	MapCell::TextureKey normalTexture = 0;
 };
 
+struct WorldModelWalkway {
+	struct Floor {
+		float startZ, endZ;
+		float startHalfWidth, endHalfWidth;
+		float startHeight, endHeight;
+	};
+
+	struct Wall {
+		float fromX, fromZ, toX, toZ;
+	};
+
+	std::vector<Floor> floors;
+	std::vector<Wall> walls;
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
 	std::vector<std::uint32_t> indices;
 	std::optional<WorldModelMaterial> material;
 	std::string assetName;
+	std::optional<WorldModelWalkway> walkway;
 };
 
 struct WorldModelLight {
@@ -464,6 +480,15 @@ private:
 		double sine;
 	};
 
+	struct ModelWalkwayPlacement {
+		std::shared_ptr<const WorldModelMesh> mesh;
+		Point2d origin;
+		double cosine, sine;
+		double scale, baseHeight;
+
+		Point2d toLocal(Point2d world) const noexcept;
+	};
+
 	struct DoorRuntimeState {
 		double openAmount = 0.0;
 		double closeDelay = 0.0;
@@ -507,6 +532,7 @@ private:
 	std::vector<WorldColumn> m_columns;
 	std::vector<WorldModel> m_models;
 	std::vector<ModelCollisionBounds> m_solidModelBounds;
+	std::vector<ModelWalkwayPlacement> m_modelWalkways;
 	int m_solidSegmentBlockCount = 0;
 	bool m_panorama360 = false;
 	double m_dynamicTextureTimeSeconds = 0.0;

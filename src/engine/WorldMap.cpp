@@ -362,9 +362,30 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 	return false;
 }
 
+WorldMap::Point2d WorldMap::ModelWalkwayPlacement::toLocal(Point2d world) const noexcept
+{
+	const auto [x, z] = difference(world, origin);
+	return { (x * cosine + z * sine) / scale, (-x * sine + z * cosine) / scale };
+}
+
 double WorldMap::groundHeightAt(double x, double y) const noexcept
 {
-	return m_hasRampTerrain ? floorHeightAt(x, y) : 0.0;
+	auto height = m_hasRampTerrain || !m_modelWalkways.empty() ? floorHeightAt(x, y) : 0.0;
+	for (const auto& model : m_modelWalkways) {
+		const auto [localX, localZ] = model.toLocal({ x, y });
+		for (const auto& floor : model.mesh->walkway->floors) {
+			if (localZ < floor.startZ || localZ > floor.endZ) {
+				continue;
+			}
+			const auto fraction = (localZ - floor.startZ) / (floor.endZ - floor.startZ);
+			const auto halfWidth = std::lerp(floor.startHalfWidth, floor.endHalfWidth, fraction);
+			if (std::abs(localX) <= halfWidth) {
+				const auto localHeight = std::lerp(floor.startHeight, floor.endHeight, fraction);
+				height = std::max(height, model.baseHeight + model.scale * localHeight);
+			}
+		}
+	}
+	return height;
 }
 
 double WorldMap::floorHeightAt(double x, double y) const noexcept
@@ -391,7 +412,7 @@ std::array<double, 4> WorldMap::floorCornerHeights(int row, int column) const no
 
 bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
 {
-	if (!m_hasRampTerrain || getRowCount() == 0 || getColCount() == 0) {
+	if ((!m_hasRampTerrain && m_modelWalkways.empty()) || getRowCount() == 0 || getColCount() == 0) {
 		return false;
 	}
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
@@ -431,8 +452,15 @@ bool WorldMap::isSolidAtCell(int row, int column) const noexcept
 void WorldMap::setModels(std::vector<WorldModel> models)
 {
 	std::vector<ModelCollisionBounds> solidBounds;
+	std::vector<ModelWalkwayPlacement> walkways;
 	for (const auto& model : models) {
 		if (!model.collision || model.mesh->indices.empty()) {
+			continue;
+		}
+		const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+		if (model.mesh->walkway) {
+			walkways.push_back({ model.mesh, { model.x, model.y }, std::cos(yaw), std::sin(yaw),
+				model.height, floorHeightAt(model.x, model.y) });
 			continue;
 		}
 		const auto pointAt = [&model](std::uint32_t index) -> Point2d {
@@ -448,11 +476,11 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 			maximum.first = std::max(maximum.first, x);
 			maximum.second = std::max(maximum.second, y);
 		}
-		const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
 		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw) });
 	}
 	m_models = std::move(models);
 	m_solidModelBounds = std::move(solidBounds);
+	m_modelWalkways = std::move(walkways);
 }
 
 bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
@@ -461,6 +489,15 @@ bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) con
 		const Point2d center{ column.x, column.y };
 		if (column.collision && wallBlocksPath(from, to, center, center, column.radius + radius)) {
 			return true;
+		}
+	}
+	for (const auto& model : m_modelWalkways) {
+		const auto localFrom = model.toLocal(from);
+		const auto localTo = model.toLocal(to);
+		for (const auto& wall : model.mesh->walkway->walls) {
+			if (wallBlocksPath(localFrom, localTo, { wall.fromX, wall.fromZ }, { wall.toX, wall.toZ }, radius / model.scale)) {
+				return true;
+			}
 		}
 	}
 	for (const auto& model : m_solidModelBounds) {

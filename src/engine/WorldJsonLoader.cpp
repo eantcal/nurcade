@@ -124,6 +124,52 @@ namespace {
 		return true;
 	}
 
+	bool readModelWalkway(const nlohmann::json& node, WorldModelWalkway& walkway)
+	{
+		if (!node.is_object() || !node.contains("floors") || !node["floors"].is_array()
+			|| node["floors"].empty() || !node.contains("walls") || !node["walls"].is_array()) {
+			return false;
+		}
+		const auto readValues = [](const auto& entry, auto& values) {
+			if (!entry.is_array() || entry.size() != values.size()) {
+				return false;
+			}
+			for (std::size_t i = 0; i < values.size(); ++i) {
+				if (!entry[i].is_number()) {
+					return false;
+				}
+				values[i] = entry[i].template get<float>();
+				if (!std::isfinite(values[i])) {
+					return false;
+				}
+			}
+			return true;
+		};
+		for (const auto& entry : node["floors"]) {
+			std::array<float, 6> values{};
+			if (!readValues(entry, values)) {
+				return false;
+			}
+			const auto [startZ, endZ, startWidth, endWidth, startHeight, endHeight] = values;
+			if (!(startZ < endZ && startWidth > 0 && endWidth > 0 && startHeight >= 0 && endHeight >= 0)) {
+				return false;
+			}
+			walkway.floors.push_back({ startZ, endZ, startWidth, endWidth, startHeight, endHeight });
+		}
+		for (const auto& entry : node["walls"]) {
+			std::array<float, 4> values{};
+			if (!readValues(entry, values)) {
+				return false;
+			}
+			const auto [fromX, fromZ, toX, toZ] = values;
+			if (fromX == toX && fromZ == toZ) {
+				return false;
+			}
+			walkway.walls.push_back({ fromX, fromZ, toX, toZ });
+		}
+		return true;
+	}
+
 	std::shared_ptr<WorldModelMesh> readModelMesh(const nlohmann::json& node)
 	{
 		const auto vertices = node.find("vertices");
@@ -1147,6 +1193,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 					}
 					parsed->material = material;
 				}
+				if (const auto walkway = asset->find("walkway"); walkway != asset->end()) {
+					if (!readModelWalkway(*walkway, parsed->walkway.emplace())) {
+						result.errors.push_back("Model asset '" + name + "' has an invalid walkway.");
+						return result;
+					}
+				}
 				parsed->assetName = name;
 				mesh = loadedModels.emplace(name, std::move(parsed)).first;
 			}
@@ -1170,7 +1222,6 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 	target.setRampTerrain(hasRampTerrain);
 	target.setPanorama360(readBool(worldNode, "panorama360", false));
 	target.setColumns(std::move(decorativeColumns));
-	target.setModels(std::move(models));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {
 		if (parsedPresent[blockId]) {
@@ -1184,6 +1235,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			target.setBlockId(row, column, blockIds[row][column]);
 		}
 	}
+	target.setModels(std::move(models));
 
 	result.success = result.errors.empty();
 	return result;

@@ -532,13 +532,13 @@ layout(location = 1) in vec2 uv;
 layout(location = 2) in float light;
 uniform mat4 worldToClip;
 uniform vec2 cameraXZ;
-uniform float modelLift;
+uniform mat4 modelTransform;
 out vec2 texcoord;
 out vec2 cameraOffset;
 out float surfaceLight;
 out vec3 worldPosition;
 void main() {
-    worldPosition = position + vec3(0, modelLift, 0);
+    worldPosition = (modelTransform * vec4(position, 1.0)).xyz;
     gl_Position = worldToClip * vec4(worldPosition, 1.0);
     texcoord = uv;
     cameraOffset = position.xz - cameraXZ;
@@ -927,12 +927,12 @@ struct OpenGLRenderer::Impl {
     DrawResources resources{ gl };
     FrameBuffer frame;
     const WorldMap* world = nullptr;
-    std::optional<std::size_t> liftedModel;
+    std::vector<std::size_t> movingModels;
     std::vector<WorldDraw> worldDraws;
     std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
     GLint matrixLocation = -1;
-    GLint modelLiftLocation = -1;
+    GLint modelTransformLocation = -1;
     GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
     GLint overlayModeLocation = -1;
@@ -971,7 +971,7 @@ struct OpenGLRenderer::Impl {
         linkWorldProgram(resources);
         const auto worldProgram = resources.worldProgram.name;
         matrixLocation = gl.getUniformLocation(worldProgram, "worldToClip");
-        modelLiftLocation = gl.getUniformLocation(worldProgram, "modelLift");
+        modelTransformLocation = gl.getUniformLocation(worldProgram, "modelTransform");
         alphaModeLocation = gl.getUniformLocation(worldProgram, "alphaMode");
         colorKeyLocation = gl.getUniformLocation(worldProgram, "colorKey");
         overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
@@ -1071,7 +1071,7 @@ struct OpenGLRenderer::Impl {
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
-    void uploadWorld(const WorldMap& map, std::optional<std::size_t> movingModel)
+    void uploadWorld(const WorldMap& map, std::span<const ModelPose> poses)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
         resources.clearTextures();
@@ -1112,17 +1112,19 @@ struct OpenGLRenderer::Impl {
                 });
             }
         }
+        movingModels.clear();
+        for (const auto& pose : poses) {
+            movingModels.push_back(pose.modelIndex);
+        }
         if (shadowEmitter) {
             const auto light = std::find_if(pointLights.begin(), pointLights.end(),
                 [](const GpuPointLight& entry) { return entry.castsShadow; });
-            renderPointShadow(*light, *shadowEmitter, movingModel);
+            renderPointShadow(*light, *shadowEmitter);
         }
         world = &map;
-        liftedModel = movingModel;
     }
 
-    void renderPointShadow(const GpuPointLight& light, std::size_t emitter,
-        std::optional<std::size_t> movingModel)
+    void renderPointShadow(const GpuPointLight& light, std::size_t emitter)
     {
         gl.activeTexture(kTexture3);
         if (!resources.shadowCube) {
@@ -1164,9 +1166,10 @@ struct OpenGLRenderer::Impl {
                 const bool solid = !surface.cutout && surface.textureKey != 0
                     && !MapCell::isTransparentTexture(surface.textureKey);
                 const bool door = surface.wallFace && surface.wallFace->door;
-                // Moving geometry is excluded from the cached shadow until it lands.
-                if (solid && !door && surface.modelIndex != emitter
-                    && (!movingModel || surface.modelIndex != movingModel)) {
+                // Posed geometry is excluded from the cached shadow until it settles.
+                const bool moving = surface.modelIndex && std::find(movingModels.begin(), movingModels.end(),
+                    *surface.modelIndex) != movingModels.end();
+                if (solid && !door && surface.modelIndex != emitter && !moving) {
                     drawSurface(surface);
                 }
             }
@@ -1404,10 +1407,10 @@ struct OpenGLRenderer::Impl {
         }
         context.activate();
         context.resize(width, height);
-        const auto movingModel = scene.modelLift
-            ? std::optional{ scene.modelLift->modelIndex } : std::nullopt;
-        if (world != &scene.map || liftedModel != movingModel) {
-            uploadWorld(scene.map, movingModel);
+        const auto samePoses = std::equal(scene.modelPoses.begin(), scene.modelPoses.end(),
+            movingModels.begin(), movingModels.end(), [](const auto& pose, auto index) { return pose.modelIndex == index; });
+        if (world != &scene.map || !samePoses) {
+            uploadWorld(scene.map, scene.modelPoses);
         }
         if (frame.width() != static_cast<std::uint32_t>(width)
             || frame.height() != static_cast<std::uint32_t>(height)) {
@@ -1421,6 +1424,7 @@ struct OpenGLRenderer::Impl {
 
         gl.useProgram(resources.worldProgram.name);
         setLighting(scene, lighting);
+        gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
         gl.uniform1i(translucentPassLocation, false);
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
@@ -1452,13 +1456,14 @@ struct OpenGLRenderer::Impl {
                 }
             }
             bindMaterial(material);
-            const bool moving = movingModel && quad.modelIndex == movingModel;
-            if (moving) {
-                gl.uniform1f(modelLiftLocation, scene.modelLift->height);
+            const auto pose = quad.modelIndex ? std::find_if(scene.modelPoses.begin(), scene.modelPoses.end(),
+                [&](const auto& entry) { return entry.modelIndex == *quad.modelIndex; }) : scene.modelPoses.end();
+            if (pose != scene.modelPoses.end()) {
+                gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, pose->transform.data());
             }
             drawSurface(quad);
-            if (moving) {
-                gl.uniform1f(modelLiftLocation, 0.0f);
+            if (pose != scene.modelPoses.end()) {
+                gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
             }
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
                 blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad });

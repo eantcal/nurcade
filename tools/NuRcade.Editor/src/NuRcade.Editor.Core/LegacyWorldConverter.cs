@@ -152,6 +152,15 @@ public static class LegacyWorldConverter
                     (world.ModelAssets ??= new(StringComparer.Ordinal)).Add(assetName, asset);
                 }
             }
+            if (map.LandingIntroModel is { } introModel && world.ModelAssets?.ContainsKey(introModel) == true) {
+                world.LandingIntroModel = introModel;
+                if (map.LandingStartLayerId is { } introLayer && world.Layers.Any(layer => layer.Id == introLayer)) {
+                    world.StartLayer = introLayer;
+                }
+                if (map.LandingIntroRamp is { } ramp && world.ModelAssets.ContainsKey(ramp.Asset)) {
+                    world.LandingIntroRamp = ramp;
+                }
+            }
         }
 
         return world;
@@ -196,6 +205,9 @@ public static class LegacyWorldConverter
         };
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
+        map.LandingIntroModel = world.LandingIntroModel;
+        map.LandingIntroRamp = world.LandingIntroRamp;
+        map.LandingStartLayerId = world.LandingIntroModel is null ? null : world.StartLayer ?? map.ActiveLayerId;
         foreach (var (name, asset) in world.ModelAssets ?? []) {
             map.ModelAssets.Add(name, asset);
         }

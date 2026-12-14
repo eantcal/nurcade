@@ -122,17 +122,28 @@ foreach ($layerId in $layout.layers.Keys) {
 $world.name = 'demo - Coastal facility'
 if ($LandingIntro) {
     $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
-    $roof.models = @($roof.models) + @{
-        asset = 'Tevy dropship'
-        xCell = 8.4
-        yCell = 6.95
-        yawDegrees = 90
-        scaleCells = 0.95
-        collision = $true
-    }
-    $roof.playerStart = @{ xCell = 6.0; yCell = 11.0; facingDegrees = 300 }
+    $landing = Get-Content -LiteralPath (Join-Path $fixtures 'dropship-landing.json') -Raw | ConvertFrom-Json -AsHashtable
+    $rampName = 'Tevy dropship ramp'
+    $ramp = Get-Content -LiteralPath (Join-Path $fixtures 'tevy-dropship-ramp.mesh.json') -Raw | ConvertFrom-Json -AsHashtable
+    $hull = $world.modelAssets[$landing.ship.asset]
+    $ramp.texture = $hull.texture
+    $ramp.material = $hull.material
+    $world.modelAssets[$rampName] = $ramp
+    $roof.models = @($roof.models) + @($landing.ship, @{
+        asset = $rampName
+        xCell = $landing.ship.xCell
+        yCell = $landing.ship.yCell
+        yawDegrees = $landing.ship.yawDegrees
+        scaleCells = $landing.ship.scaleCells
+    })
+    $roof.playerStart = $landing.playerStart
     $world.startLayer = $roof.id
-    $world.landingIntroModel = 'Tevy dropship'
+    $world.landingIntroModel = $landing.ship.asset
+    $world.landingIntroRamp = @{
+        asset = $rampName
+        camera = $landing.introCamera
+        hinge = $landing.hinge
+    }
 }
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

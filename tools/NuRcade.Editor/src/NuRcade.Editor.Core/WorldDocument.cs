@@ -23,6 +23,8 @@ public sealed class WorldDocument
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
     public string? ActiveLayer { get; set; }
     public string? StartLayer { get; set; }
+    public string? LandingIntroModel { get; set; }
+    public WorldLandingRamp? LandingIntroRamp { get; set; }
     public Dictionary<string, WorldTextureDefinition> Textures { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, WorldBlockDefinition> Blocks { get; set; } =
@@ -76,9 +78,30 @@ public sealed record WorldModelAsset
 {
     public string Texture { get; init; } = string.Empty;
     public WorldModelMaterial? Material { get; init; }
+    public WorldModelWalkway? Walkway { get; init; }
     // Each vertex stores position, normal, and UV in that order.
     public float[][] Vertices { get; init; } = [];
     public uint[] Indices { get; init; } = [];
+}
+
+public sealed record WorldModelWalkway
+{
+    public float[][] Floors { get; init; } = [];
+    public float[][] Walls { get; init; } = [];
+}
+
+public sealed record WorldLandingRamp
+{
+    public string Asset { get; init; } = string.Empty;
+    public WorldPlayerStart? Camera { get; init; }
+    public WorldLandingHinge? Hinge { get; init; }
+}
+
+public sealed record WorldLandingHinge
+{
+    public double HeightFraction { get; init; }
+    public double ForwardFraction { get; init; }
+    public double ClosedDegrees { get; init; }
 }
 
 public sealed record WorldModelMaterial

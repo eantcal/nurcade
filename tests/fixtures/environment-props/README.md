@@ -37,13 +37,21 @@ The manifests record the upper floors, objects, lights, and ramp routes.
 ## Rooftop arrival preview
 
 Generate the coastal demo with `New-DemoEnvironmentProps.ps1 -OutputDirectory <path> -LandingIntro`
-and open the resulting world in the OpenGL player. The preview starts on the
-roof, shows the transport descending, then hands control back beside the
-landed ship. Press Enter to skip the shot. The elevator connects the roof to
-the rest of the facility.
+and open the resulting world in the OpenGL player. The transport descends
+onto the roof and lowers the rear hatch. Control then passes to the player
+in the cargo bay, facing the ramp. Enter skips directly to the open hatch.
+Walk down the ramp to reach the roof and take the elevator into the facility.
+
+`dropship-landing.json` sets the ship placement, both camera positions and
+the hinge. The hull's `walkway` defines support and collision in the mesh's
+local units before scaling and yaw. A floor entry stores start/end Z,
+start/end half-width, and start/end height. A wall entry stores two X/Z
+endpoints. The hatch is a separate mesh resting in its open position, so
+the animation and the walkway agree at the handoff.
 
 The ship is [tevy's Sci-Fi Dropship](https://tevy.dev/models/scifi-dropship),
 version 1, LOD2, under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-The demo uses a static mesh with its scene transforms baked in and atlases
-from the original base-color, normal and packed surface textures. The cockpit
+The hull and hinged panel have their scene transforms baked in and share
+atlases from the original base-color, normal and packed surface textures.
+The hull includes inward-facing polygons so the cabin is visible from inside. The cockpit
 uses opaque tinted glass in this import.

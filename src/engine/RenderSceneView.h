@@ -6,16 +6,23 @@
 #include "Sprite.h"
 
 #include <cstddef>
-#include <optional>
+#include <array>
 #include <span>
 
 class Player;
 class ViewWeapon;
 class WorldMap;
 
-struct ModelLift {
+inline constexpr std::array<float, 16> kIdentityModelTransform{
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1
+};
+
+struct ModelPose {
     std::size_t modelIndex;
-    float height;
+    std::array<float, 16> transform = kIdentityModelTransform;
 };
 
 // Borrowed, read-only scene data. The caller keeps it alive for the frame.
@@ -24,5 +31,5 @@ struct RenderSceneView {
     const WorldMap& map;
     std::span<const Sprite> sprites{};
     const ViewWeapon* viewWeapon = nullptr;
-    std::optional<ModelLift> modelLift{};
+    std::span<const ModelPose> modelPoses{};
 };

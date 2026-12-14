@@ -32,6 +32,9 @@ public sealed class EditorMapDocument
     public List<WorldLayerTransition> LayerTransitions { get; } = [];
     public WorldGameGoal? GameGoal { get; set; }
     public string? ActiveLayerId { get; set; }
+    public string? LandingStartLayerId { get; set; }
+    public string? LandingIntroModel { get; set; }
+    public WorldLandingRamp? LandingIntroRamp { get; set; }
     public string? DefaultHorizonImage { get; set; }
     public bool Panorama360 { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();

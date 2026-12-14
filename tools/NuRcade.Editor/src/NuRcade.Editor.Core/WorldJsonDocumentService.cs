@@ -262,6 +262,14 @@ public static class WorldJsonDocumentService
                     || !IsOptionalMaterialTexture(document, material.NormalTexture))) {
                 errors.Add($"Model asset '{name}' has an invalid PBR material.");
             }
+            if (asset?.Walkway is { } walkway
+                && (walkway.Floors is not { Length: > 0 } || walkway.Walls is null
+                    || walkway.Floors.Any(floor => floor is not { Length: 6 } || floor.Any(value => !float.IsFinite(value))
+                        || floor[0] >= floor[1] || floor[2] <= 0 || floor[3] <= 0 || floor[4] < 0 || floor[5] < 0)
+                    || walkway.Walls.Any(wall => wall is not { Length: 4 } || wall.Any(value => !float.IsFinite(value))
+                        || (wall[0] == wall[2] && wall[1] == wall[3])))) {
+                errors.Add($"Model asset '{name}' has an invalid walkway.");
+            }
         }
     }
 

@@ -45,6 +45,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <nlohmann/json.hpp>
@@ -172,14 +173,44 @@ static Cell g_current_cell_of_player = 0;
 std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<Player> g_player;
 
+struct LandingRamp {
+	std::size_t modelIndex;
+	std::array<float, 3> hinge;
+	float axisX, axisZ;
+	float closedAngle;
+
+	ModelPose pose(float angle, float lift) const noexcept
+	{
+		const auto c = std::cos(angle);
+		const auto s = std::sin(angle);
+		const auto xz = (1 - c) * axisX * axisZ;
+		ModelPose result{ modelIndex, {
+			c + (1 - c) * axisX * axisX, s * axisZ, xz, 0,
+			-s * axisZ, c, s * axisX, 0,
+			xz, -s * axisX, c + (1 - c) * axisZ * axisZ, 0,
+			0, 0, 0, 1
+		} };
+		// T(hinge) * R * T(-hinge) keeps the panel attached while it rotates.
+		for (std::size_t i = 0; i < hinge.size(); ++i) {
+			result.transform[12 + i] = hinge[i] - (result.transform[i] * hinge[0]
+				+ result.transform[4 + i] * hinge[1] + result.transform[8 + i] * hinge[2]);
+		}
+		result.transform[13] += lift;
+		return result;
+	}
+};
+
 struct LandingIntro {
 	Player camera;
 	std::size_t modelIndex;
+	std::optional<LandingRamp> ramp{};
 	double elapsed = 0.0;
 };
 
 static constexpr double kLandingDescentSeconds = 5.0;
-static constexpr double kLandingIntroSeconds = 6.5;
+static constexpr double kRampOpeningStart = kLandingDescentSeconds + 0.25;
+static constexpr double kRampOpeningSeconds = 1.65;
+static constexpr double kRampIntroSeconds = kRampOpeningStart + kRampOpeningSeconds + 0.65;
 static std::optional<LandingIntro> g_landingIntro;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
@@ -6657,7 +6688,40 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		});
 		if (model != models.end()) {
 			g_landingIntro = LandingIntro{ *g_player, static_cast<std::size_t>(model - models.begin()) };
-			g_landingIntro->camera.setCenterProj(1.05);
+			auto& intro = *g_landingIntro;
+			intro.camera.setCenterProj(1.05);
+			const auto config = worldDocument.find("landingIntroRamp");
+			if (config != worldDocument.end() && config->is_object()) {
+				const auto rampName = readJsonString(*config, "asset", {});
+				const auto ramp = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
+					return !rampName.empty() && entry.mesh->assetName == rampName;
+				});
+				const auto hinge = config->find("hinge");
+				if (ramp != models.end() && ramp != model && hinge != config->end() && hinge->is_object()) {
+					const auto height = readJsonDouble(*hinge, "heightFraction", -1.0);
+					const auto forward = readJsonDouble(*hinge, "forwardFraction", 0.0);
+					const auto degrees = readJsonDouble(*hinge, "closedDegrees", 0.0);
+					if (height >= 0.0 && height <= 1.0 && std::isfinite(forward) && degrees > 0.0 && degrees <= 180.0) {
+						const auto yaw = std::remainder(ramp->yawDegrees, 360.0) * std::numbers::pi / 180.0;
+						const auto distance = forward * ramp->height;
+						const auto ground = theWorldMap->floorHeightAt(ramp->x, ramp->y);
+						intro.ramp = LandingRamp{ static_cast<std::size_t>(ramp - models.begin()), {
+							static_cast<float>(ramp->x - std::sin(yaw) * distance),
+							static_cast<float>(ground + height * ramp->height),
+							static_cast<float>(ramp->y + std::cos(yaw) * distance) },
+							static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)),
+							static_cast<float>(degrees * std::numbers::pi / 180.0) };
+					}
+				}
+				if (const auto camera = config->find("camera"); camera != config->end() && camera->is_object()) {
+					const auto start = readPlayerStart(*camera, {});
+					if (start.xCell >= 0.0 && start.xCell < theWorldMap->getColCount()
+						&& start.yCell >= 0.0 && start.yCell < theWorldMap->getRowCount()) {
+						intro.camera.setPos({ start.xCell * theWorldMap->getCellDx(), start.yCell * theWorldMap->getCellDy() });
+						intro.camera.setAlpha(playerAlphaForFacingDegrees(intro.camera, start.facingDegrees));
+					}
+				}
+			}
 		}
 	}
 
@@ -6669,6 +6733,15 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	configureDeveloperMenus();
 
 	return true;
+}
+
+static void finishLandingIntro()
+{
+	const bool disembark = g_landingIntro->ramp.has_value();
+	g_landingIntro.reset();
+	if (disembark) {
+		pushEventMessage("Use the rear ramp to reach the rooftop.");
+	}
 }
 
 static
@@ -7024,8 +7097,9 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
 				if (g_landingIntro) {
 					g_landingIntro->elapsed += SimulationClock::stepSeconds;
-					if (g_landingIntro->elapsed >= kLandingIntroSeconds) {
-						g_landingIntro.reset();
+					const auto duration = g_landingIntro->ramp ? kRampIntroSeconds : 6.5;
+					if (g_landingIntro->elapsed >= duration) {
+						finishLandingIntro();
 					}
 					continue;
 				}
@@ -7845,14 +7919,25 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
-		std::optional<ModelLift> modelLift;
+		std::array<ModelPose, 2> poses{};
+		std::size_t poseCount = 0;
 		if (g_landingIntro) {
 			auto& intro = *g_landingIntro;
-			const auto progress = (std::min)(1.0, intro.elapsed / kLandingDescentSeconds);
-			const auto remaining = 1.0 - progress * progress * (3.0 - 2.0 * progress);
+			const auto eased = [](double fraction) {
+				const auto t = std::clamp(fraction, 0.0, 1.0);
+				return t * t * (3.0 - 2.0 * t);
+			};
+			const auto remaining = 1.0 - eased(intro.elapsed / kLandingDescentSeconds);
+			const auto lift = static_cast<float>(2.0 * theWorldMap->getCellDy() * remaining);
 			intro.camera.setSlope(static_cast<int>(std::lround(0.52 * remaining * intro.camera.getYProjRes())));
-			if (progress < 1.0) {
-				modelLift = ModelLift{ intro.modelIndex, static_cast<float>(2.0 * theWorldMap->getCellDy() * remaining) };
+			if (lift > 0.0f) {
+				poses[poseCount] = ModelPose{ intro.modelIndex };
+				poses[poseCount++].transform[13] = lift;
+			}
+			if (intro.ramp && intro.elapsed < kRampOpeningStart + kRampOpeningSeconds) {
+				const auto open = eased((intro.elapsed - kRampOpeningStart) / kRampOpeningSeconds);
+				const auto angle = static_cast<float>((1.0 - open) * intro.ramp->closedAngle);
+				poses[poseCount++] = intro.ramp->pose(angle, lift);
 			}
 		}
 		const RenderSceneView scene{
@@ -7860,7 +7945,7 @@ void Render3DEnvironment() {
 			*theWorldMap,
 			g_sceneSprites.all(),
 			g_landingIntro ? nullptr : g_activeViewWeapon.get(),
-			modelLift
+			std::span(poses).first(poseCount)
 		};
 		const auto renderBegin = Clock::now();
 		// Cap rasterization cost on high-resolution monitors. The HUD stays at client resolution.
@@ -8188,7 +8273,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 		if (g_landingIntro && wParam == VK_RETURN) {
-			g_landingIntro.reset();
+			finishLandingIntro();
 			return 0L;
 		}
 		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {

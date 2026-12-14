@@ -1,0 +1,25 @@
+{
+  "ship": {
+    "asset": "Tevy dropship",
+    "xCell": 8.0,
+    "yCell": 7.25,
+    "yawDegrees": 90,
+    "scaleCells": 1.1,
+    "collision": true
+  },
+  "playerStart": {
+    "xCell": 9.68,
+    "yCell": 7.25,
+    "facingDegrees": 0
+  },
+  "introCamera": {
+    "xCell": 12.35,
+    "yCell": 11.6,
+    "facingDegrees": 229
+  },
+  "hinge": {
+    "heightFraction": 0.29086895,
+    "forwardFraction": -2.54767694,
+    "closedDegrees": 123.688219
+  }
+}

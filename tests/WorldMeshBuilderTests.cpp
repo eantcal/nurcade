@@ -118,6 +118,40 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
     EXPECT_TRUE(map.getModels().empty());
 }
 
+TEST(WorldMeshBuilderTests, WalksThroughRotatedModelOpeningAndFollowsItsRamp)
+{
+    const std::string world = R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 3, "rows": 3, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "floor.png"}, "02": {"file": "model.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 4}}},
+        "modelAssets": {"transport": {"texture": "02", "vertices": [
+          [-0.5,0,-1,0,1,0,0,0], [0.5,0,0.5,0,1,0,1,0], [0,1,0,0,1,0,0,1]
+        ], "indices": [0,1,2], "walkway": {
+          "floors": [[-1,-0.5,0.5,0.5,0,0.25], [-0.5,0.5,0.5,0.5,0.25,0.25]],
+          "walls": [[-0.5,-1,-0.5,0.5],[0.5,-1,0.5,0.5],[-0.5,0.5,0.5,0.5]]
+        }}},
+        "cells": [["00","00","00"],["00","00","00"],["00","00","00"]],
+        "models": [{"asset": "transport", "xCell": 1.5, "yCell": 1.5,
+                    "yawDegrees": 90, "scaleCells": 0.5, "collision": true}]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    ASSERT_EQ(1u, map.getModels().size());
+    ASSERT_TRUE(map.getModels().front().mesh->walkway.has_value());
+
+    EXPECT_NEAR(12.0, map.groundHeightAt(96, 96), 1e-6);
+    EXPECT_NEAR(8.0, map.groundHeightAt(120, 96), 1e-6);
+    EXPECT_NEAR(4.0, map.groundHeightAt(128, 96), 1e-6);
+    EXPECT_FALSE(map.blocksMovement({ 96, 96 }, { 144, 96 }, 8));
+    EXPECT_FALSE(map.blocksMovement({ 144, 96 }, { 96, 96 }, 8));
+    EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 96, 128 }, 8));
+    EXPECT_TRUE(map.blocksMovement({ 96, 128 }, { 96, 96 }, 8));
+    EXPECT_TRUE(map.blocksMovement({ 120, 96 }, { 120, 128 }, 8));
+    EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 64, 96 }, 8));
+}
+
 TEST(WorldMeshBuilderTests, BuildsACappedDecorativeColumnOnTheFloor)
 {
     const std::string world = R"({
