@@ -171,6 +171,17 @@ static Cell g_current_cell_of_player = 0;
 
 std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<Player> g_player;
+
+struct LandingIntro {
+	Player camera;
+	std::size_t modelIndex;
+	double elapsed = 0.0;
+};
+
+static constexpr double kLandingDescentSeconds = 5.0;
+static constexpr double kLandingIntroSeconds = 6.5;
+static std::optional<LandingIntro> g_landingIntro;
+
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
 OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
 SpriteCollection g_sceneSprites;
@@ -4852,6 +4863,21 @@ namespace {
 			return;
 		}
 
+		if (g_landingIntro) {
+			const int state = SaveDC(hdc);
+			SetTextColor(hdc, RGB(240, 244, 249));
+			SetBkColor(hdc, RGB(15, 21, 29));
+			SetBkMode(hdc, OPAQUE);
+			SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
+			RECT hint{ videoPosX + 16, videoPosY + renderHeight - 36,
+				videoPosX + renderWidth - 16, videoPosY + renderHeight };
+			DrawTextA(hdc, "  Rooftop arrival  |  Enter to skip  ", -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+			if (state) {
+				RestoreDC(hdc, state);
+			}
+			return;
+		}
+
 		// The HUD font never changes; create it once and reuse it. Recreating a
 		// GDI font every frame (font mapping) is pure overhead on the per-frame
 		// HUD path. UI is single-threaded, so a static handle is safe.
@@ -6622,6 +6648,19 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		return false;
 	}
 
+	g_landingIntro.reset();
+	if (loadingDifferentProject && g_openGLRenderer) {
+		const auto asset = readJsonString(worldDocument, "landingIntroModel", {});
+		const auto& models = theWorldMap->getModels();
+		const auto model = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
+			return !asset.empty() && entry.mesh->assetName == asset;
+		});
+		if (model != models.end()) {
+			g_landingIntro = LandingIntro{ *g_player, static_cast<std::size_t>(model - models.begin()) };
+			g_landingIntro->camera.setCenterProj(1.05);
+		}
+	}
+
 	g_currentProjectPath = projectPath;
 	g_currentWorldPath = worldPath;
 	g_currentWorldDir = worldDir;
@@ -6983,6 +7022,13 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			const auto updateBegin = Clock::now();
 			const auto steps = simulation.advance(interFrameMs / 1000.0);
 			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
+				if (g_landingIntro) {
+					g_landingIntro->elapsed += SimulationClock::stepSeconds;
+					if (g_landingIntro->elapsed >= kLandingIntroSeconds) {
+						g_landingIntro.reset();
+					}
+					continue;
+				}
 				MovePlayer(SimulationClock::stepSeconds);
 				UpdateActors(SimulationClock::stepSeconds);
 			}
@@ -7103,6 +7149,7 @@ bool SwitchToActiveLayer(
 		return false;
 	}
 
+	g_landingIntro.reset();
 	if (preservePlayerStats) {
 		g_playerCombatStats = previousStats;
 		restorePlayerWeaponUnlockedState(previousWeaponUnlockedByFile);
@@ -7798,11 +7845,22 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
+		std::optional<ModelLift> modelLift;
+		if (g_landingIntro) {
+			auto& intro = *g_landingIntro;
+			const auto progress = (std::min)(1.0, intro.elapsed / kLandingDescentSeconds);
+			const auto remaining = 1.0 - progress * progress * (3.0 - 2.0 * progress);
+			intro.camera.setSlope(static_cast<int>(std::lround(0.52 * remaining * intro.camera.getYProjRes())));
+			if (progress < 1.0) {
+				modelLift = ModelLift{ intro.modelIndex, static_cast<float>(2.0 * theWorldMap->getCellDy() * remaining) };
+			}
+		}
 		const RenderSceneView scene{
-			*g_player,
+			g_landingIntro ? g_landingIntro->camera : *g_player,
 			*theWorldMap,
 			g_sceneSprites.all(),
-			g_activeViewWeapon.get()
+			g_landingIntro ? nullptr : g_activeViewWeapon.get(),
+			modelLift
 		};
 		const auto renderBegin = Clock::now();
 		// Cap rasterization cost on high-resolution monitors. The HUD stays at client resolution.
@@ -8127,6 +8185,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
 				ToggleFullscreen(hWnd);
 			}
+			return 0L;
+		}
+		if (g_landingIntro && wParam == VK_RETURN) {
+			g_landingIntro.reset();
 			return 0L;
 		}
 		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {

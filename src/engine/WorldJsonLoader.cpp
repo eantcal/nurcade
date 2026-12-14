@@ -1147,6 +1147,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 					}
 					parsed->material = material;
 				}
+				parsed->assetName = name;
 				mesh = loadedModels.emplace(name, std::move(parsed)).first;
 			}
 			std::optional<WorldModelLight> light;

@@ -1,7 +1,9 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)]
-    [string] $OutputDirectory
+    [string] $OutputDirectory,
+
+    [switch] $LandingIntro
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +11,22 @@ $fixtures = Join-Path $PSScriptRoot 'fixtures/environment-props'
 $layout = Get-Content -LiteralPath (Join-Path $fixtures 'placements.json') -Raw | ConvertFrom-Json -AsHashtable
 $worldPath = & (Join-Path $PSScriptRoot 'New-DemoCourtyardRamp.ps1') -OutputDirectory $OutputDirectory -SolidObjects
 $world = Get-Content -LiteralPath $worldPath -Raw | ConvertFrom-Json -AsHashtable
+if ($LandingIntro) {
+    $layout.assets += @{
+        name = 'Tevy dropship'
+        id = 'tevy-dropship'
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'tevy-dropship-orm'
+            normalTexture = 'tevy-dropship-normal'
+        }
+    }
+    $layout.textures += @(
+        @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
+        @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' }
+    )
+}
 $entries = @($layout.assets) + @($layout.textures)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
@@ -102,5 +120,19 @@ foreach ($layerId in $layout.layers.Keys) {
     }
 }
 $world.name = 'demo - Coastal facility'
+if ($LandingIntro) {
+    $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
+    $roof.models = @($roof.models) + @{
+        asset = 'Tevy dropship'
+        xCell = 8.4
+        yCell = 6.95
+        yawDegrees = 90
+        scaleCells = 0.95
+        collision = $true
+    }
+    $roof.playerStart = @{ xCell = 6.0; yCell = 11.0; facingDegrees = 300 }
+    $world.startLayer = $roof.id
+    $world.landingIntroModel = 'Tevy dropship'
+}
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

@@ -54,6 +54,7 @@ struct WorldModelMesh {
 	std::vector<WorldModelVertex> vertices;
 	std::vector<std::uint32_t> indices;
 	std::optional<WorldModelMaterial> material;
+	std::string assetName;
 };
 
 struct WorldModelLight {

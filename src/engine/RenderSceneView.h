@@ -5,11 +5,18 @@
 
 #include "Sprite.h"
 
+#include <cstddef>
+#include <optional>
 #include <span>
 
 class Player;
 class ViewWeapon;
 class WorldMap;
+
+struct ModelLift {
+    std::size_t modelIndex;
+    float height;
+};
 
 // Borrowed, read-only scene data. The caller keeps it alive for the frame.
 struct RenderSceneView {
@@ -17,4 +24,5 @@ struct RenderSceneView {
     const WorldMap& map;
     std::span<const Sprite> sprites{};
     const ViewWeapon* viewWeapon = nullptr;
+    std::optional<ModelLift> modelLift{};
 };

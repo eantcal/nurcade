@@ -33,3 +33,17 @@ as a lighting and color reference. The view and terrain are a fictional
 recomposition. The rooftop glass texture is original to nuRCADE.
 
 The manifests record the upper floors, objects, lights, and ramp routes.
+
+## Rooftop arrival preview
+
+Generate the coastal demo with `New-DemoEnvironmentProps.ps1 -OutputDirectory <path> -LandingIntro`
+and open the resulting world in the OpenGL player. The preview starts on the
+roof, shows the transport descending, then hands control back beside the
+landed ship. Press Enter to skip the shot. The elevator connects the roof to
+the rest of the facility.
+
+The ship is [tevy's Sci-Fi Dropship](https://tevy.dev/models/scifi-dropship),
+version 1, LOD2, under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The demo uses a static mesh with its scene transforms baked in and atlases
+from the original base-color, normal and packed surface textures. The cockpit
+uses opaque tinted glass in this import.

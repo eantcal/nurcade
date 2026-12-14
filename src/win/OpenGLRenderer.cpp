@@ -532,16 +532,17 @@ layout(location = 1) in vec2 uv;
 layout(location = 2) in float light;
 uniform mat4 worldToClip;
 uniform vec2 cameraXZ;
+uniform float modelLift;
 out vec2 texcoord;
 out vec2 cameraOffset;
 out float surfaceLight;
 out vec3 worldPosition;
 void main() {
-    gl_Position = worldToClip * vec4(position, 1.0);
+    worldPosition = position + vec3(0, modelLift, 0);
+    gl_Position = worldToClip * vec4(worldPosition, 1.0);
     texcoord = uv;
     cameraOffset = position.xz - cameraXZ;
     surfaceLight = light;
-    worldPosition = position;
 })";
     const auto fragmentSource = "#version 330 core\n#define MAX_POINT_LIGHTS " + std::to_string(kMaxPointLights) +
         R"(
@@ -926,10 +927,12 @@ struct OpenGLRenderer::Impl {
     DrawResources resources{ gl };
     FrameBuffer frame;
     const WorldMap* world = nullptr;
+    std::optional<std::size_t> liftedModel;
     std::vector<WorldDraw> worldDraws;
     std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
     GLint matrixLocation = -1;
+    GLint modelLiftLocation = -1;
     GLint alphaModeLocation = -1;
     GLint colorKeyLocation = -1;
     GLint overlayModeLocation = -1;
@@ -968,6 +971,7 @@ struct OpenGLRenderer::Impl {
         linkWorldProgram(resources);
         const auto worldProgram = resources.worldProgram.name;
         matrixLocation = gl.getUniformLocation(worldProgram, "worldToClip");
+        modelLiftLocation = gl.getUniformLocation(worldProgram, "modelLift");
         alphaModeLocation = gl.getUniformLocation(worldProgram, "alphaMode");
         colorKeyLocation = gl.getUniformLocation(worldProgram, "colorKey");
         overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
@@ -1067,7 +1071,7 @@ struct OpenGLRenderer::Impl {
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
-    void uploadWorld(const WorldMap& map)
+    void uploadWorld(const WorldMap& map, std::optional<std::size_t> movingModel)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
         resources.clearTextures();
@@ -1111,12 +1115,14 @@ struct OpenGLRenderer::Impl {
         if (shadowEmitter) {
             const auto light = std::find_if(pointLights.begin(), pointLights.end(),
                 [](const GpuPointLight& entry) { return entry.castsShadow; });
-            renderPointShadow(*light, *shadowEmitter);
+            renderPointShadow(*light, *shadowEmitter, movingModel);
         }
         world = &map;
+        liftedModel = movingModel;
     }
 
-    void renderPointShadow(const GpuPointLight& light, std::size_t emitter)
+    void renderPointShadow(const GpuPointLight& light, std::size_t emitter,
+        std::optional<std::size_t> movingModel)
     {
         gl.activeTexture(kTexture3);
         if (!resources.shadowCube) {
@@ -1158,7 +1164,9 @@ struct OpenGLRenderer::Impl {
                 const bool solid = !surface.cutout && surface.textureKey != 0
                     && !MapCell::isTransparentTexture(surface.textureKey);
                 const bool door = surface.wallFace && surface.wallFace->door;
-                if (solid && !door && surface.modelIndex != emitter) {
+                // Moving geometry is excluded from the cached shadow until it lands.
+                if (solid && !door && surface.modelIndex != emitter
+                    && (!movingModel || surface.modelIndex != movingModel)) {
                     drawSurface(surface);
                 }
             }
@@ -1396,8 +1404,10 @@ struct OpenGLRenderer::Impl {
         }
         context.activate();
         context.resize(width, height);
-        if (world != &scene.map) {
-            uploadWorld(scene.map);
+        const auto movingModel = scene.modelLift
+            ? std::optional{ scene.modelLift->modelIndex } : std::nullopt;
+        if (world != &scene.map || liftedModel != movingModel) {
+            uploadWorld(scene.map, movingModel);
         }
         if (frame.width() != static_cast<std::uint32_t>(width)
             || frame.height() != static_cast<std::uint32_t>(height)) {
@@ -1442,7 +1452,14 @@ struct OpenGLRenderer::Impl {
                 }
             }
             bindMaterial(material);
+            const bool moving = movingModel && quad.modelIndex == movingModel;
+            if (moving) {
+                gl.uniform1f(modelLiftLocation, scene.modelLift->height);
+            }
             drawSurface(quad);
+            if (moving) {
+                gl.uniform1f(modelLiftLocation, 0.0f);
+            }
             if (quad.cutout && (base->hasPartialAlpha || (overlay && overlay->hasPartialAlpha))) {
                 blended.push_back({ centerX * forwardX + centerZ * forwardZ, material, quad });
             }
