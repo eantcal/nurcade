@@ -97,6 +97,8 @@ function Get-DemoFreeWallBlock {
     return $id
 }
 
+$facadeTexture = '9e' # Neutral precast concrete from the demo palette.
+$oppositeFace = @{ north = 'south'; south = 'north'; east = 'west'; west = 'east' }
 $roomOffsets = @{ north = @(-1, 0); south = @(1, 0); east = @(0, 1); west = @(0, -1) }
 foreach ($layerId in $layout.layers.Keys) {
     $level = $world.layers | Where-Object { $_.id -eq $layerId } | Select-Object -First 1
@@ -173,7 +175,11 @@ foreach ($layerId in $layout.layers.Keys) {
                 $span.top -lt 432 -or !$room.floor -or !$room.ceiling -or $room.ceiling.texture -eq 'ff' -or $room.walls.Count) {
                 throw "Expected a solid outer wall facing a room in '$layerId' at row $row, column $column."
             }
-            $cacheKey = "$($span.top)/$face/$roomId"
+            $insideTexture = $span.texture
+            if ($span.faceTextures -and $span.faceTextures[$face]) {
+                $insideTexture = $span.faceTextures[$face]
+            }
+            $cacheKey = "$($span.top)/$face/$roomId/$insideTexture"
             if (!$windowBlocks.ContainsKey($cacheKey)) {
                 $id = Get-DemoFreeWallBlock
                 $wallStrip = Get-DemoWallFootprint $face 0.34 0.66
@@ -182,19 +188,21 @@ foreach ($layerId in $layout.layers.Keys) {
                 $paneFaces = @{ north = $false; south = $false; east = $false; west = $false }
                 $paneFaces[$face] = $true
                 $trim = $textureKeys['facility-window-trim']
+                $wallTextures = @{ $face = $insideTexture }
+                $wallTextures[$oppositeFace[$face]] = $facadeTexture
                 $world.blocks[$id] = @{
                     name = "Coastal window ($face)"
                     floor = $room.floor
                     ceiling = $room.ceiling
                     walls = @(
-                        @{ kind = 'solid'; texture = $trim; bottom = 0; top = 96; footprint = $wallStrip },
+                        @{ kind = 'solid'; texture = $trim; faceTextures = $wallTextures; bottom = 0; top = 96; footprint = $wallStrip },
                         @{ kind = 'transparent'; texture = $textureKeys['facility-window']; bottom = 96; top = 416
                             footprint = $pane; collision = $true; facesEnabled = $paneFaces },
-                        @{ kind = 'solid'; texture = $trim; bottom = 416; top = $span.top; footprint = $wallStrip },
-                        @{ kind = 'solid'; texture = $trim; bottom = 96; top = 416; collision = $false
-                            footprint = (Get-DemoWallFootprint $face 0.34 0.66 0 0.027) },
-                        @{ kind = 'solid'; texture = $trim; bottom = 96; top = 416; collision = $false
-                            footprint = (Get-DemoWallFootprint $face 0.34 0.66 0.973 1) }
+                        @{ kind = 'solid'; texture = $trim; faceTextures = $wallTextures; bottom = 416; top = $span.top; footprint = $wallStrip },
+                        @{ kind = 'solid'; texture = $trim; faceTextures = $wallTextures; bottom = 96; top = 416
+                            collision = $false; footprint = (Get-DemoWallFootprint $face 0.34 0.66 0 0.027) },
+                        @{ kind = 'solid'; texture = $trim; faceTextures = $wallTextures; bottom = 96; top = 416
+                            collision = $false; footprint = (Get-DemoWallFootprint $face 0.34 0.66 0.973 1) }
                     )
                 }
                 $windowBlocks[$cacheKey] = $id

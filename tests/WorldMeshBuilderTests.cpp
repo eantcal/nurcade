@@ -124,11 +124,14 @@ TEST(WorldMeshBuilderTests, BoundedWallUsesTheSameFootprintForDrawingAndMovement
     std::string world = R"({
         "format": "nurcade.world", "version": 3,
         "grid": {"columns": 3, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
-        "textures": {"01": {"file": "floor.png"}, "02": {"file": "wall.png"}},
+        "textures": {"01": {"file": "floor.png"}, "02": {"file": "wall.png"}, "03": {"file": "facade.png"}},
         "blocks": {
           "00": {"floor": {"texture": "01", "height": 0}},
           "01": {"floor": {"texture": "01", "height": 0}, "walls": [
-            {"texture": "02", "top": 48, "footprint": {"minX": 0.375, "minZ": 0, "maxX": 0.625, "maxZ": 1}}
+            {"texture": "02", "top": 48, "footprint": {"minX": 0.375, "minZ": 0, "maxX": 0.625, "maxZ": 1},
+             "faceTextures": {"south": "03"}},
+            {"texture": "01", "bottom": 56, "top": 64,
+             "footprint": {"minX": 0.375, "minZ": 0, "maxX": 0.625, "maxZ": 1}}
           ]}
         },
         "cells": [["00","01","00"]]
@@ -141,9 +144,13 @@ TEST(WorldMeshBuilderTests, BoundedWallUsesTheSameFootprintForDrawingAndMovement
     ASSERT_NE(nullptr, wall);
     expectVertex(mesh, *wall, 0, { 104, 0, 0, 0, 1 });
     expectVertex(mesh, *wall, 1, { 88, 0, 0, 1, 1 });
-    EXPECT_EQ(5, std::count_if(mesh.surfaces.begin(), mesh.surfaces.end(), [](const auto& face) {
+    EXPECT_EQ(4, std::count_if(mesh.surfaces.begin(), mesh.surfaces.end(), [](const auto& face) {
         return face.textureKey == 0x02;
     }));
+    const auto* facade = findQuad(mesh, 0x03);
+    ASSERT_NE(nullptr, facade);
+    expectVertex(mesh, *facade, 0, { 88, 0, 64, 0.375f, 1 });
+    expectVertex(mesh, *facade, 2, { 104, 48, 64, 0.625f, 0.25f });
 
     EXPECT_FALSE(map.isSolidAtWorld(80, 32));
     EXPECT_TRUE(map.isSolidAtWorld(96, 32));

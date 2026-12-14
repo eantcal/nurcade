@@ -136,7 +136,8 @@ void appendWallFace(
     const WallSpan& span,
     WallFace face,
     std::array<WorldMeshVertex, 4> corners,
-    std::optional<WorldMeshWallFace> wallFace)
+    std::optional<WorldMeshWallFace> wallFace,
+    float blockHeight)
 {
     if (!span.isFaceEnabled(face)) {
         return;
@@ -146,6 +147,17 @@ void appendWallFace(
     }
     const auto texture = span.textureForFace(face);
     const bool cutout = span.kind == WallSpanKind::Transparent;
+    if (!cutout && span.footprint && blockHeight > 0 && span.faceTextureKeys[static_cast<std::size_t>(face)]) {
+        // Project a single wall tile across the opaque pieces around an opening.
+        const auto& bounds = *span.footprint;
+        const std::array<float, 4> uMin{ 1 - bounds.maxX, 1 - bounds.maxZ, bounds.minX, bounds.minZ };
+        const std::array<float, 4> uMax{ 1 - bounds.minX, 1 - bounds.minZ, bounds.maxX, bounds.maxZ };
+        const auto index = static_cast<std::size_t>(face);
+        for (auto& vertex : corners) {
+            vertex.u = std::lerp(uMin[index], uMax[index], vertex.u);
+            vertex.v = 1 - vertex.y / blockHeight;
+        }
+    }
     appendQuad(mesh, texture, corners, cutout, wallFace);
     if (!cutout) {
         return;
@@ -167,7 +179,8 @@ void appendWallSpan(
     WorldMesh& mesh,
     const CellBounds& bounds,
     const WallSpan& span,
-    const std::optional<WorldMeshWallFace>& wallFace)
+    const std::optional<WorldMeshWallFace>& wallFace,
+    float blockHeight)
 {
     if (span.top <= span.bottom) {
         return;
@@ -183,25 +196,25 @@ void appendWallSpan(
         { west, bottom, north, 1, 1 },
         { west, top, north, 1, 0 },
         { east, top, north, 0, 0 },
-    }}, wallFace);
+    }}, wallFace, blockHeight);
     appendWallFace(mesh, span, WallFace::East, {{
         { east, bottom, south, 0, 1 },
         { east, bottom, north, 1, 1 },
         { east, top, north, 1, 0 },
         { east, top, south, 0, 0 },
-    }}, wallFace);
+    }}, wallFace, blockHeight);
     appendWallFace(mesh, span, WallFace::South, {{
         { west, bottom, south, 0, 1 },
         { east, bottom, south, 1, 1 },
         { east, top, south, 1, 0 },
         { west, top, south, 0, 0 },
-    }}, wallFace);
+    }}, wallFace, blockHeight);
     appendWallFace(mesh, span, WallFace::West, {{
         { west, bottom, north, 0, 1 },
         { west, bottom, south, 1, 1 },
         { west, top, south, 1, 0 },
         { west, top, north, 0, 0 },
-    }}, wallFace);
+    }}, wallFace, blockHeight);
 }
 
 void appendWallUnderside(
@@ -384,6 +397,8 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
             const auto& door = block->door;
             const bool hasDoorMaterials = door.enabled
                 && (!door.animationTextureKeys.empty() || !door.lockedOverlayTextureKeysByKey.empty());
+            const float blockHeight = block->hasBoundedWalls
+                ? static_cast<float>(std::ranges::max_element(block->walls, {}, &WallSpan::top)->top) : 0.0f;
             for (std::size_t index = 0; index < block->walls.size(); ++index) {
                 const auto& span = block->walls[index];
                 std::optional<WorldMeshWallFace> wallFace;
@@ -391,7 +406,7 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                     wallFace = WorldMeshWallFace{ row, column, index, WallFace::North, false, door.enabled };
                 }
                 const auto footprint = wallBounds(bounds, span);
-                appendWallSpan(mesh, footprint, span, wallFace);
+                appendWallSpan(mesh, footprint, span, wallFace, blockHeight);
                 appendWallUnderside(mesh, footprint, *block, span);
                 appendBoundedWallTop(mesh, footprint, *block, span);
             }
