@@ -1258,7 +1258,7 @@ struct OpenGLRenderer::Impl {
                 if (castsShadow) {
                     shadowEmitter = index;
                 }
-                const auto y = map.floorHeightAt(model.x, model.y) + model.height * light->heightFraction;
+                const auto y = map.modelBaseHeight(model) + model.height * light->heightFraction;
                 pointLights.push_back({
                     { static_cast<float>(model.x), static_cast<float>(y), static_cast<float>(model.y),
                         static_cast<float>(light->range) },

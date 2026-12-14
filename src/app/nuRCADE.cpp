@@ -6708,7 +6708,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 					if (height >= 0.0 && height <= 1.0 && std::isfinite(forward) && degrees > 0.0 && degrees <= 180.0) {
 						const auto yaw = std::remainder(ramp->yawDegrees, 360.0) * std::numbers::pi / 180.0;
 						const auto distance = forward * ramp->height;
-						const auto ground = theWorldMap->floorHeightAt(ramp->x, ramp->y);
+						const auto ground = theWorldMap->modelBaseHeight(*ramp);
 						intro.ramp = LandingRamp{ static_cast<std::size_t>(ramp - models.begin()), {
 							static_cast<float>(ramp->x - std::sin(yaw) * distance),
 							static_cast<float>(ground + height * ramp->height),

@@ -86,7 +86,7 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
         ], "indices": [0,1,2]}},
         "layers": [
           {"id": "court", "cells": [["00", "00"]], "models": [
-            {"asset": "triangle", "xCell": 1.25, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5,
+            {"asset": "triangle", "xCell": 1.25, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5, "elevationCells": 0.25,
              "light": {"color": "#FFC080", "rangeCells": 2, "intensity": 1.5, "heightFraction": 0.8}}
           ]},
           {"id": "hall", "cells": [["00", "00"]]}
@@ -104,15 +104,16 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
     EXPECT_DOUBLE_EQ(1.5, light.intensity);
     EXPECT_DOUBLE_EQ(0.8, light.heightFraction);
     EXPECT_FALSE(map.isSolidAtWorld(80, 48));
+    EXPECT_DOUBLE_EQ(40.0, map.modelBaseHeight(map.getModels().front()));
 
     const auto mesh = WorldMeshBuilder{}.build(map);
     ASSERT_EQ(3u, mesh.surfaces.size());
     const auto& model = mesh.surfaces.back();
     ASSERT_EQ(3u, model.indexCount);
     EXPECT_EQ(0x02, model.textureKey);
-    expectVertex(mesh, model, 0, { 80, 16, 48, 0, 0 });
-    expectVertex(mesh, model, 1, { 80, 16, 96, 1, 0 });
-    expectVertex(mesh, model, 2, { 32, 64, 48, 0, 1 });
+    expectVertex(mesh, model, 0, { 80, 40, 48, 0, 0 });
+    expectVertex(mesh, model, 1, { 80, 40, 96, 1, 0 });
+    expectVertex(mesh, model, 2, { 32, 88, 48, 0, 1 });
 
     ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world, map, "hall").success);
     EXPECT_TRUE(map.getModels().empty());

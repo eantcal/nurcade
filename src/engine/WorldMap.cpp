@@ -469,7 +469,7 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 		const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
 		if (model.mesh->walkway) {
 			walkways.push_back({ model.mesh, { model.x, model.y }, std::cos(yaw), std::sin(yaw),
-				model.height, floorHeightAt(model.x, model.y) });
+				model.height, modelBaseHeight(model) });
 			continue;
 		}
 		const auto pointAt = [&model](std::uint32_t index) -> Point2d {

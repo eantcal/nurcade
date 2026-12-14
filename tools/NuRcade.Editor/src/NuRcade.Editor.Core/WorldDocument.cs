@@ -126,6 +126,8 @@ public sealed record WorldModelInstance
     public double YawDegrees { get; set; }
     public double ScaleCells { get; set; } = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ElevationCells { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Collision { get; set; }
     public WorldModelLight? Light { get; set; }
 }

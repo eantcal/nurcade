@@ -16,6 +16,9 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Workshop compressor | Brian Speight, [Old Military Compressor](https://polyhaven.com/a/old_military_compressor) |
 | Archive cabinet | Ulan Cabanilla, [Drawer Cabinet](https://polyhaven.com/a/drawer_cabinet) |
 | Vault transit case | Prabhjinder Singh, [Wooden Military Crate](https://polyhaven.com/a/wooden_military_crate) |
+| Metal office desk | Ulan Cabanilla, [Metal Office Desk](https://polyhaven.com/a/metal_office_desk) |
+| Retro multimeter | elli moeller, [Retro Multimeter](https://polyhaven.com/a/retro_multimeter) |
+| Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
@@ -33,6 +36,20 @@ as a lighting and color reference. The view and terrain are a fictional
 recomposition. The rooftop glass texture is original to nuRCADE.
 
 The manifests record the upper floors, objects, lights, and ramp routes.
+
+## Coastal windows and workstations
+
+The furnished demo places glass in exterior wall cells on the eight interior
+floors. The original wall material remains on the sill and lintel. The glass
+uses the coastal panorama, with the same daylight presets as the rooftop when
+`-SolarPreview` is enabled. The windows are collidable.
+
+The new desk, multimeter, tool cart and smaller work light use the supplied
+base color, OpenGL normal and packed AO/roughness/metal maps. They preserve the
+original UV mapping. The optional `elevationCells` placement field, shown as
+Elevation in the editor's model grid, raises a prop and its attached light from
+the sampled floor. The small lamps and meters use their desk's height and are
+decorative. The desks and carts have solid footprints.
 
 ## Rooftop arrival preview
 

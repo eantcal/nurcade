@@ -14,7 +14,14 @@
     },
     {
       "id": "lab-work-light",
-      "name": "Laboratory work light"
+      "name": "Laboratory work light",
+      "material": {
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "lab-work-light-material",
+        "normalTexture": "lab-work-light-normal",
+        "panoramaReflection": 0.09
+      }
     },
     {
       "id": "lab-microscope-bench",
@@ -49,6 +56,39 @@
     {
       "id": "vault-transit-case",
       "name": "Vault transit case"
+    },
+    {
+      "id": "metal-office-desk",
+      "name": "Metal office desk",
+      "material": {
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "metal-office-desk-material",
+        "normalTexture": "metal-office-desk-normal",
+        "panoramaReflection": 0.18
+      }
+    },
+    {
+      "id": "retro-multimeter",
+      "name": "Retro multimeter",
+      "material": {
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "retro-multimeter-material",
+        "normalTexture": "retro-multimeter-normal",
+        "panoramaReflection": 0.09
+      }
+    },
+    {
+      "id": "tool-cart",
+      "name": "Tool cart",
+      "material": {
+        "metallic": 1.0,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "tool-cart-material",
+        "normalTexture": "tool-cart-normal",
+        "panoramaReflection": 0.18
+      }
     }
   ],
   "layers": {
@@ -73,66 +113,6 @@
       ],
       "models": [
         {
-          "asset": "Laboratory work light",
-          "xCell": 4.6,
-          "yCell": 9.35,
-          "yawDegrees": 25,
-          "scaleCells": 0.7,
-          "collision": true,
-          "light": {
-            "enabled": true,
-            "color": "#A0D9FF",
-            "rangeCells": 2.8,
-            "intensity": 1.65,
-            "heightFraction": 0.9
-          }
-        },
-        {
-          "asset": "Laboratory work light",
-          "xCell": 12.62,
-          "yCell": 10.25,
-          "yawDegrees": 30,
-          "scaleCells": 0.7,
-          "collision": true,
-          "light": {
-            "enabled": true,
-            "color": "#B6ECFF",
-            "rangeCells": 2.8,
-            "intensity": 1.65,
-            "heightFraction": 0.9
-          }
-        },
-        {
-          "asset": "Laboratory work light",
-          "xCell": 5.95,
-          "yCell": 2.05,
-          "yawDegrees": 0,
-          "scaleCells": 0.7,
-          "collision": true,
-          "light": {
-            "enabled": true,
-            "color": "#BDE8FF",
-            "rangeCells": 2.7,
-            "intensity": 1.2,
-            "heightFraction": 0.9
-          }
-        },
-        {
-          "asset": "Laboratory work light",
-          "xCell": 13.65,
-          "yCell": 2.95,
-          "yawDegrees": 0,
-          "scaleCells": 0.7,
-          "collision": true,
-          "light": {
-            "enabled": true,
-            "color": "#BDE8FF",
-            "rangeCells": 2.5,
-            "intensity": 1.2,
-            "heightFraction": 0.9
-          }
-        },
-        {
           "asset": "Microscope bench",
           "xCell": 1.58,
           "yCell": 8.53,
@@ -155,6 +135,134 @@
           "yawDegrees": 180,
           "scaleCells": 0.64,
           "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 5.68,
+          "yCell": 1.58,
+          "yawDegrees": 0,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 5.39,
+          "yCell": 1.52,
+          "yawDegrees": 20,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro multimeter",
+          "xCell": 5.86,
+          "yCell": 1.535,
+          "yawDegrees": 0,
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 12.25,
+          "yCell": 2.0,
+          "yawDegrees": 180,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 12.54,
+          "yCell": 2.06,
+          "yawDegrees": 200,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro multimeter",
+          "xCell": 12.07,
+          "yCell": 2.045,
+          "yawDegrees": 180,
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 2.4,
+          "yCell": 12.76,
+          "yawDegrees": 180,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 2.69,
+          "yCell": 12.82,
+          "yawDegrees": 200,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro multimeter",
+          "xCell": 2.22,
+          "yCell": 12.805,
+          "yawDegrees": 180,
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 13.45,
+          "yCell": 9.78,
+          "yawDegrees": 270,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 13.39,
+          "yCell": 10.07,
+          "yawDegrees": 290,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro multimeter",
+          "xCell": 13.405,
+          "yCell": 9.6,
+          "yawDegrees": 270,
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
         }
       ],
       "ramps": [
@@ -168,6 +276,32 @@
           "westColumn": 11,
           "rise": 72
         }
+      ],
+      "windows": [
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          0,
+          12
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ]
       ]
     },
     "level_1": {
@@ -237,20 +371,54 @@
           "collision": true
         },
         {
+          "asset": "Metal office desk",
+          "xCell": 10.68,
+          "yCell": 10.22,
+          "yawDegrees": 0,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
           "asset": "Laboratory work light",
-          "xCell": 10.77,
-          "yCell": 9.4,
-          "yawDegrees": 110,
-          "scaleCells": 0.57,
-          "collision": true,
+          "xCell": 10.39,
+          "yCell": 10.16,
+          "yawDegrees": 20,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
           "light": {
-            "enabled": true,
-            "color": "#E4F6FF",
-            "rangeCells": 1.9,
-            "intensity": 1.3,
-            "heightFraction": 0.86
+            "color": "#FFE0AD",
+            "rangeCells": 1.65,
+            "intensity": 0.85,
+            "heightFraction": 0.87
           }
         }
+      ],
+      "windows": [
+        [
+          0,
+          10
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          15,
+          12
+        ],
+        [
+          15,
+          13
+        ]
       ]
     },
     "level_2": {
@@ -276,43 +444,92 @@
         {
           "asset": "Retro workstation",
           "xCell": 3.4,
-          "yCell": 1.3,
+          "yCell": 1.46,
           "yawDegrees": 0,
-          "scaleCells": 0.68,
+          "scaleCells": 0.57,
           "collision": true
         },
         {
           "asset": "Retro workstation",
-          "xCell": 9.7,
-          "yCell": 2.4,
+          "xCell": 9.69,
+          "yCell": 2.43,
           "yawDegrees": 90,
-          "scaleCells": 0.68,
+          "scaleCells": 0.57,
           "collision": true
         },
         {
           "asset": "Retro workstation",
-          "xCell": 14.7,
-          "yCell": 3.55,
-          "yawDegrees": 90,
-          "scaleCells": 0.68,
+          "xCell": 13.94,
+          "yCell": 2.1,
+          "yawDegrees": 270,
+          "scaleCells": 0.57,
           "collision": true
         },
         {
           "asset": "Library book cart",
-          "xCell": 5.55,
-          "yCell": 1.55,
+          "xCell": 6.73,
+          "yCell": 2.48,
           "yawDegrees": 180,
-          "scaleCells": 0.51,
+          "scaleCells": 0.46,
           "collision": true
         },
         {
           "asset": "Library book cart",
-          "xCell": 6.55,
-          "yCell": 9.66,
-          "yawDegrees": 0,
-          "scaleCells": 0.51,
+          "xCell": 3.4,
+          "yCell": 10.72,
+          "yawDegrees": 90,
+          "scaleCells": 0.46,
           "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 5.75,
+          "yCell": 13.3,
+          "yawDegrees": 180,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 6.04,
+          "yCell": 13.36,
+          "yawDegrees": 200,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 1.65,
+            "intensity": 0.85,
+            "heightFraction": 0.87
+          }
         }
+      ],
+      "windows": [
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          15,
+          5
+        ],
+        [
+          15,
+          6
+        ]
       ]
     },
     "level_3": {
@@ -336,29 +553,95 @@
       ],
       "models": [
         {
-          "asset": "Retro workstation",
-          "xCell": 10.5,
-          "yCell": 1.45,
-          "yawDegrees": 0,
-          "scaleCells": 0.68,
-          "collision": true
-        },
-        {
           "asset": "Workshop compressor",
-          "xCell": 11.6,
-          "yCell": 2.85,
+          "xCell": 12.15,
+          "yCell": 2.34,
           "yawDegrees": 180,
-          "scaleCells": 0.79,
+          "scaleCells": 0.72,
           "collision": true
         },
         {
           "asset": "Workshop compressor",
-          "xCell": 10.76,
-          "yCell": 11.64,
+          "xCell": 11.77,
+          "yCell": 12.6,
           "yawDegrees": 270,
-          "scaleCells": 0.75,
+          "scaleCells": 0.7,
           "collision": true
+        },
+        {
+          "asset": "Tool cart",
+          "xCell": 11.15,
+          "yCell": 2.62,
+          "yawDegrees": 90,
+          "scaleCells": 0.45,
+          "collision": true
+        },
+        {
+          "asset": "Tool cart",
+          "xCell": 12.4,
+          "yCell": 11.5,
+          "yawDegrees": 0,
+          "scaleCells": 0.45,
+          "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 9.5,
+          "yCell": 1.55,
+          "yawDegrees": 0,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 9.21,
+          "yCell": 1.49,
+          "yawDegrees": 20,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro multimeter",
+          "xCell": 9.68,
+          "yCell": 1.505,
+          "yawDegrees": 0,
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
         }
+      ],
+      "windows": [
+        [
+          0,
+          10
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          15,
+          12
+        ],
+        [
+          15,
+          13
+        ]
       ]
     },
     "level_4": {
@@ -381,14 +664,6 @@
         }
       ],
       "models": [
-        {
-          "asset": "Retro workstation",
-          "xCell": 9.45,
-          "yCell": 1.5,
-          "yawDegrees": 0,
-          "scaleCells": 0.68,
-          "collision": true
-        },
         {
           "asset": "Blue chair",
           "xCell": 8.79,
@@ -476,7 +751,68 @@
           "yawDegrees": 180,
           "scaleCells": 0.86,
           "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 12.8,
+          "yCell": 1.65,
+          "yawDegrees": 0,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 12.51,
+          "yCell": 1.59,
+          "yawDegrees": 20,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 1.65,
+            "intensity": 0.85,
+            "heightFraction": 0.87
+          }
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 6.55,
+          "yCell": 1.61,
+          "yawDegrees": 180,
+          "scaleCells": 0.57,
+          "collision": true
         }
+      ],
+      "windows": [
+        [
+          0,
+          9
+        ],
+        [
+          0,
+          10
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          15,
+          5
+        ],
+        [
+          15,
+          6
+        ]
       ]
     },
     "level_5": {
@@ -500,37 +836,94 @@
       ],
       "models": [
         {
-          "asset": "Retro workstation",
-          "xCell": 13.7,
-          "yCell": 1.38,
+          "asset": "Archive cabinet",
+          "xCell": 4.86,
+          "yCell": 9.48,
           "yawDegrees": 0,
-          "scaleCells": 0.68,
+          "scaleCells": 0.75,
           "collision": true
         },
         {
           "asset": "Archive cabinet",
-          "xCell": 2.6,
-          "yCell": 1.44,
-          "yawDegrees": 180,
-          "scaleCells": 0.83,
+          "xCell": 5.81,
+          "yCell": 9.48,
+          "yawDegrees": 0,
+          "scaleCells": 0.75,
           "collision": true
         },
         {
           "asset": "Archive cabinet",
-          "xCell": 8.63,
-          "yCell": 9.55,
-          "yawDegrees": 180,
-          "scaleCells": 0.83,
+          "xCell": 6.76,
+          "yCell": 9.48,
+          "yawDegrees": 0,
+          "scaleCells": 0.75,
           "collision": true
         },
         {
           "asset": "Archive cabinet",
-          "xCell": 6.8,
-          "yCell": 9.55,
-          "yawDegrees": 180,
-          "scaleCells": 0.83,
+          "xCell": 14.32,
+          "yCell": 2.92,
+          "yawDegrees": 270,
+          "scaleCells": 0.73,
           "collision": true
+        },
+        {
+          "asset": "Library book cart",
+          "xCell": 5.1,
+          "yCell": 10.4,
+          "yawDegrees": 90,
+          "scaleCells": 0.43,
+          "collision": true
+        },
+        {
+          "asset": "Retro workstation",
+          "xCell": 13.52,
+          "yCell": 1.59,
+          "yawDegrees": 0,
+          "scaleCells": 0.56,
+          "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 3.6,
+          "yCell": 1.54,
+          "yawDegrees": 0,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
+          "asset": "Laboratory work light",
+          "xCell": 3.31,
+          "yCell": 1.48,
+          "yawDegrees": 20,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
+          "light": {
+            "color": "#FFE0AD",
+            "rangeCells": 1.65,
+            "intensity": 0.85,
+            "heightFraction": 0.87
+          }
         }
+      ],
+      "windows": [
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ]
       ]
     },
     "level_final": {
@@ -555,79 +948,156 @@
       "models": [
         {
           "asset": "Vault transit case",
-          "xCell": 4.55,
-          "yCell": 3.15,
-          "yawDegrees": 180,
+          "xCell": 4.4,
+          "yCell": 1.65,
+          "yawDegrees": 0,
           "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Vault transit case",
-          "xCell": 11.9,
-          "yCell": 1.56,
-          "yawDegrees": 180,
+          "xCell": 5.45,
+          "yCell": 1.65,
+          "yawDegrees": 0,
           "scaleCells": 0.38,
           "collision": true
         },
         {
           "asset": "Vault transit case",
-          "xCell": 12.65,
-          "yCell": 4.7,
-          "yawDegrees": 270,
+          "xCell": 6.5,
+          "yCell": 1.65,
+          "yawDegrees": 0,
           "scaleCells": 0.35,
           "collision": true
+        },
+        {
+          "asset": "Vault transit case",
+          "xCell": 13.42,
+          "yCell": 4.52,
+          "yawDegrees": 90,
+          "scaleCells": 0.38,
+          "collision": true
         }
+      ],
+      "windows": [
+        [
+          0,
+          8
+        ],
+        [
+          0,
+          9
+        ]
       ]
     },
     "level_service": {
       "models": [
         {
           "asset": "Workshop compressor",
-          "xCell": 3.9,
-          "yCell": 3.8,
-          "yawDegrees": 65,
-          "scaleCells": 0.57,
+          "xCell": 3.4,
+          "yCell": 3.35,
+          "yawDegrees": 25,
+          "scaleCells": 0.61,
           "collision": true
         },
         {
           "asset": "Workshop compressor",
-          "xCell": 11.25,
-          "yCell": 4.0,
+          "xCell": 11.2,
+          "yCell": 3.55,
           "yawDegrees": 90,
           "scaleCells": 0.62,
           "collision": true
         },
         {
-          "asset": "Vault transit case",
-          "xCell": 5.2,
-          "yCell": 12.75,
+          "asset": "Tool cart",
+          "xCell": 4.5,
+          "yCell": 3.16,
           "yawDegrees": 90,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Tool cart",
+          "xCell": 12.22,
+          "yCell": 3.8,
+          "yawDegrees": 270,
+          "scaleCells": 0.47,
+          "collision": true
+        },
+        {
+          "asset": "Vault transit case",
+          "xCell": 4.8,
+          "yCell": 13.45,
+          "yawDegrees": 0,
           "scaleCells": 0.38,
           "collision": true
         },
         {
+          "asset": "Vault transit case",
+          "xCell": 5.96,
+          "yCell": 13.45,
+          "yawDegrees": 0,
+          "scaleCells": 0.38,
+          "collision": true
+        },
+        {
+          "asset": "Metal office desk",
+          "xCell": 12.1,
+          "yCell": 11.4,
+          "yawDegrees": 180,
+          "scaleCells": 0.37,
+          "collision": true
+        },
+        {
           "asset": "Laboratory work light",
-          "xCell": 8.7,
-          "yCell": 9.45,
-          "yawDegrees": 10,
-          "scaleCells": 0.64,
-          "collision": true,
+          "xCell": 12.39,
+          "yCell": 11.46,
+          "yawDegrees": 200,
+          "scaleCells": 0.2,
+          "collision": false,
+          "elevationCells": 0.37,
           "light": {
-            "enabled": true,
-            "color": "#C5E7FF",
-            "rangeCells": 2.0,
-            "intensity": 1.0,
-            "heightFraction": 0.86
+            "color": "#FFE0AD",
+            "rangeCells": 2.65,
+            "intensity": 1.32,
+            "heightFraction": 0.87
           }
         },
         {
-          "asset": "Retro workstation",
-          "xCell": 12.5,
-          "yCell": 11.5,
+          "asset": "Retro multimeter",
+          "xCell": 11.92,
+          "yCell": 11.445,
           "yawDegrees": 180,
-          "scaleCells": 0.5,
-          "collision": true
+          "scaleCells": 0.14,
+          "collision": false,
+          "elevationCells": 0.37
         }
+      ],
+      "windows": [
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          11
+        ],
+        [
+          0,
+          12
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ]
       ]
     },
     "level_roof": {
@@ -721,6 +1191,42 @@
     {
       "id": "medical-cart-normal",
       "name": "Medical cart tangent-space normal map"
+    },
+    {
+      "id": "metal-office-desk-material",
+      "name": "Metal office desk surface properties"
+    },
+    {
+      "id": "metal-office-desk-normal",
+      "name": "Metal office desk normals"
+    },
+    {
+      "id": "retro-multimeter-material",
+      "name": "Retro multimeter surface properties"
+    },
+    {
+      "id": "retro-multimeter-normal",
+      "name": "Retro multimeter normals"
+    },
+    {
+      "id": "tool-cart-material",
+      "name": "Tool cart surface properties"
+    },
+    {
+      "id": "tool-cart-normal",
+      "name": "Tool cart normals"
+    },
+    {
+      "id": "lab-work-light-material",
+      "name": "Laboratory work light surface properties"
+    },
+    {
+      "id": "lab-work-light-normal",
+      "name": "Laboratory work light normals"
+    },
+    {
+      "id": "facility-window",
+      "name": "Framed coastal window"
     }
   ]
 }

@@ -222,7 +222,8 @@ public static class WorldPreview3DBuilder
                 }
                 var block = ResolveBlock(document, cell, defaultWallHeight);
                 var floor = (block.Floor?.Height ?? 0)
-                    + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0);
+                    + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0)
+                    + instance.ElevationCells * document.CellHeight;
                 var geometry = BuildImportedModel(instance, asset, document, floor, defaultWallHeight,
                     materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
                 model.Children.Add(geometry);

@@ -303,7 +303,8 @@ public static class WorldJsonDocumentService
         foreach (var model in models) {
             if (model is null || string.IsNullOrWhiteSpace(model.Asset) || document.ModelAssets?.ContainsKey(model.Asset) != true
                 || !(model.XCell >= 0 && model.XCell < grid.Columns && model.YCell >= 0 && model.YCell < grid.Rows)
-                || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ScaleCells <= float.MaxValue / grid.CellDepth)) {
+                || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ElevationCells >= 0
+                    && model.ScaleCells + model.ElevationCells <= float.MaxValue / grid.CellDepth)) {
                 errors.Add($"{label} has an invalid model placement or transform.");
             }
             if (model?.Light is { } light && !light.IsValid(grid.CellDepth)) {

@@ -80,6 +80,7 @@ if ($blockIds.Count -ne $ramps.Count * 3) {
     throw 'The demo block palette does not have enough free slots for the additional ramps.'
 }
 $nextBlock = 0
+$windowBlocks = @{}
 
 foreach ($layerId in $layout.layers.Keys) {
     $level = $world.layers | Where-Object { $_.id -eq $layerId } | Select-Object -First 1
@@ -119,6 +120,72 @@ foreach ($layerId in $layout.layers.Keys) {
             ++$nextBlock
             $world.blocks[$blockId] = $block
             $level.cells[$row][$column] = $blockId
+        }
+    }
+    if ($placements.windows) {
+        $level.defaultHorizonImage = 'props/coastal-roof.png'
+        $level.panorama360 = $true
+        if ($SolarPreview) {
+            $level.solarSkyMask = $textureKeys['coastal-sky-mask']
+        }
+        foreach ($window in $placements.windows) {
+            $row, $column = $window
+            $lastRow = $level.cells.Count - 1
+            $lastColumn = $level.cells[$row].Count - 1
+            $insideRow, $insideColumn = $window
+            if ($row -eq 0 -and $column -gt 0 -and $column -lt $lastColumn) {
+                $face = 'south'
+                ++$insideRow
+            } elseif ($row -eq $lastRow -and $column -gt 0 -and $column -lt $lastColumn) {
+                $face = 'north'
+                --$insideRow
+            } elseif ($column -eq 0 -and $row -gt 0 -and $row -lt $lastRow) {
+                $face = 'east'
+                ++$insideColumn
+            } elseif ($column -eq $lastColumn -and $row -gt 0 -and $row -lt $lastRow) {
+                $face = 'west'
+                --$insideColumn
+            } else {
+                throw "Expected an exterior wall in '$layerId' at row $row, column $column."
+            }
+            $sourceId = $level.cells[$row][$column]
+            $source = $world.blocks[$sourceId]
+            $span = $source.walls[0]
+            $room = $world.blocks[$level.cells[$insideRow][$insideColumn]]
+            if ($source.walls.Count -ne 1 -or $source.door -or $span.kind -ne 'solid' -or $span.bottom -ne 0 -or
+                $span.top -lt 432 -or !$room.floor -or !$room.ceiling -or $room.ceiling.texture -eq 'ff' -or $room.walls.Count) {
+                throw "Expected a solid outer wall facing a room in '$layerId' at row $row, column $column."
+            }
+            $cacheKey = "$sourceId/$face"
+            if (!$windowBlocks.ContainsKey($cacheKey)) {
+                $id = 0..254 | ForEach-Object { '{0:x2}' -f $_ } |
+                    Where-Object { $_ -notin $blockIds -and !$world.blocks.ContainsKey($_) } | Select-Object -First 1
+                if (!$id) { throw 'The demo block palette does not have enough free slots for the windows.' }
+                $block = $source | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
+                $block.name = "Coastal window $sourceId ($face)"
+                $sill = $span.Clone()
+                $sill.top = 100
+                $lintel = $span.Clone()
+                $lintel.bottom = 432
+                $sill.collision = $true
+                $lintel.collision = $true
+                $paneFaces = @{ north = $false; south = $false; east = $false; west = $false }
+                $paneFaces[$face] = $true
+                # Align the wall strips with the pane so the old cell depth does not obstruct the view down.
+                $sill.facesEnabled = $paneFaces
+                $lintel.facesEnabled = $paneFaces
+                $block.walls = @($sill, @{
+                    kind = 'transparent'
+                    texture = $textureKeys['facility-window']
+                    bottom = $sill.top
+                    top = $lintel.bottom
+                    collision = $true
+                    facesEnabled = $paneFaces
+                }, $lintel)
+                $world.blocks[$id] = $block
+                $windowBlocks[$cacheKey] = $id
+            }
+            $level.cells[$row][$column] = $windowBlocks[$cacheKey]
         }
     }
     if ($placements.models) {

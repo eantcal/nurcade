@@ -302,7 +302,7 @@ void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model, 
     const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
     const auto firstIndex = mesh.indices.size();
     const auto height = static_cast<float>(model.height);
-    const auto floor = static_cast<float>(map.floorHeightAt(model.x, model.y));
+    const auto floor = static_cast<float>(map.modelBaseHeight(model));
     const auto angle = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
     const auto cs = static_cast<float>(std::cos(angle));
     const auto sn = static_cast<float>(std::sin(angle));

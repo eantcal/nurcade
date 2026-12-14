@@ -2502,6 +2502,7 @@
                                     <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Yaw (°)" Binding="{Binding YawDegrees, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Elevation" Binding="{Binding ElevationCells, ValidatesOnExceptions=True}" />
                                     <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </DataGrid.Columns>
                             </DataGrid>

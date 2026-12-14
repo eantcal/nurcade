@@ -89,6 +89,7 @@ struct WorldModel {
 	double height;
 	bool collision = false;
 	std::optional<WorldModelLight> light;
+	double elevation = 0.0;
 };
 
 class WorldMap
@@ -283,6 +284,9 @@ public:
 	void setSolarSkyMask(MapCell::TextureKey key) noexcept { m_solarSkyMask = key; }
 	MapCell::TextureKey solarSkyMask() const noexcept { return m_solarSkyMask; }
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
+	double modelBaseHeight(const WorldModel& model) const noexcept {
+		return floorHeightAt(model.x, model.y) + model.elevation;
+	}
 	bool usesModelTexture(MapCell::TextureResourceKey key) const noexcept;
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;

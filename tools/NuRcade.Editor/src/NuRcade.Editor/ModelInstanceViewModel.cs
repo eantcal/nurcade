@@ -43,10 +43,21 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
     public double ScaleCells {
         get => model.ScaleCells;
         set {
-            if (!(value > 0 && value <= float.MaxValue / document.CellHeight)) {
+            if (!(value > 0 && value + model.ElevationCells <= float.MaxValue / document.CellHeight)) {
                 throw new ArgumentException("Enter a positive model height in cells.");
             }
             model.ScaleCells = value;
+            changed();
+        }
+    }
+
+    public double ElevationCells {
+        get => model.ElevationCells;
+        set {
+            if (!(value >= 0 && value + model.ScaleCells <= float.MaxValue / document.CellHeight)) {
+                throw new ArgumentException("Enter a nonnegative elevation above the floor in cells.");
+            }
+            model.ElevationCells = value;
             changed();
         }
     }

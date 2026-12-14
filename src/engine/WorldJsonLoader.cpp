@@ -1162,11 +1162,14 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			const auto y = readDouble(instance, "yCell", -1.0);
 			const auto yaw = readDouble(instance, "yawDegrees", 0.0);
 			const auto height = readDouble(instance, "scaleCells", 1.0) * cellDepth;
+			const auto elevation = readDouble(instance, "elevationCells", 0.0) * cellDepth;
 			if (!instance.is_object() || name.empty() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
 				|| (instance.contains("yawDegrees") && !instance["yawDegrees"].is_number())
 				|| (instance.contains("scaleCells") && !instance["scaleCells"].is_number())
+				|| (instance.contains("elevationCells") && !instance["elevationCells"].is_number())
 				|| (instance.contains("collision") && !instance["collision"].is_boolean())
-				|| !std::isfinite(yaw) || !(height > 0.0 && height <= (std::numeric_limits<float>::max)())) {
+				|| !std::isfinite(yaw) || !(height > 0.0 && elevation >= 0.0
+					&& height + elevation <= (std::numeric_limits<float>::max)())) {
 				result.errors.push_back("Invalid model placement or transform.");
 				return result;
 			}
@@ -1221,7 +1224,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				return result;
 			}
 			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height,
-				readBool(instance, "collision", false), light });
+				readBool(instance, "collision", false), light, elevation });
 		}
 	}
 
