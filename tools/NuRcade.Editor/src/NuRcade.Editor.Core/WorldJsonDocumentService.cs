@@ -258,6 +258,7 @@ public static class WorldJsonDocumentService
             }
             if (asset?.Material is { } material
                 && (!(material.Metallic is >= 0 and <= 1) || !(material.Roughness is >= 0 and <= 1)
+                    || !(material.PanoramaReflection is >= 0 and <= 1)
                     || !IsOptionalMaterialTexture(document, material.MetallicRoughnessTexture)
                     || !IsOptionalMaterialTexture(document, material.NormalTexture))) {
                 errors.Add($"Model asset '{name}' has an invalid PBR material.");

@@ -1186,6 +1186,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 					};
 					if (!config->is_object() || !readFactor("metallic", material.metallic)
 						|| !readFactor("roughness", material.roughness)
+						|| !readFactor("panoramaReflection", material.panoramaReflection)
 						|| !readMap("metallicRoughnessTexture", material.metallicRoughnessTexture)
 						|| !readMap("normalTexture", material.normalTexture)) {
 						result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");

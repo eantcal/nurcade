@@ -20,6 +20,7 @@ if ($LandingIntro) {
             roughness = 1.0
             metallicRoughnessTexture = 'tevy-dropship-orm'
             normalTexture = 'tevy-dropship-normal'
+            panoramaReflection = 0.77
         }
     }
     $layout.textures += @(
@@ -55,6 +56,9 @@ foreach ($entry in $layout.assets) {
             roughness = $entry.material.roughness
             metallicRoughnessTexture = $textureKeys[$entry.material.metallicRoughnessTexture]
             normalTexture = $textureKeys[$entry.material.normalTexture]
+        }
+        if ($entry.material.ContainsKey('panoramaReflection')) {
+            $mesh.material.panoramaReflection = $entry.material.panoramaReflection
         }
     }
     $world.modelAssets[$entry.name] = $mesh

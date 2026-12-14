@@ -47,6 +47,7 @@ struct WorldModelMaterial {
 	float roughness = 1;
 	MapCell::TextureKey metallicRoughnessTexture = 0;
 	MapCell::TextureKey normalTexture = 0;
+	float panoramaReflection = 0;
 };
 
 struct WorldModelWalkway {
@@ -280,6 +281,7 @@ public:
 	void setPanorama360(bool enabled) noexcept { m_panorama360 = enabled; }
 	bool panorama360() const noexcept { return m_panorama360; }
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
+	bool usesModelTexture(MapCell::TextureResourceKey key) const noexcept;
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
 	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.

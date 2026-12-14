@@ -51,7 +51,11 @@ the animation and the walkway agree at the handoff.
 
 The ship is [tevy's Sci-Fi Dropship](https://tevy.dev/models/scifi-dropship),
 version 1, LOD2, under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-The hull and hinged panel have their scene transforms baked in and share
-atlases from the original base-color, normal and packed surface textures.
-The hull includes inward-facing polygons so the cabin is visible from inside. The cockpit
-uses opaque tinted glass in this import.
+The hull and hinged panel share 1536-pixel base-color, normal and packed
+surface atlases. The finish combines details from the source textures with
+painted panels, scuffs, exposed metal, anti-slip cargo flooring and ramp
+markings. The hull includes inward-facing polygons for the cabin. The canopy
+uses opaque tinted glass with roughness-controlled reflections from the roof's
+360-degree panorama. `panoramaReflection` in the OpenGL material controls how
+much of the panorama contributes. The red channel of the packed map limits
+that contribution in sheltered areas such as the cargo bay.

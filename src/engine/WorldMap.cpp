@@ -449,6 +449,15 @@ bool WorldMap::isSolidAtCell(int row, int column) const noexcept
 	return block->hasAnyCollidingSpan;
 }
 
+bool WorldMap::usesModelTexture(MapCell::TextureResourceKey key) const noexcept
+{
+	return key != 0 && std::any_of(m_models.begin(), m_models.end(), [key](const auto& model) {
+		const auto& mesh = *model.mesh;
+		return mesh.textureKey == key || (mesh.material && (mesh.material->metallicRoughnessTexture == key
+			|| mesh.material->normalTexture == key));
+	});
+}
+
 void WorldMap::setModels(std::vector<WorldModel> models)
 {
 	std::vector<ModelCollisionBounds> solidBounds;
