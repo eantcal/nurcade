@@ -170,7 +170,7 @@ public static class WorldJsonDocumentService
         if (document.Layers.Count > 0 && document.Models is not null) {
             errors.Add("Layered worlds must declare model placements inside each layer.");
         }
-        ValidateSolarSkyMask(document, document.SolarSkyMask, document.Panorama360, "World", errors);
+        ValidateSolarSkyMask(document, document.SolarSkyMask, document.Panorama360, document.DefaultHorizonImage, "World", errors);
         ValidateModelAssets(document, errors);
         ValidateModelPlacements(document, document.Models, document.Grid, "World", errors);
 
@@ -187,7 +187,8 @@ public static class WorldJsonDocumentService
 
             ValidateBackgroundMusic(layer.BackgroundMusic, $"Layer '{layer.Id}'", errors);
             ValidateColumns(document, layer.Columns, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
-            ValidateSolarSkyMask(document, layer.SolarSkyMask, layer.Panorama360, $"Layer '{layer.Id}'", errors);
+            ValidateSolarSkyMask(document, layer.SolarSkyMask, layer.Panorama360,
+                layer.DefaultHorizonImage ?? document.DefaultHorizonImage, $"Layer '{layer.Id}'", errors);
             ValidateModelPlacements(document, layer.Models, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
 
             if (layer.Brightness is < 0.05 or > 2.0) {
@@ -206,10 +207,10 @@ public static class WorldJsonDocumentService
         }
 
         if (document.Layers.Count > 0) {
-            var selectedLayer = document.ActiveLayer ?? document.StartLayer;
-            if (!string.IsNullOrWhiteSpace(selectedLayer)
-                && !layerIds.Contains(selectedLayer)) {
-                errors.Add($"Selected world layer '{selectedLayer}' does not exist.");
+            foreach (var selectedLayer in new[] { document.ActiveLayer, document.StartLayer }.Distinct()) {
+                if (!string.IsNullOrWhiteSpace(selectedLayer) && !layerIds.Contains(selectedLayer)) {
+                    errors.Add($"Selected world layer '{selectedLayer}' does not exist.");
+                }
             }
 
             foreach (var transition in document.LayerTransitions) {
@@ -240,9 +241,11 @@ public static class WorldJsonDocumentService
         }
     }
 
-    private static void ValidateSolarSkyMask(WorldDocument document, string? mask, bool panorama, string label, List<string> errors)
+    private static void ValidateSolarSkyMask(WorldDocument document, string? mask, bool panorama,
+        string? horizonImage, string label, List<string> errors)
     {
-        if (mask is not null && (document.Version != 3 || !panorama || !IsOptionalMaterialTexture(document, mask))) {
+        if (mask is not null && (document.Version != 3 || !panorama || !IsOptionalMaterialTexture(document, mask)
+            || (string.IsNullOrWhiteSpace(horizonImage) && !document.Textures.ContainsKey("ff")))) {
             errors.Add($"{label} solar sky mask requires a mapped texture and a 360-degree panorama in a version 3 world.");
         }
     }
@@ -273,16 +276,18 @@ public static class WorldJsonDocumentService
                     || !IsOptionalMaterialTexture(document, material.NormalTexture))) {
                 errors.Add($"Model asset '{name}' has an invalid PBR material.");
             }
-            if (asset?.Walkway is { } walkway
-                && (walkway.Floors is not { Length: > 0 } || walkway.Walls is null
-                    || walkway.Floors.Any(floor => floor is not { Length: 6 } || floor.Any(value => !float.IsFinite(value))
-                        || floor[0] >= floor[1] || floor[2] <= 0 || floor[3] <= 0 || floor[4] < 0 || floor[5] < 0)
-                    || walkway.Walls.Any(wall => wall is not { Length: 4 } || wall.Any(value => !float.IsFinite(value))
-                        || (wall[0] == wall[2] && wall[1] == wall[3])))) {
+            if (asset?.Walkway is { } walkway && !IsValidWalkway(walkway)) {
                 errors.Add($"Model asset '{name}' has an invalid walkway.");
             }
         }
     }
+
+    public static bool IsValidWalkway(WorldModelWalkway walkway) =>
+        walkway.Floors is { Length: > 0 } && walkway.Walls is not null
+        && walkway.Floors.All(floor => floor is { Length: 6 } && floor.All(float.IsFinite)
+            && floor[0] < floor[1] && floor[2] > 0 && floor[3] > 0 && floor[4] >= 0 && floor[5] >= 0)
+        && walkway.Walls.All(wall => wall is { Length: 4 } && wall.All(float.IsFinite)
+            && (wall[0] != wall[2] || wall[1] != wall[3]));
 
     private static bool IsOptionalMaterialTexture(WorldDocument document, string? id)
     {
@@ -426,6 +431,10 @@ public static class WorldJsonDocumentService
         WorldBlockDefinition block,
         List<string> errors)
     {
+        if (block.LegacyPackedCell is { Length: > 0 } packed
+            && (packed.Length > 16 || packed.Any(character => !Uri.IsHexDigit(character)))) {
+            errors.Add($"Block '{blockId}' has an invalid legacyPackedCell.");
+        }
         ValidateSurface(document, block.Floor, blockId, "floor", errors);
         ValidateSurface(document, block.Ceiling, blockId, "ceiling", errors);
         if (block.Ramp is { } ramp) {

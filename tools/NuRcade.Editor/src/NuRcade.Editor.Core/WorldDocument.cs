@@ -12,6 +12,7 @@ public sealed class WorldDocument
     public WorldPlayerStart PlayerStart { get; set; } = new();
     public WorldCombatStats PlayerStats { get; set; } = new();
     public WorldPlayerTurn PlayerTurn { get; set; } = new();
+    public WorldMessageLog? MessageLog { get; set; }
     public double Brightness { get; set; } = 1.0;
     public double DepthShading { get; set; } = 100.0;
     public string TextureRoot { get; set; } = ".";
@@ -65,6 +66,8 @@ public sealed class WorldLayerDefinition
     public double? DepthShading { get; set; }
     public WorldGridDefinition? Grid { get; set; }
     public WorldPlayerStart? PlayerStart { get; set; }
+    public WorldPlayerTurn? PlayerTurn { get; set; }
+    public WorldMessageLog? MessageLog { get; set; }
     public string? DefaultHorizonImage { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Panorama360 { get; set; }
@@ -221,6 +224,19 @@ public sealed class WorldPlayerTurn
     public double AccelerationDegreesPerSecondSquared { get; set; } = 360.0;
 }
 
+public sealed record WorldMessageLog
+{
+    public bool? Enabled { get; init; }
+    public int? MaxLines { get; init; }
+    public string? KeyPickup { get; init; }
+    public string? AmmoPickup { get; init; }
+    public string? HealthPickup { get; init; }
+    public string? MapUnlocked { get; init; }
+    public string? MapActorsUnlocked { get; init; }
+    public string? WeaponReload { get; init; }
+    public string? ItemPickup { get; init; }
+}
+
 public sealed class WorldPlayerWeapon
 {
     public string File { get; set; } = string.Empty;
@@ -246,6 +262,7 @@ public sealed class WorldTextureDefinition
 public sealed class WorldBlockDefinition
 {
     public string Name { get; set; } = string.Empty;
+    public string? LegacyPackedCell { get; set; }
     public WorldSurface? Floor { get; set; }
     public WorldRamp? Ramp { get; set; }
     public WorldSurface? Ceiling { get; set; }

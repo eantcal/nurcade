@@ -11,7 +11,10 @@ namespace NuRcade.Editor;
 public sealed record WorldPreview3DScene(
     Model3DGroup Model,
     string Summary,
-    IReadOnlyDictionary<Model3D, WorldPreview3DHitTarget> HitTargets);
+    IReadOnlyDictionary<Model3D, WorldPreview3DHitTarget> HitTargets,
+    IReadOnlyDictionary<WorldModelInstance, WorldPreviewModelVisual> Models);
+
+public sealed record WorldPreviewModelVisual(GeometryModel3D Geometry, PointLight? Light);
 
 public sealed record WorldPreview3DLayers
 {
@@ -27,7 +30,8 @@ public enum WorldPreview3DHitKind
 {
     Cell,
     Sprite,
-    Player
+    Player,
+    Model
 }
 
 public sealed record WorldPreview3DHitTarget(
@@ -36,7 +40,8 @@ public sealed record WorldPreview3DHitTarget(
     int Column,
     EditorSpriteInstance? Sprite,
     string? Face = null,
-    int WallSpanIndex = -1)
+    int WallSpanIndex = -1,
+    WorldModelInstance? Model = null)
 {
     public static WorldPreview3DHitTarget Cell(int row, int column, string? face = null, int wallSpanIndex = -1)
     {
@@ -58,6 +63,9 @@ public sealed record WorldPreview3DHitTarget(
     {
         return new WorldPreview3DHitTarget(WorldPreview3DHitKind.Player, row, column, null, null, -1);
     }
+
+    public static WorldPreview3DHitTarget ModelInstance(WorldModelInstance instance, int row, int column) =>
+        new(WorldPreview3DHitKind.Model, row, column, null, Model: instance);
 }
 
 public static class WorldPreview3DBuilder
@@ -78,14 +86,15 @@ public static class WorldPreview3DBuilder
     {
         var model = new Model3DGroup();
         var hitTargets = new Dictionary<Model3D, WorldPreview3DHitTarget>();
+        var models = new Dictionary<WorldModelInstance, WorldPreviewModelVisual>(ReferenceEqualityComparer.Instance);
         AddLights(model);
 
         if (document is null || document.RowCount == 0 || document.ColumnCount == 0) {
-            return new WorldPreview3DScene(model, "No map loaded", hitTargets);
+            return new WorldPreview3DScene(model, "No map loaded", hitTargets, models);
         }
 
         layers ??= new WorldPreview3DLayers();
-        var defaultWallHeight = Math.Max(1, document.CellHeight);
+        var defaultWallHeight = Math.Max(1, document.DefaultWallHeight ?? document.CellHeight);
         var materials = new PreviewMaterialLibrary(document, assetBasePath);
         var wallCount = 0;
         var floorCount = 0;
@@ -217,31 +226,28 @@ public static class WorldPreview3DBuilder
             foreach (var instance in document.ActiveModels) {
                 var row = (int)Math.Floor(instance.YCell);
                 var column = (int)Math.Floor(instance.XCell);
-                if (document.CellAt(row, column) is not { } cell
+                if (document.CellAt(row, column) is null
                     || !document.ModelAssets.TryGetValue(instance.Asset, out var asset)) {
                     continue;
                 }
-                var block = ResolveBlock(document, cell, defaultWallHeight);
-                var floor = (block.Floor?.Height ?? 0)
-                    + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0)
-                    + instance.ElevationCells * document.CellHeight;
-                var geometry = BuildImportedModel(instance, asset, document, floor, defaultWallHeight,
-                    materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
+                var geometry = BuildImportedModel(asset, materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
                 model.Children.Add(geometry);
-                hitTargets[geometry] = WorldPreview3DHitTarget.Cell(row, column, "model");
+                hitTargets[geometry] = WorldPreview3DHitTarget.ModelInstance(instance, row, column);
+                PointLight? pointLight = null;
                 if (instance.Light is { Enabled: true, Intensity: > 0 } light
                     && WorldModelLight.TryParseRgb(light.Color, out var rgb)) {
                     byte Channel(int shift) => (byte)Math.Min(255, ((rgb >> shift) & 0xff) * light.Intensity);
-                    model.Children.Add(new PointLight {
-                        Position = new Point3D(instance.XCell,
-                            NormalizeHeight(floor, defaultWallHeight) + instance.ScaleCells * light.HeightFraction,
-                            instance.YCell),
+                    pointLight = new PointLight {
                         Color = Color.FromRgb(Channel(16), Channel(8), Channel(0)),
                         Range = light.RangeCells,
                         ConstantAttenuation = 1,
                         LinearAttenuation = 2 / Math.Max(0.001, light.RangeCells)
-                    });
+                    };
+                    model.Children.Add(pointLight);
                 }
+                var visual = new WorldPreviewModelVisual(geometry, pointLight);
+                UpdateModelTransform(document, instance, visual);
+                models.Add(instance, visual);
             }
         }
 
@@ -285,27 +291,54 @@ public static class WorldPreview3DBuilder
                 + $"{ceilingCount} ceiling cell(s), {spriteBillboardCount} sprite billboard(s), "
                 + $"{materials.ResolvedTextureCount} textured material(s), "
                 + $"{selectionHighlightCount} selection highlight(s)",
-            hitTargets);
+            hitTargets,
+            models);
     }
 
-    private static GeometryModel3D BuildImportedModel(
-        WorldModelInstance instance, WorldModelAsset asset, EditorMapDocument document,
-        double floor, int defaultWallHeight, Material material)
+    internal static void UpdateModelTransform(EditorMapDocument document, WorldModelInstance instance,
+        WorldPreviewModelVisual visual)
     {
+        var row = (int)Math.Floor(instance.YCell);
+        var column = (int)Math.Floor(instance.XCell);
+        if (document.CellAt(row, column) is not { } cell) {
+            return;
+        }
+
+        var defaultWallHeight = Math.Max(1, document.DefaultWallHeight ?? document.CellHeight);
+        var block = ResolveBlock(document, cell, defaultWallHeight);
+        var floor = (block.Floor?.Height ?? 0)
+            + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0)
+            + instance.ElevationCells * document.CellHeight;
         var angle = Math.IEEERemainder(instance.YawDegrees, 360) * Math.PI / 180;
         var cs = Math.Cos(angle);
         var sn = Math.Sin(angle);
         var height = instance.ScaleCells * document.CellHeight;
         var xScale = height / document.CellWidth;
+        var yScale = height / defaultWallHeight;
         var zScale = height / document.CellHeight;
+        var baseY = NormalizeHeight(floor, defaultWallHeight);
+        var matrix = new Matrix3D(
+            cs * xScale, 0, sn * zScale, 0,
+            0, yScale, 0, 0,
+            -sn * xScale, 0, cs * zScale, 0,
+            instance.XCell, baseY, instance.YCell, 1);
+        if (visual.Geometry.Transform is MatrixTransform3D transform && !transform.IsFrozen) {
+            transform.Matrix = matrix;
+        }
+        else {
+            visual.Geometry.Transform = new MatrixTransform3D(matrix);
+        }
+        if (visual.Light is { } light && instance.Light is { } settings) {
+            light.Position = new Point3D(instance.XCell, baseY + yScale * settings.HeightFraction, instance.YCell);
+        }
+    }
+
+    private static GeometryModel3D BuildImportedModel(WorldModelAsset asset, Material material)
+    {
         var mesh = new MeshGeometry3D();
         foreach (var vertex in asset.Vertices) {
-            var x = vertex[0] * cs - vertex[2] * sn;
-            var z = vertex[0] * sn + vertex[2] * cs;
-            mesh.Positions.Add(new Point3D(instance.XCell + xScale * x,
-                NormalizeHeight(floor + vertex[1] * height, defaultWallHeight), instance.YCell + zScale * z));
-            var normal = new Vector3D((vertex[3] * cs - vertex[5] * sn) * document.CellWidth,
-                vertex[4] * defaultWallHeight, (vertex[3] * sn + vertex[5] * cs) * document.CellHeight);
+            mesh.Positions.Add(new Point3D(vertex[0], vertex[1], vertex[2]));
+            var normal = new Vector3D(vertex[3], vertex[4], vertex[5]);
             if (normal.LengthSquared > 0) {
                 normal.Normalize();
             }

@@ -9,7 +9,7 @@ public static class LegacyWorldConverter
 
     public static WorldDocument FromEditorMap(EditorMapDocument map, string name = "", bool exportVersion2 = false)
     {
-        var defaultWallHeight = map.CellHeight > 0 ? map.CellHeight : 512;
+        var defaultWallHeight = map.DefaultWallHeight ?? (map.CellHeight > 0 ? map.CellHeight : 512);
         var world = new WorldDocument {
             Name = name,
             Version = exportVersion2 ? 2 : GetWorldVersion(map),
@@ -23,10 +23,11 @@ public static class LegacyWorldConverter
                 Health = map.PlayerStats.Health
             },
             PlayerTurn = ClonePlayerTurn(map.PlayerTurn),
+            MessageLog = map.MessageLog,
             Brightness = map.Brightness,
             DepthShading = map.DepthShading,
-            DefaultHorizonImage = map.DefaultHorizonImage,
-            Panorama360 = map.Panorama360,
+            DefaultHorizonImage = map.Layers.Count == 0 ? map.DefaultHorizonImage : map.RootHorizonImage,
+            Panorama360 = map.Layers.Count == 0 && map.Panorama360,
             SolarSkyMask = !exportVersion2 && map.Layers.Count == 0 ? map.SolarSkyMask : null,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
@@ -40,7 +41,7 @@ public static class LegacyWorldConverter
         CopyPlayerWeapons(map.PlayerWeapons, world.PlayerWeapons);
         world.BackgroundMusic = CloneBackgroundMusic(map.BackgroundMusic);
         world.ActiveLayer = map.ActiveLayerId;
-        world.StartLayer = map.ActiveLayerId;
+        world.StartLayer = map.StartLayerId ?? map.ActiveLayerId;
 
         foreach (var texture in map.TextureMap.OrderBy(item => item.Key)) {
             var key = TextureKey(texture.Key);
@@ -137,8 +138,8 @@ public static class LegacyWorldConverter
             activeLayer.Cells = CloneCells(world.Cells);
             activeLayer.Grid = CloneGrid(world.Grid);
             activeLayer.PlayerStart = ClonePlayerStart(world.PlayerStart);
-            activeLayer.DefaultHorizonImage = world.DefaultHorizonImage;
-            activeLayer.Panorama360 = world.Panorama360;
+            activeLayer.DefaultHorizonImage = map.DefaultHorizonImage;
+            activeLayer.Panorama360 = map.Panorama360;
             activeLayer.SolarSkyMask = exportVersion2 ? null : map.SolarSkyMask;
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
@@ -153,29 +154,19 @@ public static class LegacyWorldConverter
             if (world.Layers.Count == 0 && map.Models.Count > 0) {
                 world.Models = map.Models.Select(model => model with { }).ToList();
             }
-            var models = world.Layers.Count > 0 ? world.Layers.SelectMany(layer => layer.Models ?? []) : world.Models ?? [];
-            foreach (var assetName in models.Select(model => model.Asset).Distinct(StringComparer.Ordinal)) {
-                if (map.ModelAssets.TryGetValue(assetName, out var asset)) {
-                    (world.ModelAssets ??= new(StringComparer.Ordinal)).Add(assetName, asset);
-                }
+            if (map.ModelAssets.Count > 0) {
+                world.ModelAssets = new(map.ModelAssets, StringComparer.Ordinal);
             }
-            if (map.LandingIntroModel is { } introModel && world.ModelAssets?.ContainsKey(introModel) == true) {
-                world.LandingIntroModel = introModel;
-                if (map.LandingStartLayerId is { } introLayer && world.Layers.Any(layer => layer.Id == introLayer)) {
-                    world.StartLayer = introLayer;
-                }
-                if (map.LandingIntroRamp is { } ramp && world.ModelAssets.ContainsKey(ramp.Asset)) {
-                    world.LandingIntroRamp = ramp;
-                }
-            }
+            world.LandingIntroModel = map.LandingIntroModel;
+            world.LandingIntroRamp = map.LandingIntroRamp;
         }
 
         return world;
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Columns.Count > 0 || map.Models.Count > 0
-        || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 })
+        map.Columns.Count > 0 || map.Models.Count > 0 || map.ModelAssets.Count > 0 || map.SolarSkyMask is not null
+        || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 } || layer.SolarSkyMask is not null)
         || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 }
             || block.Walls.Any(wall => wall.Footprint is not null))
             ? 3 : map.WorldVersion;
@@ -194,7 +185,9 @@ public static class LegacyWorldConverter
             WorldVersion = world.Version,
             CellWidth = activeGrid.CellWidth,
             CellHeight = activeGrid.CellDepth,
-            DefaultHorizonImage = activeLayer?.DefaultHorizonImage ?? world.DefaultHorizonImage,
+            DefaultWallHeight = activeGrid.DefaultWallHeight,
+            RootHorizonImage = activeLayer is null ? null : world.DefaultHorizonImage,
+            DefaultHorizonImage = activeLayer is null ? world.DefaultHorizonImage : activeLayer.DefaultHorizonImage,
             Panorama360 = activeLayer?.Panorama360 ?? world.Panorama360,
             SolarSkyMask = activeLayer is null ? world.SolarSkyMask : activeLayer.SolarSkyMask,
             PlayerStart = new WorldPlayerStart {
@@ -207,6 +200,7 @@ public static class LegacyWorldConverter
                 Health = world.PlayerStats.Health
             },
             PlayerTurn = ClonePlayerTurn(world.PlayerTurn),
+            MessageLog = world.MessageLog,
             Brightness = world.Brightness,
             DepthShading = world.DepthShading,
             PlayerWeapon = ClonePlayerWeapon(world.PlayerWeapon),
@@ -216,7 +210,7 @@ public static class LegacyWorldConverter
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
         map.LandingIntroModel = world.LandingIntroModel;
         map.LandingIntroRamp = world.LandingIntroRamp;
-        map.LandingStartLayerId = world.LandingIntroModel is null ? null : world.StartLayer ?? map.ActiveLayerId;
+        map.StartLayerId = world.StartLayer ?? map.ActiveLayerId;
         foreach (var (name, asset) in world.ModelAssets ?? []) {
             map.ModelAssets.Add(name, asset);
         }
@@ -227,7 +221,10 @@ public static class LegacyWorldConverter
             map.Columns.AddRange(columns.Select(column => column with { }));
         }
         foreach (var layer in world.Layers) {
-            map.Layers.Add(CloneLayer(layer));
+            var clone = CloneLayer(layer);
+            clone.Grid ??= CloneGrid(world.Grid);
+            clone.PlayerStart ??= ClonePlayerStart(world.PlayerStart);
+            map.Layers.Add(clone);
         }
 
         foreach (var transition in world.LayerTransitions) {
@@ -387,10 +384,11 @@ public static class LegacyWorldConverter
         };
     }
 
-    private static WorldBlockDefinition CloneBlock(WorldBlockDefinition block)
+    internal static WorldBlockDefinition CloneBlock(WorldBlockDefinition block)
     {
         var clone = new WorldBlockDefinition {
             Name = block.Name,
+            LegacyPackedCell = block.LegacyPackedCell,
             HorizonImage = block.HorizonImage,
             Ramp = block.Ramp is { } ramp ? ramp with { } : null,
             WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
@@ -462,6 +460,8 @@ public static class LegacyWorldConverter
             DepthShading = layer.DepthShading,
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
+            PlayerTurn = layer.PlayerTurn is null ? null : ClonePlayerTurn(layer.PlayerTurn),
+            MessageLog = layer.MessageLog,
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
@@ -530,7 +530,7 @@ public static class LegacyWorldConverter
         };
     }
 
-    private static WorldPlayerTurn ClonePlayerTurn(WorldPlayerTurn? playerTurn)
+    public static WorldPlayerTurn ClonePlayerTurn(WorldPlayerTurn? playerTurn)
     {
         playerTurn ??= new WorldPlayerTurn();
         return new WorldPlayerTurn {
@@ -545,7 +545,7 @@ public static class LegacyWorldConverter
         return cells.Select(row => row.ToList()).ToList();
     }
 
-    private static EditorSpriteInstance CloneSpriteInstance(EditorSpriteInstance sprite)
+    internal static EditorSpriteInstance CloneSpriteInstance(EditorSpriteInstance sprite)
     {
         return new EditorSpriteInstance {
             Name = sprite.Name,
@@ -767,7 +767,8 @@ public static class LegacyWorldConverter
         var parts = new List<string> {
             $"f:{block.Floor?.Texture ?? string.Empty}:{block.Floor?.Height ?? 0}",
             $"c:{block.Ceiling?.Texture ?? string.Empty}:{block.Ceiling?.Height ?? 0}",
-            $"h:{block.HorizonImage ?? string.Empty}"
+            $"h:{block.HorizonImage ?? string.Empty}",
+            $"legacy:{block.LegacyPackedCell ?? string.Empty}"
         };
 
         foreach (var wall in block.Walls) {

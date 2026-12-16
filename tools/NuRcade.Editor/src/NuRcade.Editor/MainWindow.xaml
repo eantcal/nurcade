@@ -218,6 +218,34 @@
                         </StackPanel>
                         <TextBox Text="{Binding WorldBackgroundImage, UpdateSourceTrigger=PropertyChanged}" />
                     </DockPanel>
+                    <CheckBox Content="360° panorama" IsChecked="{Binding WorldPanorama360}" Margin="0,0,0,6" />
+                    <DockPanel Margin="0,0,0,8" IsEnabled="{Binding WorldPanorama360}">
+                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,8,0" Text="Solar sky mask" />
+                        <TextBox Text="{Binding WorldSolarSkyMask, ValidatesOnExceptions=True}"
+                                 MaxLength="2" HorizontalAlignment="Left" Width="48"
+                                 ToolTip="Texture palette key for the sky, water and haze mask. Leave blank for a static panorama." />
+                    </DockPanel>
+                    <Expander Header="Game opening" Margin="0,2,0,8">
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="Starting level" />
+                            <ComboBox ItemsSource="{Binding WorldLayers}" DisplayMemberPath="Name" SelectedValuePath="Id"
+                                      SelectedValue="{Binding WorldStartLayerId}" IsEnabled="{Binding HasMultipleWorldLayers}" Margin="0,2,0,6" />
+                            <TextBlock Text="Landing model" />
+                            <ComboBox ItemsSource="{Binding OpeningModelChoices}"
+                                      SelectedItem="{Binding WorldOpeningModel, ValidatesOnExceptions=True}" Margin="0,2,0,6"
+                                      ToolTip="Choose a model on the starting level. The empty option disables the landing animation." />
+                            <TextBlock Text="Landing ramp" />
+                            <ComboBox ItemsSource="{Binding OpeningRampChoices}"
+                                      SelectedItem="{Binding WorldOpeningRamp, ValidatesOnExceptions=True}" Margin="0,2,0,6"
+                                      ToolTip="Choose the ramp model on the starting level." />
+                            <Expander Header="Ramp hinge and camera (JSON)">
+                                <TextBox Text="{Binding WorldOpeningRampJson, ValidatesOnExceptions=True}"
+                                         AcceptsReturn="True" Height="140" FontFamily="Consolas"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         ToolTip="Camera xCell, yCell and facingDegrees are optional. Hinge offsets are relative to the model height." />
+                            </Expander>
+                        </StackPanel>
+                    </Expander>
                     <TextBlock Margin="0,8,0,4" FontWeight="SemiBold" Text="Level Music" />
                     <TextBlock Margin="0,0,0,6" FontSize="10" Foreground="#555"
                                Text="{Binding LevelBackgroundMusicSummary}" TextWrapping="Wrap" />
@@ -2469,17 +2497,52 @@
                         </ScrollViewer>
                     </TabItem>
 
-                    <TabItem Header="Models">
+                    <TabItem x:Name="ModelInspectorTab" Header="Models">
                         <DockPanel Margin="8">
                             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                 <Button Content="Import GLB at selected cell" Command="{Binding ImportModelCommand}" Margin="0,0,6,0" />
                                 <Button Content="Remove" Command="{Binding RemoveModelCommand}"
                                         CommandParameter="{Binding ElementName=ModelGrid, Path=SelectedItem}" />
                             </WrapPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="Place at selected cell" Margin="6,0,0,0"
+                                        Command="{Binding PlaceModelCommand}"
+                                        CommandParameter="{Binding ElementName=ExistingModelAsset, Path=SelectedItem}" />
+                                <ComboBox x:Name="ExistingModelAsset" ItemsSource="{Binding ModelAssetNames}"
+                                          ToolTip="Reuse a model already in this world." />
+                            </DockPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
                                 X and Y are map coordinates in cells. Positive yaw rotates clockwise in the map.
                                 Scale is the model height in cells. Collision blocks movement at the rotated model bounds.
                             </TextBlock>
+                            <Expander Header="Material and walkway" DockPanel.Dock="Bottom" Margin="0,8,0,0"
+                                      DataContext="{Binding ElementName=ModelGrid, Path=SelectedItem}">
+                                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <WrapPanel ToolTip="Enter texture keys from the palette. Normal and ORM maps are optional.">
+                                            <Label Content="Base color" />
+                                            <TextBox Text="{Binding BaseColorTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
+                                            <Label Content="Normal map" />
+                                            <TextBox Text="{Binding NormalTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
+                                            <Label Content="ORM map" />
+                                            <TextBox Text="{Binding MetallicRoughnessTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,4,0,0" ToolTip="Factors range from 0 to 1. Changes apply to every instance of this model.">
+                                            <Label Content="Metallic" />
+                                            <TextBox Text="{Binding Metallic, ValidatesOnExceptions=True}" Width="44" />
+                                            <Label Content="Roughness" />
+                                            <TextBox Text="{Binding Roughness, ValidatesOnExceptions=True}" Width="44" />
+                                            <Label Content="Sky reflection" />
+                                            <TextBox Text="{Binding PanoramaReflection, ValidatesOnExceptions=True}" Width="44" />
+                                        </WrapPanel>
+                                        <Expander Header="Walkway (JSON)" Margin="0,6,0,0">
+                                            <TextBox Text="{Binding WalkwayJson, ValidatesOnExceptions=True}" AcceptsReturn="True"
+                                                     FontFamily="Consolas" Height="105" VerticalScrollBarVisibility="Auto"
+                                                     ToolTip="Model-local floors use start/end Z, start/end half-width, start/end height. Walls use start/end X/Z pairs." />
+                                        </Expander>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Expander>
                             <GroupBox Header="Point light" DockPanel.Dock="Bottom" Margin="0,8,0,0"
                                       DataContext="{Binding ElementName=ModelGrid, Path=SelectedItem}">
                                 <StackPanel Margin="4">
@@ -2499,15 +2562,16 @@
                                 </StackPanel>
                             </GroupBox>
                             <DataGrid x:Name="ModelGrid" ItemsSource="{Binding Models}"
+                                      SelectedItem="{Binding SelectedModel}"
                                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                       CanUserSortColumns="False" SelectionMode="Single">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Model" Binding="{Binding Asset}" IsReadOnly="True" />
-                                    <DataGridTextColumn Header="X" Binding="{Binding XCell, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Y" Binding="{Binding YCell, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Yaw (°)" Binding="{Binding YawDegrees, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, ValidatesOnExceptions=True}" />
-                                    <DataGridTextColumn Header="Elevation" Binding="{Binding ElevationCells, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="X" Binding="{Binding XCell, StringFormat=0.###, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Y" Binding="{Binding YCell, StringFormat=0.###, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Yaw (°)" Binding="{Binding YawDegrees, StringFormat=0.##, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, StringFormat=0.###, ValidatesOnExceptions=True}" />
+                                    <DataGridTextColumn Header="Elevation" Binding="{Binding ElevationCells, StringFormat=0.###, ValidatesOnExceptions=True}" />
                                     <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -2922,23 +2986,44 @@
                                         <CheckBox Content="Player" Margin="10,0,0,0" IsChecked="{Binding PreviewShowPlayer}" />
                                         <CheckBox Content="Grid" Margin="10,0,0,0" IsChecked="{Binding PreviewShowGrid}" />
                                     </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Model tool" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding ModelMouseTools}" SelectedItem="{Binding SelectedModelMouseTool}"
+                                                  MinWidth="76" ToolTip="Click to select. Drag along the map to move, sideways to rotate, or up and down to scale." />
+                                        <CheckBox Content="Frame during orbit" Margin="14,0,0,0" VerticalAlignment="Center"
+                                                  IsChecked="{Binding PreviewFrameWhileOrbiting}"
+                                                  ToolTip="Show the level outline while dragging the view and restore the textured scene when you release." />
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
-                            <Grid Grid.Row="1" Background="#20242a" ClipToBounds="True">
+                            <Grid x:Name="WorldPreviewSurface" Grid.Row="1" Background="#20242a" ClipToBounds="True"
+                                  MouseLeftButtonDown="WorldPreviewViewport_MouseLeftButtonDown"
+                                  MouseLeftButtonUp="WorldPreviewViewport_MouseLeftButtonUp"
+                                  MouseMove="WorldPreviewViewport_MouseMove"
+                                  MouseWheel="WorldPreviewViewport_MouseWheel"
+                                  LostMouseCapture="WorldPreviewSurface_LostMouseCapture">
                                 <Image Source="{Binding PreviewBackgroundImage}"
                                        Stretch="UniformToFill"
-                                       Opacity="0.9" />
+                                       IsHitTestVisible="False"
+                                       Opacity="0.9">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPreviewFrameVisible}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
+                                </Image>
                                 <Viewport3D x:Name="WorldPreviewViewport"
                                             Camera="{Binding Preview3DCamera}"
                                             ClipToBounds="True"
                                             Cursor="SizeAll"
                                             Focusable="True"
-                                            KeyDown="WorldPreviewViewport_KeyDown"
-                                            MouseLeftButtonDown="WorldPreviewViewport_MouseLeftButtonDown"
-                                            MouseLeftButtonUp="WorldPreviewViewport_MouseLeftButtonUp"
-                                            MouseMove="WorldPreviewViewport_MouseMove"
-                                            MouseWheel="WorldPreviewViewport_MouseWheel">
+                                            KeyDown="WorldPreviewViewport_KeyDown">
                                     <ModelVisual3D x:Name="WorldPreviewModelVisual" />
+                                    <ModelVisual3D x:Name="WorldPreviewSelectionVisual" />
                                 </Viewport3D>
                                 <Border HorizontalAlignment="Left"
                                         VerticalAlignment="Bottom"
@@ -2946,7 +3031,7 @@
                                         Padding="10,8"
                                         Background="#d0181b20"
                                         BorderBrush="#80ffffff"
-                                        BorderThickness="1">
+                                        BorderThickness="1" IsHitTestVisible="False">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Visibility" Value="Collapsed" />
