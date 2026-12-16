@@ -400,6 +400,23 @@ The C# WPF editor (`tools/NuRcade.Editor`) is **part of the same generated Visua
 
 Building the solution from Visual Studio (or `cmake --build`) compiles the engine in C++ and the editor in .NET 8 in one shot, and also runs `dotnet publish` for the editor into `<build>/editor_publish/` as a self-contained Win-x64 single-file `.exe`.
 
+The **Map** inspector edits each level's panorama and solar sky mask. **Game
+opening** selects the starting level and the models for the landing and ramp.
+The ramp's JSON fields set its hinge and optional camera position. **Models**
+lets you reuse an imported model and edit its material maps, reflection,
+walkway and instance lighting. Use texture keys from the palette for masks
+and material maps.
+
+In **3D Map View**, click a model to select its instance. Choose **Move** to
+drag it along the floor, **Rotate** to turn it by dragging sideways, or
+**Scale** to resize it by dragging up or down. **Escape** cancels a drag.
+Enable **Frame during orbit** to show the level outline while dragging the
+background. The textured view returns on release.
+
+Use **Edit → Edit as JSON** for the world or level's HUD message log
+(`messageLog`) and turn-rate overrides (`playerTurn`). **Run Game**
+exports a playable package using the configured starting level.
+
 ### Requirements for the editor
 
 - .NET 8 SDK in `PATH` (`dotnet --version`).

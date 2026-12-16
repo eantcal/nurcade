@@ -15,7 +15,7 @@ using NuRcade.Editor.Core;
 
 namespace NuRcade.Editor;
 
-public sealed class MainWindowViewModel : INotifyPropertyChanged
+public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 {
     private const int BlockInspectorTabIndex = 6;
     private const string CellInstanceEditScope = "Selected cell";
@@ -336,6 +336,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             && string.Equals(Document.GameGoal.Layer, oldId, StringComparison.OrdinalIgnoreCase)) {
             Document.GameGoal.Layer = normalizedId;
         }
+        if (string.Equals(Document.StartLayerId, oldId, StringComparison.OrdinalIgnoreCase)) {
+            Document.StartLayerId = normalizedId;
+        }
 
         RefreshWorldLayerCollectionSelection(layer);
         ApplyWorldLayer(layer);
@@ -380,6 +383,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         if (Document.GameGoal is not null
             && string.Equals(Document.GameGoal.Layer, removed.Id, StringComparison.OrdinalIgnoreCase)) {
             Document.GameGoal = null;
+        }
+        if (string.Equals(Document.StartLayerId, removed.Id, StringComparison.OrdinalIgnoreCase)) {
+            Document.StartLayerId = replacement.Id;
+            RemoveUnavailableOpeningModels();
         }
 
         if (string.Equals(Document.ActiveLayerId, removed.Id, StringComparison.OrdinalIgnoreCase)
@@ -533,7 +540,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Rows = Document.RowCount,
             CellWidth = Document.CellWidth,
             CellDepth = Document.CellHeight,
-            DefaultWallHeight = Document.CellHeight > 0 ? Document.CellHeight : 512
+            DefaultWallHeight = Document.DefaultWallHeight ?? Document.CellHeight
         };
         activeLayer.PlayerStart = ClonePlayerStart(Document.PlayerStart);
         activeLayer.DefaultHorizonImage = Document.DefaultHorizonImage;
@@ -596,11 +603,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Rows = layer.Cells.Count,
             CellWidth = Document.CellWidth,
             CellDepth = Document.CellHeight,
-            DefaultWallHeight = Document.CellHeight > 0 ? Document.CellHeight : 512
+            DefaultWallHeight = Document.DefaultWallHeight ?? Document.CellHeight
         };
 
         Document.CellWidth = grid.CellWidth > 0 ? grid.CellWidth : Document.CellWidth;
         Document.CellHeight = grid.CellDepth > 0 ? grid.CellDepth : Document.CellHeight;
+        Document.DefaultWallHeight = grid.DefaultWallHeight;
         Document.DefaultHorizonImage = layer.DefaultHorizonImage;
         Document.Panorama360 = layer.Panorama360;
         Document.SolarSkyMask = layer.SolarSkyMask;
@@ -652,6 +660,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(MapSummary));
         OnPropertyChanged(nameof(WorldBackgroundImage));
         OnPropertyChanged(nameof(WorldBackgroundSummary));
+        NotifyWorldPresentationChanged();
         NotifyBackgroundMusicChanged();
     }
 
@@ -766,7 +775,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     }
     public string WorldBackgroundSummary =>
         string.IsNullOrWhiteSpace(WorldBackgroundImage)
-            ? "Using texture 0xff or the engine fallback sky."
+            ? Document?.RootHorizonImage is { Length: > 0 } horizon && Document.Layers.Count > 0
+                ? $"Inherits the world horizon ({horizon})."
+                : "Using texture 0xff or the engine fallback sky."
             : $"Default horizon: {WorldBackgroundImage}";
     public string LevelBackgroundMusicFile
     {
@@ -1973,6 +1984,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             AddSpriteToSelectedCellCommand.RaiseCanExecuteChanged();
             AddColumnCommand.RaiseCanExecuteChanged();
             ImportModelCommand.RaiseCanExecuteChanged();
+            PlaceModelCommand.RaiseCanExecuteChanged();
             AddItemToSelectedCellCommand.RaiseCanExecuteChanged();
             PlacePlayerAtSelectedCellCommand.RaiseCanExecuteChanged();
             SetSelectedCellAsGameGoalCommand.RaiseCanExecuteChanged();
@@ -2247,6 +2259,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         RemoveColumnCommand = new RelayCommand(
             item => RemoveColumn((ColumnViewModel)item!), item => item is ColumnViewModel);
         ImportModelCommand = new RelayCommand(_ => ImportModelFromDialog(), _ => Document is not null && SelectedCell is not null);
+        PlaceModelCommand = new RelayCommand(
+            asset => PlaceModel((string)asset!),
+            asset => SelectedCell is not null && asset is string name && Document?.ModelAssets.ContainsKey(name) == true);
         RemoveModelCommand = new RelayCommand(
             item => RemoveModel((ModelInstanceViewModel)item!), item => item is ModelInstanceViewModel);
         SaveAllOpenJsonFilesCommand = new RelayCommand(
@@ -2533,9 +2548,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             yield return message;
         }
         foreach (var layer in document.Layers) {
+            if (layer.SolarSkyMask is not null) {
+                yield return $"Layer {layer.Id}: procedural daylight mask removed.";
+            }
             foreach (var message in DescribeObjectOmissions($"Layer {layer.Id}", layer.Columns ?? [], layer.Models ?? [])) {
                 yield return message;
             }
+        }
+        if (document.Layers.Count == 0 && document.SolarSkyMask is not null) {
+            yield return "World: procedural daylight mask removed.";
+        }
+        if (document.LandingIntroModel is not null) {
+            yield return "World: landing sequence removed.";
         }
 
         foreach (var (id, block) in document.Blocks) {
@@ -2734,7 +2758,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return null;
         }
 
-        var image = Document.DefaultHorizonImage;
+        var image = Document.DefaultHorizonImage ?? Document.RootHorizonImage;
         if (string.IsNullOrWhiteSpace(image)
             && Document.TextureMap.TryGetValue(0xff, out var textureSky)) {
             image = textureSky;
@@ -3156,6 +3180,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SpriteTransparentColorSummary));
         OnPropertyChanged(nameof(WorldBackgroundImage));
         OnPropertyChanged(nameof(WorldBackgroundSummary));
+        NotifyWorldPresentationChanged();
         OnPropertyChanged(nameof(LevelBackgroundMusicFile));
         OnPropertyChanged(nameof(LevelBackgroundMusicEnabled));
         OnPropertyChanged(nameof(LevelBackgroundMusicLoop));
@@ -5157,6 +5182,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             DepthShading = layer.DepthShading,
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
+            PlayerTurn = layer.PlayerTurn is null ? null : LegacyWorldConverter.ClonePlayerTurn(layer.PlayerTurn),
+            MessageLog = layer.MessageLog,
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
@@ -5356,7 +5383,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     private void LoadDefaultWorld()
     {
-        var worldPath = FindRepoFile("res", "worlds", "demo_embedded", "demo.world.json");
+        var worldPath = FindRepoFile("res", "worlds", "demo_embedded", "coastal.world.json")
+            ?? FindRepoFile("res", "worlds", "demo_embedded", "demo.world.json");
         if (worldPath is null) {
             ValidationMessages.Add("Could not locate the demo world package.");
             return;
@@ -5413,7 +5441,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     public ModelInstanceViewModel ImportModelFrom(string path)
     {
         var document = Document ?? throw new InvalidOperationException("No world is loaded.");
-        var cell = SelectedCell ?? throw new InvalidOperationException("Select a cell for the model.");
+        if (SelectedCell is null) {
+            throw new InvalidOperationException("Select a cell for the model.");
+        }
         var imported = GlbModelImporter.Import(path);
         var image = ModelTextureEncoder.ToWorldPng(imported.BaseColorImage);
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)).ToLowerInvariant();
@@ -5438,6 +5468,20 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             assetName = $"{basename} {suffix}";
         }
         document.ModelAssets.Add(assetName, imported.Geometry with { Texture = TextureKey(key) });
+        OnPropertyChanged(nameof(ModelAssetNames));
+        if (textureResult.Status == TextureImportStatus.Added) {
+            FinalizeTextureImport(key, 1);
+        }
+        return PlaceModel(assetName);
+    }
+
+    public ModelInstanceViewModel PlaceModel(string assetName)
+    {
+        var document = Document ?? throw new InvalidOperationException("No world is loaded.");
+        var cell = SelectedCell ?? throw new InvalidOperationException("Select a cell for the model.");
+        if (!document.ModelAssets.ContainsKey(assetName)) {
+            throw new ArgumentException($"Unknown model '{assetName}'.");
+        }
         var placement = new WorldModelInstance {
             Asset = assetName,
             XCell = cell.Column + 0.5,
@@ -5447,15 +5491,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         models.Add(placement);
         var view = new ModelInstanceViewModel(placement, document, SchedulePreview3DRefresh);
         Models.Add(view);
-        if (textureResult.Status == TextureImportStatus.Added) {
-            FinalizeTextureImport(key, 1);
-        }
-        RefreshValidation($"Imported {assetName} at the selected cell.");
+        NotifyWorldPresentationChanged();
+        SchedulePreview3DRefresh();
+        RefreshValidation($"Placed {assetName} in the selected cell.");
         return view;
     }
 
     private void RefreshModels()
     {
+        SelectedModel = null;
         Models.Clear();
         if (Document is not { } document) {
             return;
@@ -5464,6 +5508,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             Models.Add(new ModelInstanceViewModel(instance, document, SchedulePreview3DRefresh));
         }
         ImportModelCommand.RaiseCanExecuteChanged();
+        PlaceModelCommand.RaiseCanExecuteChanged();
+        OnPropertyChanged(nameof(ModelAssetNames));
     }
 
     private void RemoveModel(ModelInstanceViewModel item)
@@ -5474,7 +5520,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
         var models = document.ActiveLayer is { } layer ? layer.Models! : document.Models;
         models.RemoveAt(index);
+        if (ReferenceEquals(SelectedModel, item)) {
+            SelectedModel = null;
+        }
         Models.RemoveAt(index);
+        if (document.Layers.Count == 0 || document.ActiveLayerId == WorldStartLayerId) {
+            RemoveUnavailableOpeningModels();
+            NotifyWorldPresentationChanged();
+        }
         SchedulePreview3DRefresh();
     }
 
@@ -6779,6 +6832,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     {
         var clone = new WorldBlockDefinition {
             Name = block.Name,
+            LegacyPackedCell = block.LegacyPackedCell,
             HorizonImage = block.HorizonImage,
             Ramp = block.Ramp is { } ramp ? ramp with { } : null,
             WallSegments = block.WallSegments?.Select(segment => segment.Clone()).ToList()
@@ -6894,7 +6948,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         Preview3DModel = scene.Model;
         Preview3DSummary = scene.Summary;
         Preview3DHitTargets = scene.HitTargets;
+        m_previewModels = scene.Models;
+        RefreshPreviewModelTransform();
         OnPropertyChanged(nameof(Preview3DModel));
+        OnPropertyChanged(nameof(DisplayedPreview3DModel));
         OnPropertyChanged(nameof(Preview3DSummary));
         OnPropertyChanged(nameof(Preview3DHitTargets));
     }
@@ -6915,6 +6972,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         if (Document is null || !Preview3DHitTargets.TryGetValue(model, out var target)) {
             return;
         }
+
+        if (target.Kind == WorldPreview3DHitKind.Model && target.Model is { } instance) {
+            SelectPreviewModel(instance);
+            return;
+        }
+        SelectedModel = null;
 
         var targetCell = Cells.FirstOrDefault(
             cell => cell.Row == target.Row && cell.Column == target.Column);
@@ -7069,7 +7132,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 NormalizeDegrees(m_previewPerspectiveYawDegrees + deltaX * 0.22);
             m_previewPerspectivePitchDegrees =
                 Math.Clamp(m_previewPerspectivePitchDegrees - deltaY * 0.18, -35.0, 35.0);
-            RefreshPreview3D();
+            UpdatePreview3DCamera();
             return;
         }
 
@@ -7079,7 +7142,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
                 Math.Clamp(m_previewOrbitPitchDegrees - deltaY * 0.22, 12.0, 75.0);
         }
 
-        RefreshPreview3D();
+        UpdatePreview3DCamera();
     }
 
     private void SetPreview3DViewMode(string mode)

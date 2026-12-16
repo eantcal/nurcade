@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private Point m_worldPreviewLastMousePosition;
     private bool m_isRotatingWorldPreview;
     private bool m_worldPreviewDragMoved;
+    private PreviewModelDrag? m_previewModelDrag;
     private Viewport3D? m_activeInspectorPreview;
     private Point m_inspectorPreviewMouseDownPosition;
     private Point m_inspectorPreviewLastMousePosition;
@@ -42,7 +43,13 @@ public partial class MainWindow : Window
         BindingOperations.SetBinding(
             WorldPreviewModelVisual,
             ModelVisual3D.ContentProperty,
-            new Binding(nameof(MainWindowViewModel.Preview3DModel)) {
+            new Binding(nameof(MainWindowViewModel.DisplayedPreview3DModel)) {
+                Source = viewModel
+            });
+        BindingOperations.SetBinding(
+            WorldPreviewSelectionVisual,
+            ModelVisual3D.ContentProperty,
+            new Binding(nameof(MainWindowViewModel.DisplayedModelOutline)) {
                 Source = viewModel
             });
         BindingOperations.SetBinding(
@@ -306,24 +313,37 @@ public partial class MainWindow : Window
 
     private void WorldPreviewViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
+        if (DataContext is not MainWindowViewModel viewModel || !WorldPreviewSurface.CaptureMouse()) {
+            return;
+        }
+
         WorldPreviewViewport.Focus();
         m_worldPreviewMouseDownPosition = args.GetPosition(WorldPreviewViewport);
         m_worldPreviewLastMousePosition = m_worldPreviewMouseDownPosition;
         m_worldPreviewDragMoved = false;
-        m_isDraggingPlayer3D = IsHitOnPlayerMarker(m_worldPreviewMouseDownPosition);
-        m_isRotatingWorldPreview = !m_isDraggingPlayer3D;
-        WorldPreviewViewport.CaptureMouse();
+        var hit = FindWorldPreviewHit(m_worldPreviewMouseDownPosition, viewModel);
+        m_isDraggingPlayer3D = hit?.Target.Kind == WorldPreview3DHitKind.Player;
+        if (hit is { Target.Model: { } model } selected) {
+            viewModel.SelectPreviewModel(model);
+            ModelInspectorTab.IsSelected = true;
+            m_previewModelDrag = new PreviewModelDrag(model, viewModel.SelectedModelMouseTool,
+                WorldPreviewViewport.RenderSize, viewModel.Preview3DCamera.Clone(),
+                m_worldPreviewMouseDownPosition, selected.Result.PointHit);
+        }
+        m_isRotatingWorldPreview = !m_isDraggingPlayer3D && m_previewModelDrag is null;
         args.Handled = true;
     }
 
+    private bool IsDraggingWorldPreview => m_isRotatingWorldPreview || m_isDraggingPlayer3D || m_previewModelDrag is not null;
+
     private void WorldPreviewViewport_MouseMove(object sender, MouseEventArgs args)
     {
-        if (!m_isRotatingWorldPreview && !m_isDraggingPlayer3D) {
+        if (!IsDraggingWorldPreview) {
             return;
         }
 
         if (args.LeftButton != MouseButtonState.Pressed) {
-            StopWorldPreviewMouseDrag();
+            StopWorldPreviewMouseDrag(commit: false);
             return;
         }
 
@@ -337,27 +357,40 @@ public partial class MainWindow : Window
 
         var delta = position - m_worldPreviewLastMousePosition;
         m_worldPreviewLastMousePosition = position;
-        m_worldPreviewDragMoved = true;
-
-        if (m_isRotatingWorldPreview && DataContext is MainWindowViewModel viewModel) {
-            viewModel.DragPreview3D(delta.X, delta.Y);
+        if (DataContext is MainWindowViewModel viewModel) {
+            if (m_previewModelDrag is { } drag && viewModel.Document is { } document) {
+                drag.Update(position, document.ColumnCount, document.RowCount, document.CellHeight);
+                viewModel.PreviewModelTransform(drag);
+            }
+            else if (m_isRotatingWorldPreview) {
+                if (!m_worldPreviewDragMoved) {
+                    viewModel.BeginPreviewOrbit();
+                }
+                viewModel.DragPreview3D(delta.X, delta.Y);
+            }
         }
+        m_worldPreviewDragMoved = true;
 
         args.Handled = true;
     }
 
     private void WorldPreviewViewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs args)
     {
-        if (!m_isRotatingWorldPreview && !m_isDraggingPlayer3D) {
+        if (!IsDraggingWorldPreview) {
             return;
         }
 
         var position = args.GetPosition(WorldPreviewViewport);
         var wasDraggingPlayer = m_isDraggingPlayer3D;
-        var shouldSelect = !m_worldPreviewDragMoved && !wasDraggingPlayer;
-        StopWorldPreviewMouseDrag();
+        var moved = m_worldPreviewDragMoved;
+        var shouldSelect = !moved && !wasDraggingPlayer && m_previewModelDrag is null;
+        if (moved && m_previewModelDrag is { } drag
+            && DataContext is MainWindowViewModel { Document: { } document }) {
+            drag.Update(position, document.ColumnCount, document.RowCount, document.CellHeight);
+        }
+        StopWorldPreviewMouseDrag(commit: moved);
 
-        if (wasDraggingPlayer && m_worldPreviewDragMoved) {
+        if (wasDraggingPlayer && moved) {
             MovePlayerInPreview3DTo(position);
         }
         else if (shouldSelect) {
@@ -367,21 +400,17 @@ public partial class MainWindow : Window
         args.Handled = true;
     }
 
-    private bool IsHitOnPlayerMarker(Point position)
+    private (RayMeshGeometry3DHitTestResult Result, WorldPreview3DHitTarget Target)? FindWorldPreviewHit(
+        Point position, MainWindowViewModel viewModel)
     {
-        if (DataContext is not MainWindowViewModel viewModel) {
-            return false;
-        }
-
-        var hitPlayer = false;
+        (RayMeshGeometry3DHitTestResult Result, WorldPreview3DHitTarget Target)? closest = null;
         HitTestResultBehavior Check(HitTestResult result)
         {
             if (result is RayMeshGeometry3DHitTestResult meshHit
                 && meshHit.ModelHit is not null
                 && viewModel.Preview3DHitTargets.TryGetValue(meshHit.ModelHit, out var target)
-                && target.Kind == WorldPreview3DHitKind.Player) {
-                hitPlayer = true;
-                return HitTestResultBehavior.Stop;
+                && (closest is null || meshHit.DistanceToRayOrigin < closest.Value.Result.DistanceToRayOrigin)) {
+                closest = (meshHit, target);
             }
             return HitTestResultBehavior.Continue;
         }
@@ -391,7 +420,7 @@ public partial class MainWindow : Window
             filterCallback: null,
             resultCallback: Check,
             hitTestParameters: new PointHitTestParameters(position));
-        return hitPlayer;
+        return closest;
     }
 
     private void MovePlayerInPreview3DTo(Point position)
@@ -425,15 +454,32 @@ public partial class MainWindow : Window
         }
     }
 
-    private void StopWorldPreviewMouseDrag()
+    private void StopWorldPreviewMouseDrag(bool commit)
     {
-        if (WorldPreviewViewport.IsMouseCaptured) {
-            WorldPreviewViewport.ReleaseMouseCapture();
-        }
-
+        var drag = m_previewModelDrag;
+        var wasOrbiting = m_isRotatingWorldPreview && m_worldPreviewDragMoved;
+        m_previewModelDrag = null;
         m_isRotatingWorldPreview = false;
         m_worldPreviewDragMoved = false;
         m_isDraggingPlayer3D = false;
+        if (WorldPreviewSurface.IsMouseCaptured) {
+            WorldPreviewSurface.ReleaseMouseCapture();
+        }
+        if (DataContext is MainWindowViewModel viewModel) {
+            if (drag is not null) {
+                viewModel.FinishModelTransform(drag, commit);
+            }
+            if (wasOrbiting) {
+                viewModel.EndPreviewOrbit();
+            }
+        }
+    }
+
+    private void WorldPreviewSurface_LostMouseCapture(object sender, MouseEventArgs args)
+    {
+        if (IsDraggingWorldPreview && ReferenceEquals(args.OriginalSource, WorldPreviewSurface)) {
+            StopWorldPreviewMouseDrag(commit: false);
+        }
     }
 
     private void InspectorPreview_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
@@ -547,22 +593,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        HitTestResultBehavior SelectFirstHit(HitTestResult result)
-        {
-            if (result is not RayMeshGeometry3DHitTestResult meshHit
-                || meshHit.ModelHit is null) {
-                return HitTestResultBehavior.Continue;
-            }
-
-            viewModel.SelectPreview3DTarget(meshHit.ModelHit);
-            return HitTestResultBehavior.Stop;
+        if (FindWorldPreviewHit(position, viewModel) is { } hit) {
+            viewModel.SelectPreview3DTarget(hit.Result.ModelHit);
         }
-
-        VisualTreeHelper.HitTest(
-            WorldPreviewViewport,
-            filterCallback: null,
-            resultCallback: SelectFirstHit,
-            hitTestParameters: new PointHitTestParameters(position));
+        else {
+            viewModel.SelectedModel = null;
+        }
     }
 
     private void WorldPreviewViewport_MouseWheel(object sender, MouseWheelEventArgs args)
@@ -571,6 +607,10 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (IsDraggingWorldPreview) {
+            args.Handled = true;
+            return;
+        }
         WorldPreviewViewport.Focus();
         if (args.Delta > 0) {
             viewModel.PreviewZoomInCommand.Execute(null);
@@ -585,6 +625,14 @@ public partial class MainWindow : Window
     private void WorldPreviewViewport_KeyDown(object sender, KeyEventArgs args)
     {
         if (DataContext is not MainWindowViewModel viewModel) {
+            return;
+        }
+
+        if (IsDraggingWorldPreview) {
+            if (args.Key == Key.Escape) {
+                StopWorldPreviewMouseDrag(commit: false);
+            }
+            args.Handled = true;
             return;
         }
 

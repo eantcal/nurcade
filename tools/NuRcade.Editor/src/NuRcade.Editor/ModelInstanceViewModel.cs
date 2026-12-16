@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
 using NuRcade.Editor.Core;
 
 namespace NuRcade.Editor;
@@ -8,8 +10,24 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
 {
     private static readonly WorldModelLight DefaultLight = new();
     private WorldModelLight Light => model.Light ?? DefaultLight;
+    private WorldModelAsset ModelAsset => document.ModelAssets[model.Asset];
+    private WorldModelMaterial Material => ModelAsset.Material ?? new();
+    private static readonly JsonSerializerOptions WalkwayJsonOptions = new() {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true
+    };
     public event PropertyChangedEventHandler? PropertyChanged;
+    internal WorldModelInstance Instance => model;
     public string Asset => model.Asset;
+
+    internal void NotifyTransformChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(XCell)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(YCell)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(YawDegrees)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ScaleCells)));
+    }
 
     public double XCell {
         get => model.XCell;
@@ -98,6 +116,86 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
     public double LightHeightFraction {
         get => Light.HeightFraction;
         set => SetLight(Light with { HeightFraction = value });
+    }
+
+    public string BaseColorTexture
+    {
+        get => ModelAsset.Texture;
+        set => SetAsset(ModelAsset with {
+            Texture = MappedTextureKey(document, value) ?? throw new ArgumentException("Choose a base color texture.")
+        });
+    }
+
+    public double Metallic
+    {
+        get => Material.Metallic;
+        set => SetMaterial(Material with { Metallic = MaterialFactor(value) });
+    }
+
+    public double Roughness
+    {
+        get => Material.Roughness;
+        set => SetMaterial(Material with { Roughness = MaterialFactor(value) });
+    }
+
+    public double PanoramaReflection
+    {
+        get => Material.PanoramaReflection;
+        set => SetMaterial(Material with { PanoramaReflection = MaterialFactor(value) });
+    }
+
+    public string NormalTexture
+    {
+        get => Material.NormalTexture ?? string.Empty;
+        set => SetMaterial(Material with { NormalTexture = MappedTextureKey(document, value) });
+    }
+
+    public string MetallicRoughnessTexture
+    {
+        get => Material.MetallicRoughnessTexture ?? string.Empty;
+        set => SetMaterial(Material with { MetallicRoughnessTexture = MappedTextureKey(document, value) });
+    }
+
+    public string WalkwayJson
+    {
+        get => ModelAsset.Walkway is { } walkway ? JsonSerializer.Serialize(walkway, WalkwayJsonOptions) : string.Empty;
+        set
+        {
+            WorldModelWalkway? walkway = null;
+            if (!string.IsNullOrWhiteSpace(value)) {
+                walkway = JsonSerializer.Deserialize<WorldModelWalkway>(value, WalkwayJsonOptions);
+                if (walkway is null || !WorldJsonDocumentService.IsValidWalkway(walkway)) {
+                    throw new ArgumentException("Use six coordinates per floor segment and four per barrier.");
+                }
+            }
+            SetAsset(ModelAsset with { Walkway = walkway });
+        }
+    }
+
+    private static double MaterialFactor(double value) => value is >= 0 and <= 1
+        ? value : throw new ArgumentException("Enter a value between 0 and 1.");
+
+    internal static string? MappedTextureKey(EditorMapDocument document, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) {
+            return null;
+        }
+        var text = value.Trim();
+        if (text.Length != 2 || !byte.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var key)
+            || key is 0 or 0xff || !document.TextureMap.ContainsKey(key)) {
+            throw new ArgumentException("Enter a two-digit texture key from the texture palette.");
+        }
+        return $"{key:x2}";
+    }
+
+    private void SetMaterial(WorldModelMaterial material) => SetAsset(ModelAsset with { Material = material });
+
+    private void SetAsset(WorldModelAsset asset)
+    {
+        if (ModelAsset != asset) {
+            document.ModelAssets[model.Asset] = asset;
+            changed();
+        }
     }
 
     private void SetLight(WorldModelLight light)

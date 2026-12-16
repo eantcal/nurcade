@@ -6,6 +6,7 @@ public sealed class EditorMapDocument
     public int WorldVersion { get; set; } = 2;
     public int CellWidth { get; set; } = 512;
     public int CellHeight { get; set; } = 512;
+    public int? DefaultWallHeight { get; set; }
     public List<List<EditorMapCell>> Rows { get; } = [];
     public Dictionary<byte, string> TextureMap { get; } = [];
     public List<string> SpriteSetFiles { get; } = [];
@@ -32,15 +33,17 @@ public sealed class EditorMapDocument
     public List<WorldLayerTransition> LayerTransitions { get; } = [];
     public WorldGameGoal? GameGoal { get; set; }
     public string? ActiveLayerId { get; set; }
-    public string? LandingStartLayerId { get; set; }
+    public string? StartLayerId { get; set; }
     public string? LandingIntroModel { get; set; }
     public WorldLandingRamp? LandingIntroRamp { get; set; }
     public string? DefaultHorizonImage { get; set; }
+    public string? RootHorizonImage { get; set; }
     public bool Panorama360 { get; set; }
     public string? SolarSkyMask { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();
     public WorldCombatStats PlayerStats { get; set; } = new();
     public WorldPlayerTurn PlayerTurn { get; set; } = new();
+    public WorldMessageLog? MessageLog { get; set; }
     public double Brightness { get; set; } = 1.0;
     public double DepthShading { get; set; } = 100.0;
     public WorldPlayerWeapon? PlayerWeapon { get; set; }

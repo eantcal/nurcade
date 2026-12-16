@@ -129,8 +129,17 @@ public static class EditorSceneExporter
             exportDocument.TextureMap[item.Key] = exportedName;
         }
 
-        exportDocument.DefaultHorizonImage =
-            CopyWorldBackgroundImage(document, exportDocument, textureDirectory);
+        if (document.Layers.Count == 0) {
+            exportDocument.DefaultHorizonImage = CopyWorldBackgroundImage(
+                document, exportDocument, textureDirectory, document.DefaultHorizonImage);
+        }
+        else {
+            exportDocument.RootHorizonImage = CopyWorldBackgroundImage(
+                document, exportDocument, textureDirectory, document.RootHorizonImage);
+            exportDocument.DefaultHorizonImage = CopyOptionalHorizonImage(
+                document, document.DefaultHorizonImage, textureDirectory, exportDocument.RootHorizonImage)
+                ?? exportDocument.RootHorizonImage;
+        }
         CopyBlockHorizonImages(document, exportDocument.Blocks.Values, textureDirectory);
         exportDocument.BackgroundMusic =
             CopyBackgroundMusic(document, document.BackgroundMusic, projectDirectory);
@@ -143,7 +152,7 @@ public static class EditorSceneExporter
                     document,
                     layer.DefaultHorizonImage,
                     textureDirectory,
-                    fallback: exportDocument.DefaultHorizonImage);
+                    fallback: exportDocument.RootHorizonImage);
             layer.BackgroundMusic =
                 CopyBackgroundMusic(document, layer.BackgroundMusic, projectDirectory);
             CopySpriteDamageResponseSounds(document, layer.SpriteInstances, projectDirectory);
@@ -203,11 +212,15 @@ public static class EditorSceneExporter
             WorldVersion = document.WorldVersion,
             CellWidth = document.CellWidth,
             CellHeight = document.CellHeight,
+            DefaultWallHeight = document.DefaultWallHeight,
             Brightness = document.Brightness,
             DepthShading = document.DepthShading,
             DefaultHorizonImage = document.DefaultHorizonImage,
+            RootHorizonImage = document.RootHorizonImage,
             Panorama360 = document.Panorama360,
             SolarSkyMask = document.SolarSkyMask,
+            PlayerTurn = LegacyWorldConverter.ClonePlayerTurn(document.PlayerTurn),
+            MessageLog = document.MessageLog,
             PlayerStart = new WorldPlayerStart {
                 XCell = document.PlayerStart.XCell,
                 YCell = document.PlayerStart.YCell,
@@ -220,6 +233,9 @@ public static class EditorSceneExporter
             PlayerWeapon = ClonePlayerWeapon(document.PlayerWeapon),
             BackgroundMusic = CloneBackgroundMusic(document.BackgroundMusic),
             ActiveLayerId = document.ActiveLayerId,
+            StartLayerId = document.StartLayerId,
+            LandingIntroModel = document.LandingIntroModel,
+            LandingIntroRamp = document.LandingIntroRamp,
             GameGoal = document.GameGoal is null ? null : new WorldGameGoal {
                 Layer = document.GameGoal.Layer,
                 Row = document.GameGoal.Row,
@@ -248,11 +264,15 @@ public static class EditorSceneExporter
         }
 
         foreach (var sprite in document.SpriteInstances) {
-            clone.SpriteInstances.Add(sprite);
+            var copy = LegacyWorldConverter.CloneSpriteInstance(sprite);
+            clone.SpriteInstances.Add(copy);
+            if (document.ActiveLayerSprites.Contains(sprite)) {
+                clone.ActiveLayerSprites.Add(copy);
+            }
         }
 
         foreach (var block in document.Blocks) {
-            clone.Blocks[block.Key] = block.Value;
+            clone.Blocks[block.Key] = LegacyWorldConverter.CloneBlock(block.Value);
         }
 
         foreach (var layer in document.Layers) {
@@ -503,6 +523,8 @@ public static class EditorSceneExporter
             DepthShading = layer.DepthShading,
             Grid = layer.Grid is null ? null : CloneGrid(layer.Grid),
             PlayerStart = layer.PlayerStart is null ? null : ClonePlayerStart(layer.PlayerStart),
+            PlayerTurn = layer.PlayerTurn is null ? null : LegacyWorldConverter.ClonePlayerTurn(layer.PlayerTurn),
+            MessageLog = layer.MessageLog,
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
@@ -510,7 +532,7 @@ public static class EditorSceneExporter
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),
             Models = layer.Models?.Select(model => model with { }).ToList(),
-            SpriteInstances = layer.SpriteInstances.ToList()
+            SpriteInstances = layer.SpriteInstances.Select(LegacyWorldConverter.CloneSpriteInstance).ToList()
         };
     }
 
@@ -584,13 +606,14 @@ public static class EditorSceneExporter
     private static string CopyWorldBackgroundImage(
         EditorMapDocument document,
         EditorMapDocument exportDocument,
-        string textureDirectory)
+        string textureDirectory,
+        string? horizonImage)
     {
-        if (!string.IsNullOrWhiteSpace(document.DefaultHorizonImage)) {
+        if (!string.IsNullOrWhiteSpace(horizonImage)) {
             return CopyImageToTextures(
                 ResolveRequiredImagePath(
                     document,
-                    document.DefaultHorizonImage,
+                    horizonImage,
                     "world default horizon image"),
                 textureDirectory,
                 prefix: "sky_");
