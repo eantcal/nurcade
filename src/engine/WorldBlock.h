@@ -108,10 +108,13 @@ namespace nu::rcade {
 		std::map<std::string, MapCell::TextureKey> lockedOverlayTextureKeysByKey;
 	};
 
+	enum class FootstepMaterial { Silent, Stone, Tile, Metal, Wood };
+
 	struct BlockSurface {
 		MapCell::TextureKey textureKey = 0;
 		int32_t height = 0;
 		bool present = false;
+		FootstepMaterial footstepMaterial = FootstepMaterial::Silent;
 	};
 
 	struct WallSegment {

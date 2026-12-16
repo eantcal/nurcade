@@ -437,6 +437,9 @@ public static class WorldJsonDocumentService
         }
         ValidateSurface(document, block.Floor, blockId, "floor", errors);
         ValidateSurface(document, block.Ceiling, blockId, "ceiling", errors);
+        if (block.Floor?.FootstepMaterial is { } material && !WorldSurface.FootstepMaterials.Contains(material)) {
+            errors.Add($"Block '{blockId}' has an unknown floor footstepMaterial.");
+        }
         if (block.Ramp is { } ramp) {
             if (document.Version != 3) {
                 errors.Add($"Block '{blockId}' ramp requires world version 3.");

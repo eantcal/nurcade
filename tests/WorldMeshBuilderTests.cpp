@@ -247,15 +247,60 @@ TEST(WorldMeshBuilderTests, WalksThroughRotatedModelOpeningAndFollowsItsRamp)
     ASSERT_EQ(1u, map.getModels().size());
     ASSERT_TRUE(map.getModels().front().mesh->walkway.has_value());
 
-    EXPECT_NEAR(12.0, map.groundHeightAt(96, 96), 1e-6);
-    EXPECT_NEAR(8.0, map.groundHeightAt(120, 96), 1e-6);
-    EXPECT_NEAR(4.0, map.groundHeightAt(128, 96), 1e-6);
+    const auto* transport = map.getModels().front().mesh.get();
+    const WorldModelMesh* support = nullptr;
+    EXPECT_NEAR(12.0, map.groundHeightAt(96, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(8.0, map.groundHeightAt(120, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(4.0, map.groundHeightAt(128, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(4.0, map.groundHeightAt(144, 96, &support), 1e-6);
+    EXPECT_EQ(nullptr, support);
     EXPECT_FALSE(map.blocksMovement({ 96, 96 }, { 144, 96 }, 8));
     EXPECT_FALSE(map.blocksMovement({ 144, 96 }, { 96, 96 }, 8));
     EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 96, 128 }, 8));
     EXPECT_TRUE(map.blocksMovement({ 96, 128 }, { 96, 96 }, 8));
     EXPECT_TRUE(map.blocksMovement({ 120, 96 }, { 120, 128 }, 8));
     EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 64, 96 }, 8));
+}
+
+TEST(WorldMeshBuilderTests, ResolvesFootstepMaterialFromFloorTextureAndOverrides)
+{
+    std::string world = R"({
+        "format": "nurcade.world", "version": 2,
+        "grid": {"columns": 7, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {
+            "01": {"file": "textures/lab_grate.png"}, "02": {"file": "textures/museum_mosaic.png"},
+            "03": {"file": "textures/wood/oak_planks.png"}, "04": {"file": "textures/unknown.png"}
+        },
+        "blocks": {
+            "01": {"floor": {"texture": "01"}},
+            "02": {"floor": {"texture": "02", "footstepMaterial": "auto"}},
+            "03": {"floor": {"texture": "03"}},
+            "04": {"floor": {"texture": "04"}},
+            "05": {"floor": {"texture": "01", "footstepMaterial": "wood"}},
+            "06": {"floor": {"texture": "02", "footstepMaterial": "silent"}},
+            "07": {"legacyPackedCell": "0000000000010000"}
+        },
+        "cells": [["01","02","03","04","05","06","07"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    using nu::rcade::FootstepMaterial;
+    EXPECT_EQ(FootstepMaterial::Metal, map.floorFootstepMaterialAt(32, 32));
+    EXPECT_EQ(FootstepMaterial::Tile, map.floorFootstepMaterialAt(96, 32));
+    EXPECT_EQ(FootstepMaterial::Wood, map.floorFootstepMaterialAt(160, 32));
+    EXPECT_EQ(FootstepMaterial::Stone, map.floorFootstepMaterialAt(224, 32));
+    EXPECT_EQ(FootstepMaterial::Wood, map.floorFootstepMaterialAt(288, 32));
+    EXPECT_EQ(FootstepMaterial::Silent, map.floorFootstepMaterialAt(352, 32));
+    EXPECT_EQ(FootstepMaterial::Metal, map.floorFootstepMaterialAt(416, 32));
+
+    const auto invalid = world.find("\"silent\"");
+    ASSERT_NE(std::string::npos, invalid);
+    world.replace(invalid, sizeof("\"silent\"") - 1, "\"unknown\"");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world, map).success);
 }
 
 TEST(WorldMeshBuilderTests, BuildsACappedDecorativeColumnOnTheFloor)

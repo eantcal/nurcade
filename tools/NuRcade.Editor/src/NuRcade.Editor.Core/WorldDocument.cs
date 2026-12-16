@@ -352,8 +352,10 @@ public sealed class WorldBlockAnimationDefinition
 
 public sealed class WorldSurface
 {
+    public static IReadOnlyList<string> FootstepMaterials { get; } = ["auto", "stone", "tile", "metal", "wood", "silent"];
     public string Texture { get; set; } = string.Empty;
     public int Height { get; set; }
+    public string? FootstepMaterial { get; set; }
 }
 
 public sealed record WorldWallFootprint(double MinX, double MinZ, double MaxX, double MaxZ)

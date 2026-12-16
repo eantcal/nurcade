@@ -47,6 +47,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <map>
 #include <numbers>
 #include <optional>
+#include <stop_token>
+#include <string_view>
 #include <utility>
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
@@ -206,6 +208,8 @@ struct LandingIntro {
 	std::size_t modelIndex;
 	std::optional<LandingRamp> ramp{};
 	double elapsed = 0.0;
+	bool dropshipAudio = false;
+	std::stop_source audioStop;
 };
 
 static constexpr double kLandingDescentSeconds = 5.0;
@@ -213,6 +217,11 @@ static constexpr double kRampOpeningStart = kLandingDescentSeconds + 0.25;
 static constexpr double kRampOpeningSeconds = 1.65;
 static constexpr double kRampIntroSeconds = kRampOpeningStart + kRampOpeningSeconds + 0.65;
 static std::optional<LandingIntro> g_landingIntro;
+static constexpr std::string_view kDropshipAsset = "Tevy dropship";
+static constexpr double kInitialFootstepDistance = 0.42;
+static double g_footstepDistance = kInitialFootstepDistance;
+static std::size_t g_footstepVariant = 0;
+static std::string g_bundledFootstepDir;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
 OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
@@ -932,6 +941,23 @@ namespace {
 		return base + relative;
 	}
 
+	std::string findBundledDemoFile(const std::string& name)
+	{
+		std::array<char, MAX_PATH> executablePath{};
+		const auto length = GetModuleFileNameA(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+		const auto executableDirectory = length > 0 && length < executablePath.size()
+			? directoryOf(executablePath.data()) : std::string{};
+		const auto buildDirectory = executableDirectory.empty() ? std::string{} : executableDirectory + "../";
+		for (const auto& directory : { executableDirectory, buildDirectory, std::string{} }) {
+			auto path = joinPath(directory, "res/worlds/demo_embedded/" + name);
+			const auto attributes = GetFileAttributesA(path.c_str());
+			if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+				return path;
+			}
+		}
+		return {};
+	}
+
 	std::string currentWorldAssetBaseDir()
 	{
 		return g_currentWorldDir.empty()
@@ -1412,24 +1438,15 @@ namespace {
 		}
 	}
 
-	void playWorldSoundEffect(const char* relativePath, int volumePercent = 100)
+	bool playSoundEffectFile(const std::string& path, int volumePercent, std::stop_token stop = {})
 	{
-		if (!g_soundEffectsEnabled || relativePath == nullptr || relativePath[0] == '\0') {
-			return;
-		}
-
-		const auto baseDir = currentWorldAssetBaseDir();
-		if (baseDir.empty()) {
-			return;
-		}
-
-		const auto soundPath = joinPath(baseDir, relativePath);
-		if (GetFileAttributesA(soundPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-			return;
+		const auto attributes = GetFileAttributesA(path.c_str());
+		if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+			return false;
 		}
 
 		std::string error;
-		if (!SoundEffectPlayer::playOnce(soundPath, volumePercent, &error)
+		if (!SoundEffectPlayer::playOnce(path, volumePercent, &error, stop)
 			&& !g_soundEffectWarningShown) {
 			MessageBox(
 				g_hWnd,
@@ -1437,6 +1454,62 @@ namespace {
 				g_szAppTitle,
 				MB_OK | MB_ICONWARNING);
 			g_soundEffectWarningShown = true;
+		}
+		return true;
+	}
+
+	void playWorldSoundEffect(const char* relativePath, int volumePercent = 100, std::stop_token stop = {})
+	{
+		if (!g_soundEffectsEnabled || relativePath == nullptr || relativePath[0] == '\0') {
+			return;
+		}
+		const auto baseDir = currentWorldAssetBaseDir();
+		if (!baseDir.empty()) {
+			playSoundEffectFile(joinPath(baseDir, relativePath), volumePercent, stop);
+		}
+	}
+
+	void updateFootsteps(Player::Point2d previousPosition, bool running)
+	{
+		if (!g_soundEffectsEnabled) {
+			return;
+		}
+		const auto [x, y] = g_player->getPosition();
+		const auto distance = std::hypot((x - previousPosition.first) / theWorldMap->getCellDx(),
+			(y - previousPosition.second) / theWorldMap->getCellDy());
+		if (distance <= 0.0) {
+			return;
+		}
+
+		const auto stride = running ? 1.22 : 0.84;
+		g_footstepDistance += distance;
+		if (g_footstepDistance < stride) {
+			return;
+		}
+		g_footstepDistance = std::fmod(g_footstepDistance, stride);
+
+		using nu::rcade::FootstepMaterial;
+		const WorldModelMesh* support = nullptr;
+		theWorldMap->groundHeightAt(x, y, &support);
+		auto material = theWorldMap->floorFootstepMaterialAt(x, y);
+		if (support) {
+			material = support->assetName == kDropshipAsset ? FootstepMaterial::Metal : support->footstepMaterial;
+		}
+		const char* name = nullptr;
+		switch (material) {
+		case FootstepMaterial::Silent: return;
+		case FootstepMaterial::Stone: name = "stone"; break;
+		case FootstepMaterial::Tile: name = "tile"; break;
+		case FootstepMaterial::Metal: name = "metal"; break;
+		case FootstepMaterial::Wood: name = "wood"; break;
+		}
+
+		const auto file = std::string("step-") + name + '-' + std::to_string(g_footstepVariant + 1) + ".ogg";
+		g_footstepVariant = (g_footstepVariant + 1) % 3;
+		const auto volume = running ? 62 : 52;
+		if (!playSoundEffectFile(joinPath(currentWorldAssetBaseDir(), "effects/footsteps/" + file), volume)
+			&& !g_bundledFootstepDir.empty()) {
+			playSoundEffectFile(joinPath(g_bundledFootstepDir, file), volume);
 		}
 	}
 
@@ -6610,6 +6683,9 @@ bool SetupWorld(const std::string& worldPath,
 	setBackgroundMusicFromScene(scene, worldDir.empty() ? projectDir : worldDir);
 	loadPlayerStatusHudFrames(worldDir.empty() ? projectDir : worldDir);
 	g_worldFormatVersion = loadResult.version;
+	g_footstepDistance = kInitialFootstepDistance;
+	g_footstepVariant = 0;
+	g_bundledFootstepDir = directoryOf(findBundledDemoFile("effects/footsteps/step-stone-1.ogg"));
 
 	return true;
 }
@@ -6617,31 +6693,22 @@ bool SetupWorld(const std::string& worldPath,
 static
 bool LoadDefaultWorldIntoEngine()
 {
-	std::array<char, MAX_PATH> executablePath{};
-	const auto length = GetModuleFileNameA(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
-	const auto executableDirectory = length > 0 && length < executablePath.size()
-		? directoryOf(executablePath.data()) : std::string{};
-	const auto buildDirectory = executableDirectory.empty() ? std::string{} : executableDirectory + "../";
-	const auto findWorld = [&](const char* relativePath) -> std::string {
-		for (const auto& directory : { executableDirectory, buildDirectory, std::string{} }) {
-			auto path = joinPath(directory, relativePath);
-			const auto attributes = GetFileAttributesA(path.c_str());
-			if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-				return path;
-			}
-		}
-		return {};
-	};
-
-	constexpr auto coastalWorld = "res/worlds/demo_embedded/coastal.world.json";
 	if (g_openGLRenderer) {
-		if (const auto path = findWorld(coastalWorld); !path.empty()) {
+		if (const auto path = findBundledDemoFile("coastal.world.json"); !path.empty()) {
 			return LoadProjectOrWorldIntoEngine(path);
 		}
 	}
 	constexpr auto classicWorld = "res/worlds/demo_embedded/demo.world.json";
-	const auto path = findWorld(classicWorld);
+	const auto path = findBundledDemoFile("demo.world.json");
 	return LoadProjectOrWorldIntoEngine(path.empty() ? classicWorld : path);
+}
+
+static void cancelLandingIntro() noexcept
+{
+	if (g_landingIntro) {
+		g_landingIntro->audioStop.request_stop();
+		g_landingIntro.reset();
+	}
 }
 
 static
@@ -6740,7 +6807,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_virtualClock.reset();
 		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 	}
-	g_landingIntro.reset();
+	cancelLandingIntro();
 	if (loadingDifferentProject && g_openGLRenderer) {
 		const auto asset = readJsonString(worldDocument, "landingIntroModel", {});
 		const auto& models = theWorldMap->getModels();
@@ -6750,6 +6817,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		if (model != models.end()) {
 			g_landingIntro = LandingIntro{ *g_player, static_cast<std::size_t>(model - models.begin()) };
 			auto& intro = *g_landingIntro;
+			intro.dropshipAudio = asset == kDropshipAsset;
 			intro.camera.setCenterProj(1.05);
 			const auto config = worldDocument.find("landingIntroRamp");
 			if (config != worldDocument.end() && config->is_object()) {
@@ -6799,9 +6867,32 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 static void finishLandingIntro()
 {
 	const bool disembark = g_landingIntro->ramp.has_value();
-	g_landingIntro.reset();
+	cancelLandingIntro();
 	if (disembark) {
 		pushEventMessage("Use the rear ramp to reach the rooftop.");
+	}
+}
+
+static void updateLandingIntro(double deltaSeconds)
+{
+	auto& intro = *g_landingIntro;
+	const auto previous = intro.elapsed;
+	intro.elapsed += deltaSeconds;
+	if (intro.dropshipAudio) {
+		const auto stop = intro.audioStop.get_token();
+		if (previous == 0.0) {
+			playWorldSoundEffect("effects/dropship/engine-descent.wav", 68, stop);
+		}
+		if (previous < kLandingDescentSeconds && intro.elapsed >= kLandingDescentSeconds) {
+			playWorldSoundEffect("effects/dropship/touchdown.ogg", 83, stop);
+		}
+		if (intro.ramp && previous < kRampOpeningStart && intro.elapsed >= kRampOpeningStart) {
+			playWorldSoundEffect("effects/dropship/hatch-opening.ogg", 67, stop);
+		}
+	}
+	const auto duration = intro.ramp ? kRampIntroSeconds : 6.5;
+	if (intro.elapsed >= duration) {
+		finishLandingIntro();
 	}
 }
 
@@ -6860,6 +6951,10 @@ static
 void ToggleSoundEffects()
 {
 	g_soundEffectsEnabled = !g_soundEffectsEnabled;
+	if (!g_soundEffectsEnabled && g_landingIntro) {
+		g_landingIntro->audioStop.request_stop();
+		g_landingIntro->audioStop = std::stop_source{};
+	}
 	updateBackgroundMusicMenu();
 }
 
@@ -7158,11 +7253,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
 				g_virtualClock.advance(SimulationClock::stepSeconds);
 				if (g_landingIntro) {
-					g_landingIntro->elapsed += SimulationClock::stepSeconds;
-					const auto duration = g_landingIntro->ramp ? kRampIntroSeconds : 6.5;
-					if (g_landingIntro->elapsed >= duration) {
-						finishLandingIntro();
-					}
+					updateLandingIntro(SimulationClock::stepSeconds);
 					continue;
 				}
 				MovePlayer(SimulationClock::stepSeconds);
@@ -7286,7 +7377,7 @@ bool SwitchToActiveLayer(
 		return false;
 	}
 
-	g_landingIntro.reset();
+	cancelLandingIntro();
 	if (preservePlayerStats) {
 		g_playerCombatStats = previousStats;
 		restorePlayerWeaponUnlockedState(previousWeaponUnlockedByFile);
@@ -7722,6 +7813,7 @@ void MovePlayer(double deltaSeconds)
 		updateSavePointPanelInput();
 		return;
 	}
+	const auto previousPosition = g_player->getPosition();
 
 	// Progressive-turn state, retained across simulation steps.
 	static int turnDir = 0;                 // -1 left, +1 right, 0 idle
@@ -7818,6 +7910,7 @@ void MovePlayer(double deltaSeconds)
 		move_up_down = true;
 		g_playerMovingThisFrame = true;
 	}
+	updateFootsteps(previousPosition, shift_pressed && move_up_down);
 
 	if (pollKey(VK_PRIOR)) {
 		g_player->setSlope(
@@ -8459,6 +8552,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		g_openGLRenderer.reset();
 		g_player.reset();
 		g_activeViewWeapon.reset();
+		cancelLandingIntro();
 		g_sceneSprites.clear();
 		g_backgroundMusicPlayer.stop();
 		DdxDevice::getInstance().releaseObjects();

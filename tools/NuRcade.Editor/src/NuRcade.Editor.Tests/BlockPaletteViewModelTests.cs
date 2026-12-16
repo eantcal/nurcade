@@ -17,6 +17,7 @@ public sealed class BlockPaletteViewModelTests
         viewModel.Name = "Courtyard";
         viewModel.FloorTexture = "floor_moss";
         viewModel.FloorHeight = -128;
+        viewModel.FloorFootstepMaterial = "stone";
         viewModel.CeilingTexture = "ceiling_stone";
         viewModel.CeilingHeight = 768;
         viewModel.HorizonImage = "skyline.bmp";
@@ -25,6 +26,9 @@ public sealed class BlockPaletteViewModelTests
         Assert.IsNotNull(block.Floor);
         Assert.AreEqual("floor_moss", block.Floor.Texture);
         Assert.AreEqual(-128, block.Floor.Height);
+        Assert.AreEqual("stone", block.Floor.FootstepMaterial);
+        viewModel.FloorFootstepMaterial = "auto";
+        Assert.IsNull(block.Floor.FootstepMaterial);
         Assert.IsNotNull(block.Ceiling);
         Assert.AreEqual("ceiling_stone", block.Ceiling.Texture);
         Assert.AreEqual(768, block.Ceiling.Height);

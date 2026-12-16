@@ -274,6 +274,14 @@ Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
 enable movement collision for the courtyard objects. Placed objects default to
 decorative, and the version 2 export reports any solid objects it removes.
 
+### Footsteps
+
+While the player moves, the game chooses a sound from the current floor. In
+the block editor, the selector next to **Floor** can use the texture name
+(`auto`) or set `stone`, `tile`, `metal`, `wood` or `silent`. The equivalent
+JSON field is `floor.footstepMaterial`. An unrecognized texture name uses stone.
+Walkways on the dropship use metal.
+
 ### Point lights
 
 Select a model in **Models**, open its **Point light** settings and enable the

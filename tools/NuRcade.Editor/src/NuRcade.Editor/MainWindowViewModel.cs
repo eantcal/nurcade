@@ -6841,7 +6841,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         if (block.Floor is not null) {
             clone.Floor = new WorldSurface {
                 Texture = block.Floor.Texture,
-                Height = block.Floor.Height
+                Height = block.Floor.Height,
+                FootstepMaterial = block.Floor.FootstepMaterial
             };
         }
 

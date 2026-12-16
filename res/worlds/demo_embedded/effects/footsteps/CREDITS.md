@@ -1,0 +1,5 @@
+# Footstep sound credits
+
+- `step-stone-1.ogg` through `step-stone-3.ogg` use `steps_stone_01.wav` through `steps_stone_03.wav`, and `step-wood-1.ogg` through `step-wood-3.ogg` use `steps_wood_slow_01.wav` through `steps_wood_slow_03.wav`. These recordings by JC Sounds were level-adjusted and encoded as Ogg Vorbis. [Pirate Pack Vol 1 on OpenGameArt](https://opengameart.org/content/jc-sounds-pirate-pack-vol-1) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- `step-tile-1.ogg` through `step-tile-3.ogg` use the subway recordings `03-footstep.ogg`, `04-footstep.ogg` and `06-footstep.ogg` by GboxMikeFozzy, level-adjusted and re-encoded as Ogg Vorbis. [Footsteps on OpenGameArt](https://opengameart.org/content/footsteps-0) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- `step-metal-1.ogg` through `step-metal-3.ogg` use three individual impacts cut from the public MP3 preview of RFCaldas's recording. The excerpts were faded, level-adjusted and encoded as Ogg Vorbis. [Steps boots on metal surface on Freesound](https://freesound.org/people/RFCaldas/sounds/749711/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

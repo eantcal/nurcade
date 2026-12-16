@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <stop_token>
 #include <string>
 
 class SoundEffectPlayer {
@@ -14,5 +15,6 @@ public:
     static bool playOnce(
         const std::string& path,
         int volumePercent = 100,
-        std::string* error = nullptr);
+        std::string* error = nullptr,
+        std::stop_token stop = {});
 };
