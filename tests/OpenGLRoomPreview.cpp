@@ -1270,6 +1270,10 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
     draw("computer-angle", "item_computer", 0.34, settled, front + 0.87);
     draw("medikit-front", "item_medikit", 0.28, settled, front);
     draw("medikit-angle", "item_medikit", 0.28, settled, front + 0.87);
+    draw("toolbox-front", "item_toolbox", 0.32, settled, front);
+    draw("toolbox-angle", "item_toolbox", 0.32, settled, front + 0.87);
+    draw("crate-front", "item_supply_crate", 0.38, settled, front);
+    draw("crate-angle", "item_supply_crate", 0.38, settled, front + 0.87);
     draw("barrel-0-front", "item_hazard_barrel", 0.42, settled, front);
     draw("barrel-1-angle", "item_hazard_barrel", 0.42, settled, front + 0.87);
     draw("barrel-2", "hazard_barrel_debris", 0.48, 0.0, front);
