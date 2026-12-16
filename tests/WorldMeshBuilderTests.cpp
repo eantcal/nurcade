@@ -247,9 +247,16 @@ TEST(WorldMeshBuilderTests, WalksThroughRotatedModelOpeningAndFollowsItsRamp)
     ASSERT_EQ(1u, map.getModels().size());
     ASSERT_TRUE(map.getModels().front().mesh->walkway.has_value());
 
-    EXPECT_NEAR(12.0, map.groundHeightAt(96, 96), 1e-6);
-    EXPECT_NEAR(8.0, map.groundHeightAt(120, 96), 1e-6);
-    EXPECT_NEAR(4.0, map.groundHeightAt(128, 96), 1e-6);
+    const auto* transport = map.getModels().front().mesh.get();
+    const WorldModelMesh* support = nullptr;
+    EXPECT_NEAR(12.0, map.groundHeightAt(96, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(8.0, map.groundHeightAt(120, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(4.0, map.groundHeightAt(128, 96, &support), 1e-6);
+    EXPECT_EQ(transport, support);
+    EXPECT_NEAR(4.0, map.groundHeightAt(144, 96, &support), 1e-6);
+    EXPECT_EQ(nullptr, support);
     EXPECT_FALSE(map.blocksMovement({ 96, 96 }, { 144, 96 }, 8));
     EXPECT_FALSE(map.blocksMovement({ 144, 96 }, { 96, 96 }, 8));
     EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 96, 128 }, 8));

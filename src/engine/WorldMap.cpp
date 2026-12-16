@@ -377,9 +377,10 @@ WorldMap::Point2d WorldMap::ModelWalkwayPlacement::toLocal(Point2d world) const 
 	return { (x * cosine + z * sine) / scale, (-x * sine + z * cosine) / scale };
 }
 
-double WorldMap::groundHeightAt(double x, double y) const noexcept
+double WorldMap::groundHeightAt(double x, double y, const WorldModelMesh** supportingModel) const noexcept
 {
 	auto height = m_hasRampTerrain || !m_modelWalkways.empty() ? floorHeightAt(x, y) : 0.0;
+	const WorldModelMesh* support = nullptr;
 	for (const auto& model : m_modelWalkways) {
 		const auto [localX, localZ] = model.toLocal({ x, y });
 		for (const auto& floor : model.mesh->walkway->floors) {
@@ -390,9 +391,16 @@ double WorldMap::groundHeightAt(double x, double y) const noexcept
 			const auto halfWidth = std::lerp(floor.startHalfWidth, floor.endHalfWidth, fraction);
 			if (std::abs(localX) <= halfWidth) {
 				const auto localHeight = std::lerp(floor.startHeight, floor.endHeight, fraction);
-				height = std::max(height, model.baseHeight + model.scale * localHeight);
+				const auto modelHeight = model.baseHeight + model.scale * localHeight;
+				if (modelHeight >= height) {
+					height = modelHeight;
+					support = model.mesh.get();
+				}
 			}
 		}
+	}
+	if (supportingModel) {
+		*supportingModel = support;
 	}
 	return height;
 }

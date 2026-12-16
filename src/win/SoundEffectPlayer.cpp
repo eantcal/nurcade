@@ -511,8 +511,12 @@ bool playPcmOnce(
     std::vector<BYTE> bytes,
     const WAVEFORMATEX& format,
     int volumePercent,
-    std::string* error)
+    std::string* error,
+    std::stop_token stop = {})
 {
+    if (stop.stop_requested()) {
+        return true;
+    }
     auto playback = std::make_shared<PcmPlayback>();
     playback->bytes = std::move(bytes);
     playback->format = format;
@@ -565,9 +569,12 @@ bool playPcmOnce(
         return false;
     }
 
-    std::thread([playback]() {
-        while ((playback->header.dwFlags & WHDR_DONE) == 0) {
+    std::thread([playback, stop]() {
+        while (!stop.stop_requested() && (playback->header.dwFlags & WHDR_DONE) == 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        if (stop.stop_requested()) {
+            waveOutReset(playback->device);
         }
 
         waveOutUnprepareHeader(
@@ -583,10 +590,14 @@ bool queuePcmSoundPlayback(
     const std::string& path,
     const std::string& extension,
     int volumePercent,
-    std::string* error)
+    std::string* error,
+    std::stop_token stop)
 {
     return queueBackgroundTask(
-        [path, extension, volumePercent]() {
+        [path, extension, volumePercent, stop]() {
+            if (stop.stop_requested()) {
+                return;
+            }
             auto sound = cachedPcmSound(path);
             if (sound == nullptr) {
                 auto decoded = std::make_shared<DecodedPcmSound>();
@@ -600,7 +611,7 @@ bool queuePcmSoundPlayback(
 
             auto bytes = sound->bytes;
             std::string ignoredError;
-            playPcmOnce(std::move(bytes), sound->format, volumePercent, &ignoredError);
+            playPcmOnce(std::move(bytes), sound->format, volumePercent, &ignoredError, stop);
         },
         error);
 }
@@ -622,7 +633,8 @@ bool playVorbisOnce(
 bool SoundEffectPlayer::playOnce(
     const std::string& path,
     int volumePercent,
-    std::string* error)
+    std::string* error,
+    std::stop_token stop)
 {
     if (path.empty()) {
         if (error != nullptr) {
@@ -639,16 +651,20 @@ bool SoundEffectPlayer::playOnce(
     }
 
     const auto extension = lowerExtension(path);
-    if (isOggExtension(extension)) {
-        return queuePcmSoundPlayback(path, extension, volumePercent, error);
-    }
-
-    if (extension == ".mp3"
+    if (isOggExtension(extension)
+        || extension == ".mp3"
         || extension == ".wav"
         || extension == ".wma"
         || extension == ".m4a"
         || extension == ".aac") {
-        return queuePcmSoundPlayback(path, extension, volumePercent, error);
+        return queuePcmSoundPlayback(path, extension, volumePercent, error, stop);
+    }
+
+    if (stop.stop_possible()) {
+        if (error != nullptr) {
+            *error = "This sound effect format does not support cancellation: " + path;
+        }
+        return false;
     }
 
     return queueBackgroundTask(

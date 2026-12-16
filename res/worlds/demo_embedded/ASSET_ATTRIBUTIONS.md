@@ -5,6 +5,8 @@ their original license note next to each copied sound file.
 
 ## Sound Effects
 
+- The [dropship sound credits](effects/dropship/CREDITS.md) cover the landing,
+  hatch and both sets of footsteps.
 - `effects/pickups/bling1.mp3` - key pickup sound. Source:
   https://freesound.org/s/80921/. Copyright: JustinBW @ FreeSound (2009).
   License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0),
