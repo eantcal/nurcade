@@ -1281,6 +1281,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				readFloat(node, "yawDegrees", model.yawDegrees);
 				readFloat(node, "growSeconds", model.growSeconds);
 				model.replacesEffect = readBool(node, "replacesEffect", false);
+				model.debris = readString(node, "debris", {});
 				valid = valid && model.scale > 0.0f && model.growSeconds >= 0.0f;
 				if (const auto asset = readString(node, "asset", {}); valid && !asset.empty()) {
 					model.mesh = loadModel(asset);
@@ -1320,6 +1321,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				return result;
 			}
 			spriteModels.emplace(spriteSet, std::make_shared<const SpriteModel>(std::move(model)));
+		}
+		for (const auto& [spriteSet, model] : spriteModels) {
+			if (!model->debris.empty() && !spriteModels.contains(model->debris)) {
+				result.errors.push_back("Sprite model '" + spriteSet + "' has unknown debris.");
+				return result;
+			}
 		}
 	}
 

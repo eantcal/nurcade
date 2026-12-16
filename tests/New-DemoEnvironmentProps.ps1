@@ -49,11 +49,23 @@ $layout.assets += @(
     },
     @{ name = 'Potted plant'; id = 'potted-plant' },
     @{ name = 'Map computer'; id = 'map-computer' },
-    @{ name = 'Medikit'; id = 'medikit' }
+    @{ name = 'Medikit'; id = 'medikit' },
+    @{
+        name = 'Hazard barrel'
+        id = 'hazard-barrel'
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'hazard-barrel-material'
+            normalTexture = 'hazard-barrel-normal'
+        }
+    }
 )
 $layout.textures += @(
     @{ name = 'Ammo box surface properties'; id = 'ammo-box-material' },
     @{ name = 'Ammo box normal map'; id = 'ammo-box-normal' },
+    @{ name = 'Hazard barrel surface properties'; id = 'hazard-barrel-material' },
+    @{ name = 'Hazard barrel normal map'; id = 'hazard-barrel-normal' },
     @{ name = 'Ash and scorched metal'; id = 'burnt-debris' }
 )
 $entries = @($layout.assets) + @($layout.textures)
@@ -384,7 +396,7 @@ Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json'
 # Sprites always face the camera, but models have a front. Turn these toward the longest clear view.
 foreach ($level in $world.layers) {
     foreach ($item in $level.spriteInstances) {
-        if ($item.spriteSet -notin 'item_computer', 'item_medikit') { continue }
+        if ($item.spriteSet -notin 'item_computer', 'item_medikit', 'item_hazard_barrel') { continue }
         $longest = -1
         foreach ($direction in @(0, 1, 0), @(90, 0, 1), @(180, -1, 0), @(270, 0, -1)) {
             $degrees, $deltaColumn, $deltaRow = $direction

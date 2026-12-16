@@ -8,6 +8,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <string>
 #include <vector>
 
 struct Sprite;
@@ -33,6 +34,7 @@ struct SpriteModel {
     float yawDegrees = 0;
     float growSeconds = 0; // The main mesh rises from the floor over this time.
     bool replacesEffect = false; // As debris, it also replaces the destruction effect sprite.
+    std::string debris; // Optional sprite model left behind instead of the one of the destroyed sprite set.
     std::vector<SpriteModelFragment> fragments;
 
     // Pose within the model, as a column-major matrix. The motion is a pure function of

@@ -6508,6 +6508,10 @@ bool SetupWorld(const std::string& worldPath,
 						false,
 						runtimeInfo.destroyedScaleCells,
 						0.0);
+					const auto model = worldMap->spriteModel(runtimeInfo.spriteSet);
+					if (model && !model->debris.empty()) {
+						sceneSprites.get(runtimeInfo.destroyedSpriteIndex)->model = worldMap->spriteModel(model->debris);
+					}
 				}
 			}
 

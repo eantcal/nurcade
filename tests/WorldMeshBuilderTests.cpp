@@ -130,7 +130,7 @@ TEST(WorldMeshBuilderTests, SpriteModelsStayOutOfTheStaticWorldMesh)
         "modelAssets": {"shard": {"texture": "02", "vertices": [
           [0,0,0,0,1,0,0,0], [1,0,0,0,1,0,1,0], [0,1,1,0,1,0,0,1]
         ], "indices": [0,1,2]}},
-        "spriteModels": {"vase": {"asset": "shard", "scale": 0.5, "growSeconds": 2, "replacesEffect": true, "fragments": [
+        "spriteModels": {"jar": {"asset": "shard", "debris": "vase"}, "vase": {"asset": "shard", "scale": 0.5, "growSeconds": 2, "replacesEffect": true, "fragments": [
           {"asset": "shard", "from": [0,1,0], "to": [2,0.25,0], "axis": [0,2,0], "degrees": 90, "arc": 0.5, "seconds": 2}
         ]}},
         "cells": [["00"]]
@@ -140,6 +140,8 @@ TEST(WorldMeshBuilderTests, SpriteModelsStayOutOfTheStaticWorldMesh)
     ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
     EXPECT_TRUE(map.usesModelTexture(0x02));
     EXPECT_EQ(nullptr, map.spriteModel("other"));
+    ASSERT_NE(nullptr, map.spriteModel("jar"));
+    EXPECT_EQ("vase", map.spriteModel("jar")->debris);
     const auto model = map.spriteModel("vase");
     ASSERT_NE(nullptr, model);
     EXPECT_TRUE(model->replacesEffect);
@@ -169,6 +171,7 @@ TEST(WorldMeshBuilderTests, SpriteModelsStayOutOfTheStaticWorldMesh)
         return !WorldJsonLoader{}.loadFromString(broken, target).success;
     };
     EXPECT_TRUE(rejects("\"axis\": [0,2,0]", "\"axis\": [0,0,0]"));
+    EXPECT_TRUE(rejects("\"debris\": \"vase\"", "\"debris\": \"missing\""));
     EXPECT_TRUE(rejects("\"seconds\": 2}", "\"seconds\": 0}"));
     EXPECT_TRUE(rejects("{\"asset\": \"shard\", \"scale\"", "{\"asset\": \"missing\", \"scale\""));
 }
