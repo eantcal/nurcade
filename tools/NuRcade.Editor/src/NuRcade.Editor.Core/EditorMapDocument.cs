@@ -28,6 +28,7 @@ public sealed class EditorMapDocument
         string.Equals(layer.Id, ActiveLayerId, StringComparison.OrdinalIgnoreCase)) ?? Layers.FirstOrDefault();
     public IReadOnlyList<WorldColumn> ActiveColumns => ActiveLayer is { } layer ? layer.Columns ?? [] : Columns;
     public Dictionary<string, WorldModelAsset> ModelAssets { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, System.Text.Json.JsonElement> SpriteModels { get; } = new(StringComparer.Ordinal);
     public List<WorldModelInstance> Models { get; } = [];
     public IReadOnlyList<WorldModelInstance> ActiveModels => ActiveLayer is { } layer ? layer.Models ?? [] : Models;
     public List<WorldLayerTransition> LayerTransitions { get; } = [];

@@ -157,6 +157,9 @@ public static class LegacyWorldConverter
             if (map.ModelAssets.Count > 0) {
                 world.ModelAssets = new(map.ModelAssets, StringComparer.Ordinal);
             }
+            if (map.SpriteModels.Count > 0) {
+                world.SpriteModels = new(map.SpriteModels, StringComparer.Ordinal);
+            }
             world.LandingIntroModel = map.LandingIntroModel;
             world.LandingIntroRamp = map.LandingIntroRamp;
         }
@@ -165,7 +168,7 @@ public static class LegacyWorldConverter
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Columns.Count > 0 || map.Models.Count > 0 || map.ModelAssets.Count > 0 || map.SolarSkyMask is not null
+        map.Columns.Count > 0 || map.Models.Count > 0 || map.ModelAssets.Count > 0 || map.SpriteModels.Count > 0 || map.SolarSkyMask is not null
         || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 } || layer.SolarSkyMask is not null)
         || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 }
             || block.Walls.Any(wall => wall.Footprint is not null))
@@ -213,6 +216,9 @@ public static class LegacyWorldConverter
         map.StartLayerId = world.StartLayer ?? map.ActiveLayerId;
         foreach (var (name, asset) in world.ModelAssets ?? []) {
             map.ModelAssets.Add(name, asset);
+        }
+        foreach (var (spriteSet, model) in world.SpriteModels ?? []) {
+            map.SpriteModels.Add(spriteSet, model);
         }
         if (world.Models is { } models) {
             map.Models.AddRange(models.Select(model => model with { }));

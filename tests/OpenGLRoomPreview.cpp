@@ -9,7 +9,10 @@
 #include "RaycastEngine.h"
 #include "RenderSceneView.h"
 #include "ViewWeapon.h"
+#include "WinTextureLoader.h"
 #include "WorldJsonLoader.h"
+
+#include <nlohmann/json.hpp>
 
 #include <windows.h>
 #include <wincodec.h>
@@ -22,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <stdexcept>
@@ -1204,11 +1208,72 @@ void renderLayeredWalls(const std::filesystem::path& directory)
     std::cout << "Verified layered glass, sprite occlusion, and raised walls.\n";
 }
 
+// Draws every breakable object of a world intact, breaking apart, and settled on the floor.
+void renderBreakables(const std::filesystem::path& world, const std::filesystem::path& directory)
+{
+    std::ifstream file(world);
+    auto document = nlohmann::json::parse(file);
+    auto& textures = document["textures"];
+    const nlohmann::json room = {
+        { "format", "nurcade.world" }, { "version", 3 },
+        { "grid", { { "columns", 5 }, { "rows", 5 }, { "cellWidth", 512 }, { "cellDepth", 512 }, { "defaultWallHeight", 512 } } },
+        { "textures", textures },
+        { "blocks", { { "00", { { "floor", { { "texture", "97" }, { "height", 0 } } } } } } },
+        { "modelAssets", document["modelAssets"] }, { "spriteModels", document["spriteModels"] },
+        { "cells", nlohmann::json(5, nlohmann::json(5, "00")) }
+    };
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(room.dump(), map);
+    if (!loaded.success) {
+        throw std::runtime_error(loaded.errors.front());
+    }
+    for (const auto& [id, texture] : textures.items()) {
+        const auto key = static_cast<MapCell::TextureKey>(std::stoi(id, nullptr, 16));
+        if (id == "97" || map.usesModelTexture(key)) {
+            map.applyTexture(key, loadTextureFromFile((world.parent_path() / texture["file"].get<std::string>()).string(), 0, 0));
+        }
+    }
+
+    Player camera(0, 0, 90, kWidth, kHeight);
+    camera.setPos({ 1280.0, 1792.0 });
+    camera.setAlpha(static_cast<int>(camera.deg360() * 3 / 4) - camera.degHalfVisual());
+    OpenGLRenderer renderer(kOpaqueRoomProjectionScale * 8);
+    std::filesystem::create_directories(directory);
+    const auto draw = [&](const char* name, const char* spriteSet, double scale, double time) {
+        std::array<Sprite, 1> sprites;
+        auto& sprite = sprites.front();
+        sprite.x = 1280.0;
+        sprite.y = 1152.0;
+        sprite.scale = 512.0 * scale;
+        sprite.model = map.spriteModel(spriteSet);
+        sprite.modelTimeSeconds = time;
+        if (!sprite.model) {
+            throw std::runtime_error(std::string("No sprite model for ") + spriteSet);
+        }
+        const auto& frame = renderer.render({ camera, map, sprites }, kWidth, kHeight);
+        writePng(directory / (std::string(name) + ".png"), frame.width(), frame.height(), frame.pixels());
+    };
+    constexpr auto settled = std::numeric_limits<double>::infinity();
+    draw("plant-0-intact", "item_potted_plant", 0.54, settled);
+    draw("plant-1", "broken_vase_256", 0.58, 0.0);
+    draw("plant-2", "broken_vase_256", 0.58, 0.2);
+    draw("plant-3", "broken_vase_256", 0.58, 0.45);
+    draw("plant-4-settled", "broken_vase_256", 0.58, settled);
+    draw("ammo-0-intact", "item_ammo_box", 0.3, settled);
+    draw("ammo-1", "ash_pile", 0.48, 0.15);
+    draw("ammo-2", "ash_pile", 0.48, 0.45);
+    draw("ammo-3-settled", "ash_pile", 0.48, settled);
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t* argv[])
 {
     try {
+        if (argc == 4 && std::wstring_view(argv[1]) == L"--breakables") {
+            renderBreakables(argv[2], argv[3]);
+            return 0;
+        }
         if (argc == 3 && std::wstring_view(argv[1]) == L"--cutout") {
             renderCutoutRoom(argv[2]);
             return 0;
@@ -1234,7 +1299,7 @@ int wmain(int argc, wchar_t* argv[])
         }
         if (argc > 2 || (argc == 2 && std::wstring_view(argv[1]).starts_with(L"--"))) {
             throw std::invalid_argument("Usage: nuRCADEOpenGLPreview "
-                "[output.png | --cutout output.png | --glass output.png | --layers directory | --export-room directory]");
+                "[output.png | --cutout output.png | --glass output.png | --layers directory | --export-room directory | --breakables world.json directory]");
         }
 
         verifySolidDiagonalWall();

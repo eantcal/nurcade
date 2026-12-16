@@ -24,6 +24,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <numbers>
 #include <stdexcept>
 #include <unordered_map>
@@ -1062,6 +1064,7 @@ struct OpenGLRenderer::Impl {
     daylight::Vec3 solarBoundsCenter{};
     daylight::Vec3 solarBoundsHalfExtents{};
     std::array<float, 16> solarToClip{};
+    std::map<const WorldModelMesh*, WorldMeshSurface> spriteMeshes;
     std::optional<int> cachedSolarMinute;
     bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
@@ -1216,6 +1219,36 @@ struct OpenGLRenderer::Impl {
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
+    // Sprite models share the world's static buffers. They have no world surface, so
+    // only visible sprites draw them and the cached shadow maps do not include them.
+    void appendSpriteModels(const WorldMap& map, WorldMesh& mesh)
+    {
+        spriteMeshes.clear();
+        const auto append = [&](const std::shared_ptr<const WorldModelMesh>& asset) {
+            if (!asset || spriteMeshes.contains(asset.get())) {
+                return;
+            }
+            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            const auto firstIndex = mesh.indices.size();
+            for (const auto& [position, normal, uv] : asset->vertices) {
+                const auto light = 0.68f + 0.32f * std::clamp(
+                    -0.45f * normal[0] + 0.8f * normal[1] - 0.4f * normal[2], 0.0f, 1.0f);
+                mesh.vertices.push_back({ position[0], position[1], position[2], uv[0], uv[1], light });
+            }
+            for (const auto index : asset->indices) {
+                mesh.indices.push_back(base + index);
+            }
+            spriteMeshes.emplace(asset.get(),
+                WorldMeshSurface{ asset->textureKey, firstIndex, false, {}, asset->indices.size() });
+        };
+        for (const auto& [spriteSet, model] : map.getSpriteModels()) {
+            append(model->mesh);
+            for (const auto& fragment : model->fragments) {
+                append(fragment.mesh);
+            }
+        }
+    }
+
     void uploadWorld(const WorldMap& map)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
@@ -1229,6 +1262,7 @@ struct OpenGLRenderer::Impl {
             solarBoundsCenter = { map.getMaxX() * 0.5f, (bottom + top) * 0.5f, map.getMaxY() * 0.5f };
             solarBoundsHalfExtents = { solarBoundsCenter[0], (top - bottom) * 0.5f, solarBoundsCenter[2] };
         }
+        appendSpriteModels(map, mesh);
         resources.clearTextures();
         gl.bindVertexArray(resources.vertexArray);
         gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
@@ -1546,6 +1580,79 @@ struct OpenGLRenderer::Impl {
         glDrawArrays(GL_TRIANGLE_STRIP, 0, static_cast<GLsizei>(corners.size()));
     }
 
+    void applyModelMaterial(
+        const WorldMap& map, const WorldModelMesh& mesh, DrawMaterial& material, bool reflections)
+    {
+        const auto& pbr = mesh.material;
+        if (!pbr) {
+            return;
+        }
+        const auto* packed = pbr->metallicRoughnessTexture ? loadWorldTexture(resources, map, pbr->metallicRoughnessTexture) : nullptr;
+        const auto* normal = pbr->normalTexture ? loadWorldTexture(resources, map, pbr->normalTexture) : nullptr;
+        material.pbr = { pbr->metallic, pbr->roughness, packed ? 1.0f : 0.0f, normal ? 1.0f : 0.0f };
+        material.panoramaReflection = reflections ? pbr->panoramaReflection : 0.0f;
+        material.metallicRoughness = packed ? packed->name : 0;
+        material.normal = normal ? normal->name : 0;
+    }
+
+    void drawSpriteModels(const RenderSceneView& scene, bool reflections)
+    {
+        gl.bindVertexArray(resources.vertexArray);
+        bool drawn = false;
+        for (const auto& sprite : scene.sprites) {
+            if (!sprite.visible || sprite.scale <= 0.0 || !sprite.model) {
+                continue;
+            }
+            const auto& model = *sprite.model;
+            const auto size = static_cast<float>(sprite.scale) * model.scale;
+            const auto yaw = static_cast<float>(sprite.facingRadians) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
+            const auto c = std::cos(yaw) * size;
+            const auto s = std::sin(yaw) * size;
+            const auto ground = sprite.followsGround ? scene.map.groundHeightAt(sprite.x, sprite.y) : 0.0;
+            const std::array<float, 16> placement{
+                c, 0, s, 0,
+                0, size, 0, 0,
+                -s, 0, c, 0,
+                static_cast<float>(sprite.x), static_cast<float>(sprite.verticalOffset + ground),
+                static_cast<float>(sprite.y), 1
+            };
+            const auto draw = [&](const WorldModelMesh& mesh, const std::array<float, 16>& transform) {
+                const auto surface = spriteMeshes.find(&mesh);
+                const auto* texture = surface == spriteMeshes.end()
+                    ? nullptr : loadWorldTexture(resources, scene.map, mesh.textureKey);
+                if (!texture) {
+                    return;
+                }
+                auto material = makeMaterial(*texture, false, nullptr, ShadingDistance::Wall);
+                applyModelMaterial(scene.map, mesh, material, reflections);
+                bindMaterial(material);
+                gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, transform.data());
+                drawSurface(surface->second);
+                drawn = true;
+            };
+            if (const auto growth = model.growth(sprite.modelTimeSeconds); model.mesh && growth > 0.0f) {
+                auto transform = placement;
+                transform[5] *= growth;
+                draw(*model.mesh, transform);
+            }
+            for (const auto& fragment : model.fragments) {
+                const auto local = SpriteModel::fragmentTransform(fragment, sprite.modelTimeSeconds);
+                std::array<float, 16> transform{};
+                for (std::size_t column = 0; column < 4; ++column) {
+                    for (std::size_t row = 0; row < 4; ++row) {
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            transform[column * 4 + row] += placement[i * 4 + row] * local[column * 4 + i];
+                        }
+                    }
+                }
+                draw(*fragment.mesh, transform);
+            }
+        }
+        if (drawn) {
+            gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
+        }
+    }
+
     void drawSprites(
         const RenderSceneView& scene, std::pair<float, float> heading, std::vector<BlendedDraw>& blended)
     {
@@ -1558,7 +1665,7 @@ struct OpenGLRenderer::Impl {
         const auto [forwardX, forwardZ] = heading;
 
         for (const auto& sprite : scene.sprites) {
-            if (!sprite.visible || sprite.scale <= 0.0) {
+            if (!sprite.visible || sprite.scale <= 0.0 || sprite.model) {
                 continue;
             }
 
@@ -1704,14 +1811,7 @@ struct OpenGLRenderer::Impl {
                 : nullptr;
             auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             if (quad.modelIndex) {
-                if (const auto& pbr = scene.map.getModels()[*quad.modelIndex].mesh->material) {
-                    const auto* packed = pbr->metallicRoughnessTexture ? loadWorldTexture(resources, scene.map, pbr->metallicRoughnessTexture) : nullptr;
-                    const auto* normal = pbr->normalTexture ? loadWorldTexture(resources, scene.map, pbr->normalTexture) : nullptr;
-                    material.pbr = { pbr->metallic, pbr->roughness, packed ? 1.0f : 0.0f, normal ? 1.0f : 0.0f };
-                    material.panoramaReflection = reflectionPanorama ? pbr->panoramaReflection : 0.0f;
-                    material.metallicRoughness = packed ? packed->name : 0;
-                    material.normal = normal ? normal->name : 0;
-                }
+                applyModelMaterial(scene.map, *scene.map.getModels()[*quad.modelIndex].mesh, material, reflectionPanorama);
             }
             bindMaterial(material);
             const auto* pose = findPose(scene, quad);
@@ -1727,6 +1827,7 @@ struct OpenGLRenderer::Impl {
             }
         }
 
+        drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);

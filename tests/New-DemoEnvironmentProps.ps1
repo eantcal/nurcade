@@ -34,6 +34,26 @@ if ($LandingIntro) {
 if ($SolarPreview) {
     $layout.textures += @{ name = 'Coastal sky and water mask'; id = 'coastal-sky-mask' }
 }
+# Breakable objects replace their sprites with meshes, flying pieces and settled debris.
+$breakables = Get-Content -LiteralPath (Join-Path $fixtures 'sprite-models.json') -Raw | ConvertFrom-Json -AsHashtable
+$layout.assets += @(
+    @{
+        name = 'Ammo box'
+        id = 'ammo-box'
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'ammo-box-material'
+            normalTexture = 'ammo-box-normal'
+        }
+    },
+    @{ name = 'Potted plant'; id = 'potted-plant' }
+)
+$layout.textures += @(
+    @{ name = 'Ammo box surface properties'; id = 'ammo-box-material' },
+    @{ name = 'Ammo box normal map'; id = 'ammo-box-normal' },
+    @{ name = 'Ash and scorched metal'; id = 'burnt-debris' }
+)
 $entries = @($layout.assets) + @($layout.textures)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
@@ -69,6 +89,12 @@ foreach ($entry in $layout.assets) {
     }
     $world.modelAssets[$entry.name] = $mesh
 }
+foreach ($name in $breakables.assets.Keys) {
+    $mesh = $breakables.assets[$name]
+    $mesh.texture = $textureKeys[$mesh.texture]
+    $world.modelAssets[$name] = $mesh
+}
+$world.spriteModels = $breakables.spriteModels
 
 Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
 . (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')

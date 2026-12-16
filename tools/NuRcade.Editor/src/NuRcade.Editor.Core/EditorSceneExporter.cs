@@ -249,6 +249,9 @@ public static class EditorSceneExporter
         foreach (var (name, asset) in document.ModelAssets) {
             clone.ModelAssets.Add(name, asset);
         }
+        foreach (var (spriteSet, model) in document.SpriteModels) {
+            clone.SpriteModels.Add(spriteSet, model);
+        }
 
         foreach (var row in document.Rows) {
             var clonedRow = new List<EditorMapCell>();

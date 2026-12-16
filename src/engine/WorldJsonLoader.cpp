@@ -1172,6 +1172,52 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		return result;
 	}
 	std::map<std::string, std::shared_ptr<const WorldModelMesh>> loadedModels;
+	const auto loadModel = [&](const std::string& name) -> std::shared_ptr<const WorldModelMesh> {
+		if (const auto loaded = loadedModels.find(name); loaded != loadedModels.end()) {
+			return loaded->second;
+		}
+		const auto* asset = modelAssets != document.end() && modelAssets->contains(name)
+			? &(*modelAssets)[name] : nullptr;
+		auto parsed = asset ? readModelMesh(*asset) : nullptr;
+		if (!parsed || !tryParseHexByte(readString(*asset, "texture", {}), parsed->textureKey)
+			|| !isMappedOpaqueTexture(parsed->textureKey)) {
+			result.errors.push_back("Model asset '" + name + "' has invalid geometry or texture.");
+			return nullptr;
+		}
+		if (const auto config = asset->find("material"); config != asset->end() && !config->is_null()) {
+			WorldModelMaterial material;
+			const auto readFactor = [&](const char* key, float& value) {
+				const auto field = config->find(key);
+				if (field == config->end()) return true;
+				if (!field->is_number()) return false;
+				value = field->get<float>();
+				return value >= 0.0f && value <= 1.0f;
+			};
+			const auto readMap = [&](const char* key, MapCell::TextureKey& value) {
+				const auto field = config->find(key);
+				return field == config->end() || field->is_null()
+					|| (field->is_string() && tryParseHexByte(field->get<std::string>(), value)
+						&& isMappedOpaqueTexture(value));
+			};
+			if (!config->is_object() || !readFactor("metallic", material.metallic)
+				|| !readFactor("roughness", material.roughness)
+				|| !readFactor("panoramaReflection", material.panoramaReflection)
+				|| !readMap("metallicRoughnessTexture", material.metallicRoughnessTexture)
+				|| !readMap("normalTexture", material.normalTexture)) {
+				result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");
+				return nullptr;
+			}
+			parsed->material = material;
+		}
+		if (const auto walkway = asset->find("walkway"); walkway != asset->end()) {
+			if (!readModelWalkway(*walkway, parsed->walkway.emplace())) {
+				result.errors.push_back("Model asset '" + name + "' has an invalid walkway.");
+				return nullptr;
+			}
+		}
+		parsed->assetName = name;
+		return loadedModels.emplace(name, std::move(parsed)).first->second;
+	};
 	if (modelInstances != worldNode.end()) {
 		for (const auto& instance : *modelInstances) {
 			const auto name = readString(instance, "asset", {});
@@ -1190,49 +1236,9 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				result.errors.push_back("Invalid model placement or transform.");
 				return result;
 			}
-			auto mesh = loadedModels.find(name);
-			if (mesh == loadedModels.end()) {
-				const auto* asset = modelAssets != document.end() && modelAssets->contains(name)
-					? &(*modelAssets)[name] : nullptr;
-				auto parsed = asset ? readModelMesh(*asset) : nullptr;
-				if (!parsed || !tryParseHexByte(readString(*asset, "texture", {}), parsed->textureKey)
-					|| !isMappedOpaqueTexture(parsed->textureKey)) {
-					result.errors.push_back("Model asset '" + name + "' has invalid geometry or texture.");
-					return result;
-				}
-				if (const auto config = asset->find("material"); config != asset->end() && !config->is_null()) {
-					WorldModelMaterial material;
-					const auto readFactor = [&](const char* key, float& value) {
-						const auto field = config->find(key);
-						if (field == config->end()) return true;
-						if (!field->is_number()) return false;
-						value = field->get<float>();
-						return value >= 0.0f && value <= 1.0f;
-					};
-					const auto readMap = [&](const char* key, MapCell::TextureKey& value) {
-						const auto field = config->find(key);
-						return field == config->end() || field->is_null()
-							|| (field->is_string() && tryParseHexByte(field->get<std::string>(), value)
-								&& isMappedOpaqueTexture(value));
-					};
-					if (!config->is_object() || !readFactor("metallic", material.metallic)
-						|| !readFactor("roughness", material.roughness)
-						|| !readFactor("panoramaReflection", material.panoramaReflection)
-						|| !readMap("metallicRoughnessTexture", material.metallicRoughnessTexture)
-						|| !readMap("normalTexture", material.normalTexture)) {
-						result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");
-						return result;
-					}
-					parsed->material = material;
-				}
-				if (const auto walkway = asset->find("walkway"); walkway != asset->end()) {
-					if (!readModelWalkway(*walkway, parsed->walkway.emplace())) {
-						result.errors.push_back("Model asset '" + name + "' has an invalid walkway.");
-						return result;
-					}
-				}
-				parsed->assetName = name;
-				mesh = loadedModels.emplace(name, std::move(parsed)).first;
+			const auto mesh = loadModel(name);
+			if (!mesh) {
+				return result;
 			}
 			std::optional<WorldModelLight> light;
 			if (const auto config = instance.find("light"); config != instance.end() && !config->is_null()
@@ -1240,8 +1246,80 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				result.errors.push_back("Model '" + name + "' has an invalid point light.");
 				return result;
 			}
-			models.push_back({ mesh->second, x * cellWidth, y * cellDepth, yaw, height,
+			models.push_back({ mesh, x * cellWidth, y * cellDepth, yaw, height,
 				readBool(instance, "collision", false), light, elevation });
+		}
+	}
+
+	WorldMap::SpriteModels spriteModels;
+	if (const auto config = document.find("spriteModels"); config != document.end() && !config->is_null()) {
+		if (!config->is_object() || result.version != 3) {
+			result.errors.push_back("Sprite models must be an object and require version 3.");
+			return result;
+		}
+		for (const auto& [spriteSet, node] : config->items()) {
+			SpriteModel model;
+			bool valid = node.is_object();
+			const auto readFloat = [&valid](const nlohmann::json& source, const char* key, float& value) {
+				if (const auto field = source.find(key); field != source.end()) {
+					valid = valid && field->is_number();
+					value = valid ? field->get<float>() : value;
+					valid = valid && std::isfinite(value);
+				}
+			};
+			const auto readPoint = [&valid](const nlohmann::json& source, const char* key, std::array<float, 3>& value) {
+				const auto field = source.find(key);
+				valid = valid && field != source.end() && field->is_array() && field->size() == value.size();
+				for (std::size_t i = 0; valid && i < value.size(); ++i) {
+					valid = (*field)[i].is_number();
+					value[i] = valid ? (*field)[i].get<float>() : 0.0f;
+					valid = valid && std::isfinite(value[i]);
+				}
+			};
+			if (valid) {
+				readFloat(node, "scale", model.scale);
+				readFloat(node, "yawDegrees", model.yawDegrees);
+				readFloat(node, "growSeconds", model.growSeconds);
+				model.replacesEffect = readBool(node, "replacesEffect", false);
+				valid = valid && model.scale > 0.0f && model.growSeconds >= 0.0f;
+				if (const auto asset = readString(node, "asset", {}); valid && !asset.empty()) {
+					model.mesh = loadModel(asset);
+					valid = model.mesh != nullptr;
+				}
+			}
+			const auto fragments = valid ? node.find("fragments") : node.end();
+			if (valid && fragments != node.end()) {
+				valid = fragments->is_array();
+				for (std::size_t i = 0; valid && i < fragments->size(); ++i) {
+					const auto& entry = (*fragments)[i];
+					valid = entry.is_object();
+					if (!valid) {
+						break;
+					}
+					SpriteModelFragment fragment;
+					readPoint(entry, "from", fragment.from);
+					readPoint(entry, "to", fragment.to);
+					readPoint(entry, "axis", fragment.axis);
+					readFloat(entry, "degrees", fragment.degrees);
+					readFloat(entry, "arc", fragment.arc);
+					readFloat(entry, "seconds", fragment.seconds);
+					const auto length = std::hypot(fragment.axis[0], fragment.axis[1], fragment.axis[2]);
+					valid = valid && length > 0.0f && fragment.arc >= 0.0f && fragment.seconds > 0.0f;
+					if (valid) {
+						for (auto& component : fragment.axis) {
+							component /= length;
+						}
+						fragment.mesh = loadModel(readString(entry, "asset", {}));
+						valid = fragment.mesh != nullptr;
+						model.fragments.push_back(std::move(fragment));
+					}
+				}
+			}
+			if (!valid || (!model.mesh && model.fragments.empty())) {
+				result.errors.push_back("Sprite model '" + spriteSet + "' is invalid.");
+				return result;
+			}
+			spriteModels.emplace(spriteSet, std::make_shared<const SpriteModel>(std::move(model)));
 		}
 	}
 
@@ -1269,6 +1347,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		}
 	}
 	target.setModels(std::move(models));
+	target.setSpriteModels(std::move(spriteModels));
 
 	result.success = result.errors.empty();
 	return result;
