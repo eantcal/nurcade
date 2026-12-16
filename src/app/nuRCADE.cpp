@@ -53,6 +53,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "ActorSystem.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
+#include "VirtualClock.h"
 #include "Player.h"
 #include "RaycastEngine.h"
 #include "RenderSceneView.h"
@@ -215,7 +216,7 @@ static std::optional<LandingIntro> g_landingIntro;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
 OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
-static OpenGLSolarTime g_solarTime = OpenGLSolarTime::Morning;
+static VirtualClock g_virtualClock;
 SpriteCollection g_sceneSprites;
 ActorSystem g_actorSystem;
 std::vector<SpriteActor> g_spriteActors;
@@ -4806,6 +4807,7 @@ namespace {
 				{ left, diagnosticTop, left + panelWidth, diagnosticTop + lineHeight },
 				performance, labelColor);
 		}
+		LONG clockTop = top;
 		if (g_minimapUnlocked) {
 			const auto size = (std::min)(panelWidth, std::clamp(height / 6, 90, 180));
 			const auto clip = SaveDC(hdc);
@@ -4814,7 +4816,10 @@ namespace {
 				drawRuntimeMinimap(hdc, right - size, top, size);
 				RestoreDC(hdc, clip);
 			}
+			clockTop += size + 4;
 		}
+		drawOverlayLabel(hdc, { right - panelWidth, clockTop, right, clockTop + lineHeight },
+			"TIME " + g_virtualClock.text(), labelColor, true);
 
 		const auto energy = formatDouble(g_playerCombatStats.health, 0)
 			+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0);
@@ -5288,6 +5293,9 @@ namespace {
 				g_pendingLayerTransition.active ? RGB(255, 190, 72) : RGB(230, 230, 230));
 			cursorY += lineStep;
 		}
+
+		drawTextLine(hdc, contentLeft, cursorY, "TIME " + g_virtualClock.text(), RGB(230, 230, 230));
+		cursorY += lineStep;
 
 		drawElevatorSelectionPanel(hdc, viewport);
 		drawSavePointPanel(hdc, viewport);
@@ -6561,7 +6569,7 @@ bool SetupWorld(const std::string& worldPath,
 	g_sceneLighting = scene
 		? OpenGLLighting{ scene->brightness, (std::max)(1.0, scene->depthShading) }
 		: OpenGLLighting{ 1.0, 100.0 };
-	g_sceneLighting.solarTime = g_solarTime;
+	g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 	g_softwareRenderer.reset();
 	if (g_openGLRenderer) {
 		g_openGLRenderer->invalidateWorld();
@@ -6591,7 +6599,31 @@ bool SetupWorld(const std::string& worldPath,
 static
 bool LoadDefaultWorldIntoEngine()
 {
-	return LoadProjectOrWorldIntoEngine("res/worlds/demo_embedded/demo.world.json");
+	std::array<char, MAX_PATH> executablePath{};
+	const auto length = GetModuleFileNameA(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+	const auto executableDirectory = length > 0 && length < executablePath.size()
+		? directoryOf(executablePath.data()) : std::string{};
+	const auto buildDirectory = executableDirectory.empty() ? std::string{} : executableDirectory + "../";
+	const auto findWorld = [&](const char* relativePath) -> std::string {
+		for (const auto& directory : { executableDirectory, buildDirectory, std::string{} }) {
+			auto path = joinPath(directory, relativePath);
+			const auto attributes = GetFileAttributesA(path.c_str());
+			if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+				return path;
+			}
+		}
+		return {};
+	};
+
+	constexpr auto coastalWorld = "res/worlds/demo_embedded/coastal.world.json";
+	if (g_openGLRenderer) {
+		if (const auto path = findWorld(coastalWorld); !path.empty()) {
+			return LoadProjectOrWorldIntoEngine(path);
+		}
+	}
+	constexpr auto classicWorld = "res/worlds/demo_embedded/demo.world.json";
+	const auto path = findWorld(classicWorld);
+	return LoadProjectOrWorldIntoEngine(path.empty() ? classicWorld : path);
 }
 
 static
@@ -6686,6 +6718,10 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		return false;
 	}
 
+	if (loadingDifferentProject) {
+		g_virtualClock.reset();
+		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
+	}
 	g_landingIntro.reset();
 	if (loadingDifferentProject && g_openGLRenderer) {
 		const auto asset = readJsonString(worldDocument, "landingIntroModel", {});
@@ -7102,6 +7138,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			const auto updateBegin = Clock::now();
 			const auto steps = simulation.advance(interFrameMs / 1000.0);
 			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
+				g_virtualClock.advance(SimulationClock::stepSeconds);
 				if (g_landingIntro) {
 					g_landingIntro->elapsed += SimulationClock::stepSeconds;
 					const auto duration = g_landingIntro->ramp ? kRampIntroSeconds : 6.5;
@@ -7113,6 +7150,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 				MovePlayer(SimulationClock::stepSeconds);
 				UpdateActors(SimulationClock::stepSeconds);
 			}
+			g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 			emaUpdate(g_frameStats.updateMs, Ms(Clock::now() - updateBegin).count());
 
 			try {
@@ -8334,11 +8372,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case VK_F4:
 			if (g_openGLRenderer && theWorldMap && theWorldMap->solarSkyMask()
 				&& (HIWORD(lParam) & KF_REPEAT) == 0) {
-				constexpr std::array times{ OpenGLSolarTime::Morning, OpenGLSolarTime::Noon, OpenGLSolarTime::Sunset };
+				// Jump the game clock to the next of morning, noon and sunset; time keeps running from there.
+				constexpr std::array hours{ 8.0, 12.0, 18.0 };
 				constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
-				const auto choice = (static_cast<std::size_t>(g_solarTime) + 1) % times.size();
-				g_solarTime = times[choice];
-				g_sceneLighting.solarTime = g_solarTime;
+				const auto next = std::find_if(hours.begin(), hours.end(),
+					[](double hour) { return hour > g_virtualClock.hours() + 1e-6; });
+				const auto choice = next == hours.end() ? 0 : static_cast<std::size_t>(next - hours.begin());
+				g_virtualClock.setHour(hours[choice]);
+				g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 				pushEventMessage(labels[choice]);
 			}
 			return 0L;

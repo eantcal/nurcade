@@ -286,6 +286,16 @@ when the level is loaded. The editor shows the light in the 3D Map View.
 
 ### Furnished demo levels
 
+With PowerShell 7 (`pwsh`) on `PATH`, building the player generates the coastal
+demo in the build tree and includes it in the installer. Launch the OpenGL
+player without a map to start with the dropship landing on the roof. Enter
+skips the intro. `--renderer=software` starts the classic demo, which remains
+available as `res/worlds/demo_embedded/demo.world.json`.
+
+The HUD shows the game's time of day. It starts at 08:00 and advances one game
+minute every five seconds of play. On the rooftop, F4 jumps to the next of
+08:00, 12:00 and 18:00. The clock continues from that time.
+
 Run the following in PowerShell 7 from the repository root to generate the
 furnished version 3 demo and play it in OpenGL. The output directory must be new.
 

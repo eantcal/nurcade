@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include "OpenGLRenderer.h"
-
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -19,24 +17,47 @@ struct Sun {
     Vec3 ambient;
 };
 
-inline Sun preset(OpenGLSolarTime time)
+// Sun for a local time of day in hours. 08:00, 12:00 and 18:00 are the original
+// morning, noon and sunset presets; other times interpolate between keyframes.
+// After twilight the direction is still defined, with only cool ambient light.
+inline Sun at(double hours)
 {
     constexpr float radians = std::numbers::pi_v<float> / 180.0f;
-    struct Hour {
-        float azimuth, elevation;
+    struct Key {
+        float hour, azimuth, elevation;
         Vec3 direct, ambient;
     };
-    constexpr std::array hours{
-        Hour{ 130, 23, { 0.79f, 0.66f, 0.51f }, { 0.61f, 0.67f, 0.77f } },
-        Hour{ 202, 61, { 0.80f, 0.78f, 0.73f }, { 0.69f, 0.75f, 0.83f } },
-        Hour{ 263, 7, { 1.1f, 0.71f, 0.39f }, { 0.48f, 0.52f, 0.64f } },
+    // Azimuth keeps increasing through the night so interpolation never wraps backwards.
+    constexpr std::array keys{
+        Key{ 6, 95, 3, { 0.45f, 0.30f, 0.22f }, { 0.40f, 0.42f, 0.52f } },
+        Key{ 8, 130, 23, { 0.79f, 0.66f, 0.51f }, { 0.61f, 0.67f, 0.77f } },
+        Key{ 12, 202, 61, { 0.80f, 0.78f, 0.73f }, { 0.69f, 0.75f, 0.83f } },
+        Key{ 18, 263, 7, { 1.1f, 0.71f, 0.39f }, { 0.48f, 0.52f, 0.64f } },
+        Key{ 20, 280, 3, { 0.20f, 0.14f, 0.14f }, { 0.24f, 0.26f, 0.36f } },
+        Key{ 22, 320, 3, {}, { 0.16f, 0.18f, 0.28f } },
+        Key{ 28, 420, 3, {}, { 0.16f, 0.18f, 0.28f } },
+        Key{ 30, 455, 3, { 0.45f, 0.30f, 0.22f }, { 0.40f, 0.42f, 0.52f } },
     };
-    const auto& hour = hours[static_cast<std::size_t>(time)];
-    const float azimuth = hour.azimuth * radians;
-    const float elevation = hour.elevation * radians;
+    auto hour = static_cast<float>(std::fmod(std::fmod(hours, 24.0) + 24.0, 24.0));
+    if (hour < keys.front().hour) {
+        hour += 24.0f;
+    }
+    std::size_t next = 1;
+    while (next + 1 < keys.size() && hour > keys[next].hour) {
+        ++next;
+    }
+    const auto& a = keys[next - 1];
+    const auto& b = keys[next];
+    const float t = (hour - a.hour) / (b.hour - a.hour);
+    const auto mix = [t](float x, float y) { return x + (y - x) * t; };
+    const auto mix3 = [&](const Vec3& x, const Vec3& y) {
+        return Vec3{ mix(x[0], y[0]), mix(x[1], y[1]), mix(x[2], y[2]) };
+    };
+    const float azimuth = mix(a.azimuth, b.azimuth) * radians;
+    const float elevation = mix(a.elevation, b.elevation) * radians;
     const float horizontal = std::cos(elevation);
     return { { horizontal * std::cos(azimuth), std::sin(elevation), horizontal * std::sin(azimuth) },
-        hour.direct, hour.ambient };
+        mix3(a.direct, b.direct), mix3(a.ambient, b.ambient) };
 }
 
 inline std::array<float, 16> shadowMatrix(const Vec3& sun, const Vec3& center, const Vec3& halfExtents)
@@ -90,6 +111,8 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     float solarElevation = sunDirection.y;
     float twilight = 1.0 - smoothstep(0.08, 0.45, solarElevation);
     foreground *= mix(vec3(1.13, 1.15, 1.17), vec3(0.83, 0.84, 0.90), twilight);
+    float daylight = smoothstep(0.0, 0.22, sunDirect.r);
+    foreground *= mix(vec3(0.22, 0.28, 0.42), vec3(1.0), daylight);
     float skyBlend = max(mask.r, mask.b * 0.36);
     if (skyBlend <= 0.0) return clamp(foreground, 0.0, 1.0);
 
@@ -107,8 +130,11 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     float cloud = smoothstep(0.07, 0.29, sourceColor.r - 0.68 * sourceColor.b) * smoothstep(0.08, 0.21, ray.y);
     vec3 cloudColor = mix(vec3(0.87, 0.91, 0.94), vec3(0.69, 0.60, 0.62), twilight);
     sky = mix(sky, cloudColor, cloud * 0.72);
+    vec3 nightSky = mix(vec3(0.11, 0.15, 0.25), vec3(0.025, 0.042, 0.09), height);
+    sky = mix(nightSky, sky, daylight);
     if (showDisk) {
-        sky = mix(sky, sqrt(min(sunDirect * 1.9, vec3(1.0))), smoothstep(0.99990, 0.99997, towardSun));
+        sky = mix(sky, sqrt(min(sunDirect * 1.9, vec3(1.0))),
+            daylight * smoothstep(0.99990, 0.99997, towardSun));
     }
     return mix(clamp(foreground, 0.0, 1.0), clamp(sky, 0.0, 1.0), skyBlend);
 }

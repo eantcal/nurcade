@@ -691,7 +691,7 @@ vec3 materialLight(vec3 base) {
     }
     if (solarActive) {
         float incidence = max(0.0, dot(normal, sunDirection));
-        if (incidence > 0.0) {
+        if (incidence > 0.0 && sunDirect.r > 0.0) {
             vec3 sunlight = sunDirect * incidence * solarVisibility(incidence, dx, dy);
             if (pbr) sunlight *= pi * pbrResponse(base, normal, sunDirection, view, parameters.x, parameters.y, incidence);
             result += sunlight;
@@ -1062,7 +1062,7 @@ struct OpenGLRenderer::Impl {
     daylight::Vec3 solarBoundsCenter{};
     daylight::Vec3 solarBoundsHalfExtents{};
     std::array<float, 16> solarToClip{};
-    std::optional<OpenGLSolarTime> cachedSolarTime;
+    std::optional<int> cachedSolarMinute;
     bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
     GLint solarShadowMatrixLocation = -1;
@@ -1219,7 +1219,7 @@ struct OpenGLRenderer::Impl {
     void uploadWorld(const WorldMap& map)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
-        cachedSolarTime.reset();
+        cachedSolarMinute.reset();
         if (map.solarSkyMask() && !mesh.vertices.empty()) {
             const auto heights = std::minmax_element(mesh.vertices.begin(), mesh.vertices.end(),
                 [](const auto& a, const auto& b) { return a.y < b.y; });
@@ -1291,10 +1291,10 @@ struct OpenGLRenderer::Impl {
         return pose == scene.modelPoses.end() ? nullptr : &*pose;
     }
 
-    void updateSolarShadow(const RenderSceneView& scene, OpenGLSolarTime time, const daylight::Sun& sun)
+    void updateSolarShadow(const RenderSceneView& scene, int minute, const daylight::Sun& sun)
     {
         const bool posed = !scene.modelPoses.empty();
-        if (cachedSolarTime == time && !posed && !cachedSolarPosed) return;
+        if (cachedSolarMinute == minute && !posed && !cachedSolarPosed) return;
 
         gl.activeTexture(kTexture8);
         if (!resources.solarShadowDepth) {
@@ -1341,7 +1341,7 @@ struct OpenGLRenderer::Impl {
             if (pose) gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, kIdentityModelTransform.data());
         }
         glEnable(GL_CULL_FACE);
-        cachedSolarTime = time;
+        cachedSolarMinute = minute;
         cachedSolarPosed = posed;
     }
 
@@ -1649,8 +1649,11 @@ struct OpenGLRenderer::Impl {
             ? loadWorldTexture(resources, scene.map, scene.map.solarSkyMask()) : nullptr;
         std::optional<daylight::Sun> sun;
         if (skyMask) {
-            sun = daylight::preset(lighting.solarTime);
-            updateSolarShadow(scene, lighting.solarTime, *sun);
+            const auto minute = lighting.solarMinute;
+            sun = daylight::at(minute / 60.0);
+            if (sun->direct[0] > 0.0f) {
+                updateSolarShadow(scene, minute, *sun);
+            }
             gl.activeTexture(kTexture7);
             glBindTexture(GL_TEXTURE_2D, skyMask->name);
             gl.activeTexture(kTexture8);

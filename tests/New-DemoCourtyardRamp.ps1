@@ -7,7 +7,9 @@ param(
 
     [switch] $IncludeAvocado,
 
-    [switch] $SolidObjects
+    [switch] $SolidObjects,
+
+    [switch] $SkipPropsJunction
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +97,7 @@ if (Test-Path -LiteralPath $OutputDirectory) {
 }
 $package = New-Item -ItemType Directory -Path $OutputDirectory
 foreach ($directory in Get-ChildItem -LiteralPath $source.DirectoryName -Directory) {
+    if ($SkipPropsJunction -and $directory.Name -eq 'props') { continue }
     New-Item -ItemType Junction -Path (Join-Path $package.FullName $directory.Name) -Target $directory.FullName | Out-Null
 }
 if ($IncludeAvocado) {

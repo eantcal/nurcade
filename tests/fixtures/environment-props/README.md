@@ -76,6 +76,7 @@ and open the resulting world in the OpenGL player. The transport descends
 onto the roof and lowers the rear hatch. Control then passes to the player
 in the cargo bay, facing the ramp. Enter skips directly to the open hatch.
 Walk down the ramp to reach the roof and take the elevator into the facility.
+The painted landing pad uses the dropship's position and orientation.
 
 `dropship-landing.json` sets the ship placement, both camera positions and
 the hinge. The hull's `walkway` defines support and collision in the mesh's
@@ -97,10 +98,11 @@ that contribution in sheltered areas such as the cargo bay.
 
 ## Rooftop daylight preview
 
-Generate the demo with `-LandingIntro -SolarPreview` to see the dropship under
-the moving sun. On the rooftop, press F4 to cycle through 08:00, 12:00 and
-18:00. These are fixed preview times. The chosen sun drives the procedural sky,
-direct lighting, model reflections and directional shadows.
+`Update-CoastalDemoWorld.ps1` generates the default coastal demo with both
+`-LandingIntro` and `-SolarPreview`. The game clock starts at 08:00 and keeps
+running as the player travels between floors. On the rooftop, F4 jumps to the
+next of 08:00, 12:00 and 18:00. The time drives the procedural sky, direct
+lighting, model reflections and directional shadows.
 
 The rooftop `solarSkyMask` references a texture registered in the version 3
 world's texture table. Its red channel marks sky pixels to replace in the

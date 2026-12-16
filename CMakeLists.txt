@@ -111,11 +111,13 @@ set(NURCADE_DEMO_HEADERS
     src/app/3ddemoconfig.h
     src/app/nuRCADE.h
     src/app/SimulationClock.h
+    src/app/VirtualClock.h
     nuRCADE-resource.h)
 
 file(GLOB_RECURSE NURCADE_RESOURCE_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/*"
     "${CMAKE_CURRENT_SOURCE_DIR}/res/examples/*")
+list(FILTER NURCADE_RESOURCE_FILES EXCLUDE REGEX "/worlds/demo_embedded/(coastal[.]world[.]json|props)(/|$)")
 
 add_library(nuRCADEEngine STATIC
     ${NURCADE_ENGINE_SOURCES}
@@ -368,6 +370,35 @@ add_custom_target(nuRCADEPackageResources
     DEPENDS ${NURCADE_RESOURCE_FILES})
 set_target_properties(nuRCADEPackageResources PROPERTIES FOLDER "Packaging")
 
+find_program(NURCADE_PWSH pwsh)
+if(NURCADE_PWSH)
+    set(NURCADE_COASTAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded")
+    set(NURCADE_COASTAL_WORLD "${NURCADE_COASTAL_DIR}/coastal.world.json")
+    file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
+    add_custom_command(
+        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/demo.world.json"
+        COMMAND "${NURCADE_PWSH}" -NoProfile -File
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/Update-CoastalDemoWorld.ps1"
+            -OutputDirectory "${NURCADE_COASTAL_DIR}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/demo.world.json"
+            tests/Update-CoastalDemoWorld.ps1
+            tests/New-DemoEnvironmentProps.ps1
+            tests/New-DemoCourtyardRamp.ps1
+            tests/Add-DemoUpperFloors.ps1
+            tests/Add-DemoFloorPlan.ps1
+            ${NURCADE_COASTAL_FIXTURES}
+        COMMENT "Generating the coastal demo world and rooftop intro"
+        VERBATIM)
+    add_custom_target(nuRCADECoastalDemo DEPENDS "${NURCADE_COASTAL_WORLD}")
+    add_dependencies(nuRCADEPlayer nuRCADECoastalDemo)
+    set_target_properties(nuRCADECoastalDemo PROPERTIES FOLDER "Packaging")
+else()
+    message(STATUS "PowerShell 7 (pwsh) was not found; the build will use the classic demo world")
+endif()
+
 ###############################################################################
 # Editor (.NET 8 WPF) — published as a self-contained Win-x64 app
 ###############################################################################
@@ -512,7 +543,17 @@ install(DIRECTORY res/
         PATTERN "*.wma"
         PATTERN "*.mid"
         PATTERN "*.midi"
-        PATTERN "*.txt")
+        PATTERN "*.txt"
+        REGEX "/worlds/demo_embedded/(coastal[.]world[.]json|props)(/|$)" EXCLUDE)
+
+if(NURCADE_PWSH)
+    install(FILES "${NURCADE_COASTAL_WORLD}"
+        DESTINATION res/worlds/demo_embedded
+        COMPONENT engine)
+    install(DIRECTORY "${NURCADE_COASTAL_DIR}/props/"
+        DESTINATION res/worlds/demo_embedded/props
+        COMPONENT engine)
+endif()
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/COPYING"
     DESTINATION .
@@ -643,6 +684,7 @@ if(BUILD_TESTING)
         tests/SpriteTests.cpp
         tests/TextureTests.cpp
         tests/ViewWeaponTests.cpp
+        tests/VirtualClockTests.cpp
         tests/WorldJsonLoaderTests.cpp
         tests/WorldMeshBuilderTests.cpp
         tests/BenchmarkScene.h)

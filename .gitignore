@@ -20,6 +20,8 @@
 /.vs/WinRayCast/v17/.suo
 /.vs/WinRayCast/v17/ipch/AutoPCH
 /out/
+/res/worlds/demo_embedded/coastal.world.json
+/res/worlds/demo_embedded/props/
 bin/
 obj/
 .claude

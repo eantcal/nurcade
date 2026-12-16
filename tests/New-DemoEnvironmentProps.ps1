@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $fixtures = Join-Path $PSScriptRoot 'fixtures/environment-props'
 $layout = Get-Content -LiteralPath (Join-Path $fixtures 'placements.json') -Raw | ConvertFrom-Json -AsHashtable
-$worldPath = & (Join-Path $PSScriptRoot 'New-DemoCourtyardRamp.ps1') -OutputDirectory $OutputDirectory -SolidObjects
+$worldPath = & (Join-Path $PSScriptRoot 'New-DemoCourtyardRamp.ps1') -OutputDirectory $OutputDirectory -SolidObjects -SkipPropsJunction
 $world = Get-Content -LiteralPath $worldPath -Raw | ConvertFrom-Json -AsHashtable
 if ($LandingIntro) {
     $layout.assets += @{
@@ -25,6 +25,7 @@ if ($LandingIntro) {
             panoramaReflection = 0.77
         }
     }
+    $layout.assets += @{ name = 'Helipad marking'; id = 'helipad' }
     $layout.textures += @(
         @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
         @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' }
@@ -328,7 +329,13 @@ if ($LandingIntro) {
     $ramp.texture = $hull.texture
     $ramp.material = $hull.material
     $world.modelAssets[$rampName] = $ramp
-    $roof.models = @($roof.models) + @($landing.ship, @{
+    # The pad lies under the hull, so it reads as the landing target while the ship descends.
+    $roof.models = @(@{
+        asset = 'Helipad marking'
+        xCell = $landing.ship.xCell
+        yCell = $landing.ship.yCell
+        yawDegrees = $landing.ship.yawDegrees
+    }) + @($roof.models) + @($landing.ship, @{
         asset = $rampName
         xCell = $landing.ship.xCell
         yCell = $landing.ship.yCell
