@@ -19,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -27,6 +28,7 @@ namespace {
 	using nu::rcade::BlockSurface;
 	using nu::rcade::DoorDefinition;
 	using nu::rcade::FloorRamp;
+	using nu::rcade::FootstepMaterial;
 	using nu::rcade::WallFace;
 	using nu::rcade::WallSpan;
 	using nu::rcade::WallSegment;
@@ -261,6 +263,35 @@ namespace {
 		}
 
 		return resource;
+	}
+
+	FootstepMaterial inferFootstepMaterial(const std::string& path)
+	{
+		const auto slash = path.find_last_of("/\\");
+		auto name = slash == std::string::npos ? path : path.substr(slash + 1);
+		std::transform(name.begin(), name.end(), name.begin(),
+			[](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+		const auto has = [&](std::string_view part) { return name.find(part) != std::string::npos; };
+		if (has("metal") || has("steel") || has("grate") || has("original_04_wall")) {
+			return FootstepMaterial::Metal;
+		}
+		if (has("wood") || has("plank") || has("parquet")) {
+			return FootstepMaterial::Wood;
+		}
+		if (has("tile") || has("mosaic") || has("original_09_floor") || has("lab_cracked_floor")) {
+			return FootstepMaterial::Tile;
+		}
+		return FootstepMaterial::Stone;
+	}
+
+	std::optional<FootstepMaterial> parseFootstepMaterial(std::string_view value)
+	{
+		if (value == "stone") return FootstepMaterial::Stone;
+		if (value == "tile") return FootstepMaterial::Tile;
+		if (value == "metal") return FootstepMaterial::Metal;
+		if (value == "wood") return FootstepMaterial::Wood;
+		if (value == "silent") return FootstepMaterial::Silent;
+		return std::nullopt;
 	}
 
 	bool tryParseHexByte(const std::string& text, BlockId& out)
@@ -895,6 +926,10 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 	// Texture mapping (textureKey hex -> file name without .bmp)
 	auto& textureList = target.getTextureList();
 	textureList.clear();
+	std::array<FootstepMaterial, 256> footstepMaterials;
+	footstepMaterials.fill(FootstepMaterial::Stone);
+	footstepMaterials[0] = FootstepMaterial::Silent;
+	footstepMaterials[MapCell::TRANSPARENT_TEXTURE_KEY] = FootstepMaterial::Silent;
 	if (document.contains("textures") && document["textures"].is_object()) {
 		for (const auto& entry : document["textures"].items()) {
 			const auto& key = entry.key();
@@ -905,6 +940,10 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			const auto file = readString(entry.value(), "file", std::string());
 			const auto name = readString(entry.value(), "name", std::string());
 			std::string resolved = file.empty() ? name : file;
+			BlockId textureKey = 0;
+			if (tryParseHexByte(key, textureKey) && textureKey && !MapCell::isTransparentTexture(textureKey)) {
+				footstepMaterials[textureKey] = inferFootstepMaterial(resolved);
+			}
 			textureList[key] = normalizeTextureResource(std::move(resolved));
 		}
 	}
@@ -977,6 +1016,20 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 
 		block.floor = buildSurface(entry.value(), "floor");
 		block.ceiling = buildSurface(entry.value(), "ceiling");
+		const auto floorTexture = block.floor.present ? block.floor.textureKey
+			: MapCell::floorTexture(packedCellOverrides[blockId]);
+		block.floor.footstepMaterial = footstepMaterials[floorTexture];
+		if (const auto floor = entry.value().find("floor"); floor != entry.value().end() && floor->is_object()) {
+			if (const auto field = floor->find("footstepMaterial"); field != floor->end() && !field->is_null() && *field != "auto") {
+				const auto material = field->is_string()
+					? parseFootstepMaterial(field->get_ref<const std::string&>()) : std::nullopt;
+				if (!material) {
+					result.errors.push_back("Block '" + entry.key() + "' has an unknown floor footstepMaterial.");
+					continue;
+				}
+				block.floor.footstepMaterial = *material;
+			}
+		}
 
 		if (const auto node = entry.value().find("ramp"); node != entry.value().end()) {
 			FloorRamp ramp;
@@ -1216,6 +1269,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			}
 		}
 		parsed->assetName = name;
+		parsed->footstepMaterial = footstepMaterials[parsed->textureKey];
 		return loadedModels.emplace(name, std::move(parsed)).first->second;
 	};
 	if (modelInstances != worldNode.end()) {

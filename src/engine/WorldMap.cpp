@@ -417,6 +417,18 @@ double WorldMap::floorHeightAt(double x, double y) const noexcept
 	return floorHeight(blockAtCell(row, column), u - column, v - row);
 }
 
+nu::rcade::FootstepMaterial WorldMap::floorFootstepMaterialAt(double x, double y) const noexcept
+{
+	if (x >= 0.0 && y >= 0.0 && x < getMaxX() && y < getMaxY()) {
+		const auto row = static_cast<int>(y / getCellDy());
+		const auto column = static_cast<int>(x / getCellDx());
+		if (const auto* block = blockAtCell(row, column)) {
+			return block->floor.footstepMaterial;
+		}
+	}
+	return nu::rcade::FootstepMaterial::Silent;
+}
+
 std::array<double, 4> WorldMap::floorCornerHeights(int row, int column) const noexcept
 {
 	if (row < 0 || column < 0 || row >= getRowCount() || column >= getColCount()) {

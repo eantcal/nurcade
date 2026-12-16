@@ -224,6 +224,22 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool HasFloor => m_block.Floor is not null;
+
+    public IReadOnlyList<string> FloorFootstepMaterials => WorldSurface.FootstepMaterials;
+
+    public string FloorFootstepMaterial
+    {
+        get => m_block.Floor?.FootstepMaterial ?? "auto";
+        set
+        {
+            if (m_block.Floor is { } floor && value != FloorFootstepMaterial && FloorFootstepMaterials.Contains(value)) {
+                floor.FootstepMaterial = value == "auto" ? null : value;
+                NotifyBlockChanged();
+            }
+        }
+    }
+
     public bool HasRamp
     {
         get => m_block.Ramp is not null;
@@ -859,6 +875,8 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(FloorTexture));
         OnPropertyChanged(nameof(FloorHeight));
+        OnPropertyChanged(nameof(HasFloor));
+        OnPropertyChanged(nameof(FloorFootstepMaterial));
         OnPropertyChanged(nameof(FloorText));
         OnPropertyChanged(nameof(CeilingTexture));
         OnPropertyChanged(nameof(CeilingHeight));

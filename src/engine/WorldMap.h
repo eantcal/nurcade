@@ -73,6 +73,7 @@ struct WorldModelMesh {
 	std::optional<WorldModelMaterial> material;
 	std::string assetName;
 	std::optional<WorldModelWalkway> walkway;
+	nu::rcade::FootstepMaterial footstepMaterial = nu::rcade::FootstepMaterial::Stone;
 };
 
 struct WorldModelLight {
@@ -271,6 +272,7 @@ public:
 	bool hasRampTerrain() const noexcept { return m_hasRampTerrain; }
 	double groundHeightAt(double x, double y, const WorldModelMesh** supportingModel = nullptr) const noexcept;
 	double floorHeightAt(double x, double y) const noexcept;
+	nu::rcade::FootstepMaterial floorFootstepMaterialAt(double x, double y) const noexcept;
 	void setColumns(std::vector<WorldColumn> columns) { m_columns = std::move(columns); }
 	const std::vector<WorldColumn>& getColumns() const noexcept { return m_columns; }
 	void setModels(std::vector<WorldModel> models);

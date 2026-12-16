@@ -2150,7 +2150,7 @@
                                     <TextBox Grid.Row="1" Grid.Column="1"
                                              Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
                                     <TextBlock Grid.Row="2" Text="Floor" />
-                                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                                    <WrapPanel Grid.Row="2" Grid.Column="1">
                                         <ComboBox Width="150"
                                                   Margin="0,0,6,0"
                                                   ItemsSource="{Binding DataContext.TextureChoices, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -2159,7 +2159,13 @@
                                                   SelectedValue="{Binding FloorTexture, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                         <TextBox Width="70"
                                                  Text="{Binding FloorHeight, UpdateSourceTrigger=PropertyChanged}" />
-                                    </StackPanel>
+                                        <ComboBox MinWidth="80" Margin="6,0,0,0"
+                                                  AutomationProperties.Name="Floor footsteps"
+                                                  IsEnabled="{Binding HasFloor}"
+                                                  ItemsSource="{Binding FloorFootstepMaterials}"
+                                                  SelectedItem="{Binding FloorFootstepMaterial}"
+                                                  ToolTip="Floor footsteps. Auto uses the floor texture." />
+                                    </WrapPanel>
                                     <TextBlock Grid.Row="3" Text="Ceiling" />
                                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
                                         <ComboBox Width="150"
@@ -3493,12 +3499,18 @@
                             <TextBox Grid.Row="1" Grid.Column="1"
                                      Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Grid.Row="2" Text="Floor" />
-                            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                            <WrapPanel Grid.Row="2" Grid.Column="1">
                                 <TextBox Width="70" Margin="0,0,6,0"
                                          Text="{Binding FloorTexture, UpdateSourceTrigger=PropertyChanged}" />
                                 <TextBox Width="70"
                                          Text="{Binding FloorHeight, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
+                                <ComboBox MinWidth="80" Margin="6,0,0,0"
+                                          AutomationProperties.Name="Floor footsteps"
+                                          IsEnabled="{Binding HasFloor}"
+                                          ItemsSource="{Binding FloorFootstepMaterials}"
+                                          SelectedItem="{Binding FloorFootstepMaterial}"
+                                          ToolTip="Floor footsteps. Auto uses the floor texture." />
+                            </WrapPanel>
                             <TextBlock Grid.Row="3" Text="Ceiling" />
                             <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
                                 <TextBox Width="70" Margin="0,0,6,0"

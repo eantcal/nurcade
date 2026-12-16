@@ -370,7 +370,7 @@ public sealed class WorldJsonDocumentServiceTests
         world.Blocks["00"] = new WorldBlockDefinition { Name = "empty" };
         world.Blocks["01"] = new WorldBlockDefinition {
             Name = "stack",
-            Floor = new WorldSurface { Texture = "01", Height = 0 },
+            Floor = new WorldSurface { Texture = "01", Height = 0, FootstepMaterial = "wood" },
             Walls = {
                 new WorldWallSpan {
                     Kind = "solid",
@@ -409,6 +409,12 @@ public sealed class WorldJsonDocumentServiceTests
 
         Assert.IsTrue(map.Blocks.ContainsKey("01"));
         Assert.HasCount(2, map.Blocks["01"].Walls);
+        Assert.AreEqual("wood", map.Blocks["01"].Floor?.FootstepMaterial);
+        var saved = LegacyWorldConverter.FromEditorMap(map);
+        var json = WorldJsonDocumentService.Serialize(saved);
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(json, out var reloaded, out var errors),
+            string.Join(Environment.NewLine, errors));
+        Assert.AreEqual("wood", reloaded?.Blocks["01"].Floor?.FootstepMaterial);
     }
 
     [TestMethod]
