@@ -1276,8 +1276,6 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
     draw("crate-angle", "item_supply_crate", 0.38, settled, front + 0.87);
     draw("spool-front", "item_wire_spool", 0.5, settled, front);
     draw("spool-angle", "item_wire_spool", 0.5, settled, front + 0.87);
-    draw("copier-front", "item_office_copier", 0.62, settled, front);
-    draw("copier-angle", "item_office_copier", 0.62, settled, front + 0.87);
     draw("barrel-0-front", "item_hazard_barrel", 0.42, settled, front);
     draw("barrel-1-angle", "item_hazard_barrel", 0.42, settled, front + 0.87);
     draw("barrel-2", "hazard_barrel_debris", 0.48, 0.0, front);
