@@ -53,6 +53,8 @@ $layout.assets += @(
     @{ name = 'Oxygen tank'; id = 'oxygen-tank' },
     @{ name = 'Toolbox'; id = 'toolbox' },
     @{ name = 'Supply crate'; id = 'supply-crate' },
+    @{ name = 'Wire spool'; id = 'wire-spool' },
+    @{ name = 'Office copier'; id = 'office-copier' },
     @{
         name = 'Hazard barrel'
         id = 'hazard-barrel'
@@ -397,7 +399,7 @@ if ($LandingIntro) {
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
 Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
 # Sprites always face the camera, but models have a front. Turn these toward the longest clear view.
-$frontedItems = 'item_computer', 'item_medikit', 'item_hazard_barrel', 'item_oxygen_tank', 'item_toolbox', 'item_supply_crate'
+$frontedItems = 'item_computer', 'item_medikit', 'item_hazard_barrel', 'item_oxygen_tank', 'item_toolbox', 'item_supply_crate', 'item_office_copier'
 foreach ($level in $world.layers) {
     foreach ($item in $level.spriteInstances) {
         if ($item.spriteSet -notin $frontedItems) { continue }
