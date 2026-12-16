@@ -422,5 +422,21 @@ foreach ($level in $world.layers) {
         }
     }
 }
+# The copier is plain furniture, so it becomes a solid model with a collision box of its own.
+foreach ($level in $world.layers) {
+    $copiers = @($level.spriteInstances | Where-Object { $_.spriteSet -eq 'item_office_copier' })
+    if (!$copiers.Count) { continue }
+    $level.spriteInstances = @($level.spriteInstances | Where-Object { $_.spriteSet -ne 'item_office_copier' })
+    $level.models = @($level.models | Where-Object { $_ }) + @($copiers | ForEach-Object {
+        @{
+            asset = 'Office copier'
+            xCell = $_.xCell
+            yCell = $_.yCell
+            yawDegrees = $_.facingDegrees - 90
+            scaleCells = $_.scaleCells * 0.9
+            collision = $true
+        }
+    })
+}
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath
