@@ -398,6 +398,24 @@ if ($LandingIntro) {
 }
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
 Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
+# Without a face texture, the narrow ends of a thin wall squeeze the whole picture into their width.
+# An explicit one is cropped at its natural scale. Furniture and framed pictures get a plain finish instead.
+$endTextures = @{
+    '12' = '9e'; '42' = '04'; '43' = '04'; '44' = '04'; '45' = '04'; '46' = '04'
+    '84' = '82'; '86' = '82'; '89' = '82'; '8a' = '82'; '99' = '95'
+}
+foreach ($block in $world.blocks.Values) {
+    foreach ($wall in $block.walls) {
+        $bounds = $wall.footprint
+        if ($wall.kind -ne 'solid' -or !$bounds -or $block.name -like 'Coastal window*') { continue }
+        $ends = if ($bounds.minX -eq 0 -and $bounds.maxX -eq 1) { 'west', 'east' }
+            elseif ($bounds.minZ -eq 0 -and $bounds.maxZ -eq 1) { 'north', 'south' }
+        if (!$wall.faceTextures) { $wall.faceTextures = @{} }
+        foreach ($face in $ends) {
+            if (!$wall.faceTextures[$face]) { $wall.faceTextures[$face] = $endTextures[$wall.texture] ?? $wall.texture }
+        }
+    }
+}
 # Sprites always face the camera, but models have a front. Turn these toward the longest clear view.
 $frontedItems = 'item_computer', 'item_medikit', 'item_hazard_barrel', 'item_oxygen_tank', 'item_toolbox', 'item_supply_crate', 'item_office_copier'
 foreach ($level in $world.layers) {

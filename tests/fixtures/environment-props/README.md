@@ -78,6 +78,9 @@ partitions measure 22% of a cell across and façades measure 26%. Junctions
 use the original structural piers. Each shortened passage keeps one of
 its two doors with the original lock, animation and sound. The removed
 door and the freed space use the adjoining room's floor and ceiling.
+`joins` carries a partition across the recess of the façade it meets. The
+narrow ends of thin walls crop their texture at its natural scale, or use a
+plain finish where the wall shows furniture or framed pictures.
 
 The new desk, multimeter, tool cart and smaller work light use the supplied
 base color, OpenGL normal and packed AO/roughness/metal maps. They preserve the

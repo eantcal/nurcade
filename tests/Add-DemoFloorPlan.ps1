@@ -126,6 +126,38 @@ function Add-DemoFloorPlan {
                 }
             }
         }
+        # A thin wall ends at its cell edge. Carry it across the setback of the facade it meets.
+        foreach ($join in $changes.joins) {
+            $fromRow, $fromColumn = $join.from
+            $intoRow, $intoColumn = $join.into
+            $wall = $World.blocks[$layer.cells[$fromRow][$fromColumn]].walls[0]
+            $block = $World.blocks[$layer.cells[$intoRow][$intoColumn]] | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable
+            $facade = $block.walls[0].footprint
+            if (!$wall.footprint -or !$facade -or $fromColumn -ne $intoColumn -or [Math]::Abs($fromRow - $intoRow) -ne 1 -or
+                $wall.footprint.minZ -ne 0 -or $wall.footprint.maxZ -ne 1 -or $facade.minX -ne 0 -or $facade.maxX -ne 1) {
+                throw "Expected a thin wall meeting a facade at ($intoRow,$intoColumn) on '$layerId'."
+            }
+            if (!$spares.Count) { throw 'The demo block palette is full.' }
+            $south = $fromRow -lt $intoRow
+            $block.walls += @{
+                kind = 'solid'
+                texture = $join.texture
+                faceTextures = @{ west = $join.texture; east = $join.texture }
+                facesEnabled = @{ north = $false; south = $false; west = $true; east = $true }
+                bottom = $wall.bottom
+                top = $wall.top
+                collision = $true
+                footprint = @{
+                    minX = $wall.footprint.minX
+                    maxX = $wall.footprint.maxX
+                    minZ = if ($south) { 0 } else { $facade.maxZ }
+                    maxZ = if ($south) { $facade.minZ } else { 1 }
+                }
+            }
+            $id = $spares.Dequeue()
+            $World.blocks[$id] = $block
+            $layer.cells[$intoRow][$intoColumn] = $id
+        }
         if ($removedDoors.Count) { throw "Some paired doors on '$layerId' were not removed." }
     }
 
