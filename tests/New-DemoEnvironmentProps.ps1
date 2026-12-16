@@ -34,6 +34,45 @@ if ($LandingIntro) {
 if ($SolarPreview) {
     $layout.textures += @{ name = 'Coastal sky and water mask'; id = 'coastal-sky-mask' }
 }
+# These objects replace their sprites with meshes. Breakable ones add flying pieces and settled debris.
+$breakables = Get-Content -LiteralPath (Join-Path $fixtures 'sprite-models.json') -Raw | ConvertFrom-Json -AsHashtable
+$layout.assets += @(
+    @{
+        name = 'Ammo box'
+        id = 'ammo-box'
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'ammo-box-material'
+            normalTexture = 'ammo-box-normal'
+        }
+    },
+    @{ name = 'Potted plant'; id = 'potted-plant' },
+    @{ name = 'Map computer'; id = 'map-computer' },
+    @{ name = 'Medikit'; id = 'medikit' },
+    @{ name = 'Oxygen tank'; id = 'oxygen-tank' },
+    @{ name = 'Toolbox'; id = 'toolbox' },
+    @{ name = 'Supply crate'; id = 'supply-crate' },
+    @{ name = 'Wire spool'; id = 'wire-spool' },
+    @{ name = 'Office copier'; id = 'office-copier' },
+    @{
+        name = 'Hazard barrel'
+        id = 'hazard-barrel'
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'hazard-barrel-material'
+            normalTexture = 'hazard-barrel-normal'
+        }
+    }
+)
+$layout.textures += @(
+    @{ name = 'Ammo box surface properties'; id = 'ammo-box-material' },
+    @{ name = 'Ammo box normal map'; id = 'ammo-box-normal' },
+    @{ name = 'Hazard barrel surface properties'; id = 'hazard-barrel-material' },
+    @{ name = 'Hazard barrel normal map'; id = 'hazard-barrel-normal' },
+    @{ name = 'Ash and scorched metal'; id = 'burnt-debris' }
+)
 $entries = @($layout.assets) + @($layout.textures)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
@@ -69,6 +108,12 @@ foreach ($entry in $layout.assets) {
     }
     $world.modelAssets[$entry.name] = $mesh
 }
+foreach ($name in $breakables.assets.Keys) {
+    $mesh = $breakables.assets[$name]
+    $mesh.texture = $textureKeys[$mesh.texture]
+    $world.modelAssets[$name] = $mesh
+}
+$world.spriteModels = $breakables.spriteModels
 
 Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
 . (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')
@@ -353,5 +398,29 @@ if ($LandingIntro) {
 }
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
 Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
+# Sprites always face the camera, but models have a front. Turn these toward the longest clear view.
+$frontedItems = 'item_computer', 'item_medikit', 'item_hazard_barrel', 'item_oxygen_tank', 'item_toolbox', 'item_supply_crate', 'item_office_copier'
+foreach ($level in $world.layers) {
+    foreach ($item in $level.spriteInstances) {
+        if ($item.spriteSet -notin $frontedItems) { continue }
+        $longest = -1
+        foreach ($direction in @(0, 1, 0), @(90, 0, 1), @(180, -1, 0), @(270, 0, -1)) {
+            $degrees, $deltaColumn, $deltaRow = $direction
+            $column = [int][Math]::Floor($item.xCell) + $deltaColumn
+            $row = [int][Math]::Floor($item.yCell) + $deltaRow
+            $length = 0
+            while ($row -ge 0 -and $row -lt $level.cells.Count -and $column -ge 0 -and $column -lt $level.cells[$row].Count -and
+                !$world.blocks[$level.cells[$row][$column]].walls.Count) {
+                ++$length
+                $column += $deltaColumn
+                $row += $deltaRow
+            }
+            if ($length -gt $longest) {
+                $longest = $length
+                $item.facingDegrees = $degrees
+            }
+        }
+    }
+}
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

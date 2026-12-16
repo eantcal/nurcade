@@ -12,9 +12,13 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+struct SpriteModel;
 
 struct SpriteFrame {
     MapCell::TextureResourceKey textureKey = 0;
@@ -132,6 +136,8 @@ struct Sprite {
     size_t animationFrameIndex = 0;
     double verticalOffset = 0.0;
     bool followsGround = false;
+    std::shared_ptr<const SpriteModel> model; // OpenGL draws this instead of the billboard.
+    double modelTimeSeconds = std::numeric_limits<double>::infinity(); // Debris is settled by default.
 
     const SpriteAnimationClip* animation(const std::string& name) const noexcept
     {

@@ -476,11 +476,16 @@ bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to,
 
 bool WorldMap::usesModelTexture(MapCell::TextureResourceKey key) const noexcept
 {
-	return key != 0 && std::any_of(m_models.begin(), m_models.end(), [key](const auto& model) {
-		const auto& mesh = *model.mesh;
-		return mesh.textureKey == key || (mesh.material && (mesh.material->metallicRoughnessTexture == key
-			|| mesh.material->normalTexture == key));
-	});
+	const auto uses = [key](const std::shared_ptr<const WorldModelMesh>& mesh) {
+		return mesh && (mesh->textureKey == key || (mesh->material && (mesh->material->metallicRoughnessTexture == key
+			|| mesh->material->normalTexture == key)));
+	};
+	return key != 0 && (std::any_of(m_models.begin(), m_models.end(), [&](const auto& model) { return uses(model.mesh); })
+		|| std::any_of(m_spriteModels.begin(), m_spriteModels.end(), [&](const auto& entry) {
+			const auto& model = *entry.second;
+			return uses(model.mesh) || std::any_of(model.fragments.begin(), model.fragments.end(),
+				[&](const auto& fragment) { return uses(fragment.mesh); });
+		}));
 }
 
 void WorldMap::setModels(std::vector<WorldModel> models)

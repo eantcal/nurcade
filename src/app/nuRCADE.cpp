@@ -2703,10 +2703,14 @@ namespace {
 			break;
 		}
 
+		bool effectReplaced = false;
 		if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 			destroyed->x = originX;
 			destroyed->y = originY;
-			destroyed->visible = false;
+			// Three-dimensional debris starts flying with the effect instead of appearing after it.
+			destroyed->visible = destroyed->model != nullptr;
+			destroyed->modelTimeSeconds = 0.0;
+			effectReplaced = destroyed->model && destroyed->model->replacesEffect;
 		}
 
 		if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
@@ -2714,7 +2718,7 @@ namespace {
 			explosion->x = originX;
 			explosion->y = originY;
 			explosion->verticalOffset = sourceSprite->verticalOffset;
-			explosion->visible = true;
+			explosion->visible = !effectReplaced;
 			explosion->setAnimationOrFallback(effectAnimation, "idle");
 			explosion->animationTimeSeconds = 0.0;
 			explosion->animationFrameIndex = 0;
@@ -2748,6 +2752,10 @@ namespace {
 		}
 
 		for (auto& info : g_runtimeSpriteInfos) {
+			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
+				destroyed->modelTimeSeconds += deltaSeconds;
+			}
+
 			if (!info.explosionActive) {
 				continue;
 			}
@@ -3354,6 +3362,7 @@ namespace {
 				destroyed->visible =
 					exploded != g_runtimeSpriteExplodedByKey.end()
 					&& exploded->second;
+				destroyed->modelTimeSeconds = std::numeric_limits<double>::infinity();
 			}
 		}
 
@@ -6340,7 +6349,8 @@ bool SetupWorld(const std::string& worldPath,
 		}
 
 		auto addSpriteFromLoadedSet =
-			[&](const LoadedSpriteSet& loadedSet,
+			[&](const std::string& spriteSet,
+				const LoadedSpriteSet& loadedSet,
 				const SceneLoader::SpriteInstance& instance,
 				bool visible,
 				double scaleCells,
@@ -6358,6 +6368,7 @@ bool SetupWorld(const std::string& worldPath,
 					sprite.frames = loadedSet.frames;
 					sprite.animations = loadedSet.animations;
 					sprite.setAnimationOrFallback("idle", "");
+					sprite.model = worldMap->spriteModel(spriteSet);
 
 					return sceneSprites.add(std::move(sprite));
 			};
@@ -6373,6 +6384,7 @@ bool SetupWorld(const std::string& worldPath,
 			}
 
 			const auto spriteIndex = addSpriteFromLoadedSet(
+				entry->first,
 				entry->second,
 				instance,
 				instance.visible,
@@ -6475,6 +6487,7 @@ bool SetupWorld(const std::string& worldPath,
 					spriteSetIndex.find(runtimeInfo.explosionSpriteSet);
 				if (explosionEntry != spriteSetIndex.end()) {
 					runtimeInfo.explosionSpriteIndex = addSpriteFromLoadedSet(
+						explosionEntry->first,
 						explosionEntry->second,
 						instance,
 						false,
@@ -6489,11 +6502,16 @@ bool SetupWorld(const std::string& worldPath,
 					spriteSetIndex.find(runtimeInfo.destroyedSpriteSet);
 				if (destroyedEntry != spriteSetIndex.end()) {
 					runtimeInfo.destroyedSpriteIndex = addSpriteFromLoadedSet(
+						destroyedEntry->first,
 						destroyedEntry->second,
 						instance,
 						false,
 						runtimeInfo.destroyedScaleCells,
 						0.0);
+					const auto model = worldMap->spriteModel(runtimeInfo.spriteSet);
+					if (model && !model->debris.empty()) {
+						sceneSprites.get(runtimeInfo.destroyedSpriteIndex)->model = worldMap->spriteModel(model->debris);
+					}
 				}
 			}
 

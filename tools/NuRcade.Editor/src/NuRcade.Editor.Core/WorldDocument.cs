@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace NuRcade.Editor.Core;
@@ -34,6 +35,8 @@ public sealed class WorldDocument
     public List<List<string>> Cells { get; set; } = [];
     public List<WorldColumn>? Columns { get; set; }
     public Dictionary<string, WorldModelAsset>? ModelAssets { get; set; }
+    /// <summary>Models drawn instead of sprite sets, preserved as authored.</summary>
+    public Dictionary<string, JsonElement>? SpriteModels { get; set; }
     public List<WorldModelInstance>? Models { get; set; }
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];

@@ -12,6 +12,7 @@
 
 #include "MapCell.h"
 #include "Player.h"
+#include "SpriteModel.h"
 #include "Texture.h"
 #include "WorldBlock.h"
 
@@ -278,6 +279,13 @@ public:
 	void setSolarSkyMask(MapCell::TextureKey key) noexcept { m_solarSkyMask = key; }
 	MapCell::TextureKey solarSkyMask() const noexcept { return m_solarSkyMask; }
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
+	using SpriteModels = std::map<std::string, std::shared_ptr<const SpriteModel>>;
+	void setSpriteModels(SpriteModels models) { m_spriteModels = std::move(models); }
+	const SpriteModels& getSpriteModels() const noexcept { return m_spriteModels; }
+	std::shared_ptr<const SpriteModel> spriteModel(const std::string& spriteSet) const {
+		const auto entry = m_spriteModels.find(spriteSet);
+		return entry == m_spriteModels.end() ? nullptr : entry->second;
+	}
 	double modelBaseHeight(const WorldModel& model) const noexcept {
 		return floorHeightAt(model.x, model.y) + model.elevation;
 	}
@@ -535,6 +543,7 @@ private:
 	bool m_hasRampTerrain = false;
 	std::vector<WorldColumn> m_columns;
 	std::vector<WorldModel> m_models;
+	SpriteModels m_spriteModels;
 	std::vector<ModelCollisionBounds> m_solidModelBounds;
 	std::vector<ModelWalkwayPlacement> m_modelWalkways;
 	int m_solidSegmentBlockCount = 0;

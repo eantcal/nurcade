@@ -67,6 +67,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/RayCaster.h
     src/engine/RaycastEngine.h
     src/engine/RenderSceneView.h
+    src/engine/SpriteModel.h
     src/engine/SceneLoader.h
     src/engine/Sprite.h
     src/engine/SpriteCollection.h

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 
 namespace {
 
@@ -117,6 +118,62 @@ TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
 
     ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world, map, "hall").success);
     EXPECT_TRUE(map.getModels().empty());
+}
+
+TEST(WorldMeshBuilderTests, SpriteModelsStayOutOfTheStaticWorldMesh)
+{
+    const std::string world = R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 1, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "floor.png"}, "02": {"file": "model.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 0}}},
+        "modelAssets": {"shard": {"texture": "02", "vertices": [
+          [0,0,0,0,1,0,0,0], [1,0,0,0,1,0,1,0], [0,1,1,0,1,0,0,1]
+        ], "indices": [0,1,2]}},
+        "spriteModels": {"jar": {"asset": "shard", "debris": "vase"}, "vase": {"asset": "shard", "scale": 0.5, "growSeconds": 2, "replacesEffect": true, "fragments": [
+          {"asset": "shard", "from": [0,1,0], "to": [2,0.25,0], "axis": [0,2,0], "degrees": 90, "arc": 0.5, "seconds": 2}
+        ]}},
+        "cells": [["00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_TRUE(map.usesModelTexture(0x02));
+    EXPECT_EQ(nullptr, map.spriteModel("other"));
+    ASSERT_NE(nullptr, map.spriteModel("jar"));
+    EXPECT_EQ("vase", map.spriteModel("jar")->debris);
+    const auto model = map.spriteModel("vase");
+    ASSERT_NE(nullptr, model);
+    EXPECT_TRUE(model->replacesEffect);
+    EXPECT_FLOAT_EQ(0.0f, model->growth(0));
+    EXPECT_FLOAT_EQ(0.5f, model->growth(1));
+    EXPECT_EQ(1u, WorldMeshBuilder{}.build(map).surfaces.size());
+
+    ASSERT_EQ(1u, model->fragments.size());
+    const auto& fragment = model->fragments.front();
+    const auto start = SpriteModel::fragmentTransform(fragment, 0);
+    EXPECT_FLOAT_EQ(1.0f, start[0]);
+    EXPECT_FLOAT_EQ(0.0f, start[12]);
+    EXPECT_FLOAT_EQ(1.0f, start[13]);
+    EXPECT_GT(SpriteModel::fragmentTransform(fragment, 0.4)[13], 1.0f);
+    for (const auto time : { 2.0, std::numeric_limits<double>::infinity() }) {
+        const auto rest = SpriteModel::fragmentTransform(fragment, time);
+        EXPECT_FLOAT_EQ(2.0f, rest[12]);
+        EXPECT_FLOAT_EQ(0.25f, rest[13]);
+        EXPECT_NEAR(0.0f, rest[0], 1e-6f);
+        EXPECT_NEAR(-1.0f, rest[2], 1e-6f);
+    }
+
+    const auto rejects = [&](const std::string& from, const std::string& to) {
+        auto broken = world;
+        broken.replace(broken.find(from), from.size(), to);
+        WorldMap target;
+        return !WorldJsonLoader{}.loadFromString(broken, target).success;
+    };
+    EXPECT_TRUE(rejects("\"axis\": [0,2,0]", "\"axis\": [0,0,0]"));
+    EXPECT_TRUE(rejects("\"debris\": \"vase\"", "\"debris\": \"missing\""));
+    EXPECT_TRUE(rejects("\"seconds\": 2}", "\"seconds\": 0}"));
+    EXPECT_TRUE(rejects("{\"asset\": \"shard\", \"scale\"", "{\"asset\": \"missing\", \"scale\""));
 }
 
 TEST(WorldMeshBuilderTests, BoundedWallUsesTheSameFootprintForDrawingAndMovement)

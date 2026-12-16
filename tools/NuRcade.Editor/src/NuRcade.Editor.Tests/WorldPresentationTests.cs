@@ -59,6 +59,9 @@ public sealed class WorldPresentationTests
                     ] }
                 ]
             };
+            world.SpriteModels = new() {
+                ["vase"] = System.Text.Json.JsonSerializer.SerializeToElement(new { asset = "Ship", scale = 0.5 })
+            };
             WorldJsonDocumentService.Save(world, input);
             var editor = new MainWindowViewModel(loadDefaultWorld: false);
             editor.LoadWorldJsonFrom(input);
@@ -100,6 +103,7 @@ public sealed class WorldPresentationTests
                 Assert.AreEqual("02", saved.ModelAssets["Ship"].Material!.NormalTexture);
                 Assert.IsNotNull(saved.ModelAssets["Ship"].Walkway);
                 Assert.Contains("Spare", saved.ModelAssets.Keys);
+                Assert.AreEqual(0.5, saved.SpriteModels!["vase"].GetProperty("scale").GetDouble());
                 Assert.AreEqual("0", saved.Blocks["00"].LegacyPackedCell);
                 Assert.AreEqual(95, saved.PlayerTurn.BaseDegreesPerSecond);
                 Assert.AreEqual(60, saved.Layers[0].PlayerTurn!.BaseDegreesPerSecond);
