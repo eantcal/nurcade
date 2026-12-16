@@ -34,7 +34,7 @@ if ($LandingIntro) {
 if ($SolarPreview) {
     $layout.textures += @{ name = 'Coastal sky and water mask'; id = 'coastal-sky-mask' }
 }
-# Breakable objects replace their sprites with meshes, flying pieces and settled debris.
+# These objects replace their sprites with meshes. Breakable ones add flying pieces and settled debris.
 $breakables = Get-Content -LiteralPath (Join-Path $fixtures 'sprite-models.json') -Raw | ConvertFrom-Json -AsHashtable
 $layout.assets += @(
     @{
@@ -47,7 +47,9 @@ $layout.assets += @(
             normalTexture = 'ammo-box-normal'
         }
     },
-    @{ name = 'Potted plant'; id = 'potted-plant' }
+    @{ name = 'Potted plant'; id = 'potted-plant' },
+    @{ name = 'Map computer'; id = 'map-computer' },
+    @{ name = 'Medikit'; id = 'medikit' }
 )
 $layout.textures += @(
     @{ name = 'Ammo box surface properties'; id = 'ammo-box-material' },
@@ -379,5 +381,28 @@ if ($LandingIntro) {
 }
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
 Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
+# Sprites always face the camera, but models have a front. Turn these toward the longest clear view.
+foreach ($level in $world.layers) {
+    foreach ($item in $level.spriteInstances) {
+        if ($item.spriteSet -notin 'item_computer', 'item_medikit') { continue }
+        $longest = -1
+        foreach ($direction in @(0, 1, 0), @(90, 0, 1), @(180, -1, 0), @(270, 0, -1)) {
+            $degrees, $deltaColumn, $deltaRow = $direction
+            $column = [int][Math]::Floor($item.xCell) + $deltaColumn
+            $row = [int][Math]::Floor($item.yCell) + $deltaRow
+            $length = 0
+            while ($row -ge 0 -and $row -lt $level.cells.Count -and $column -ge 0 -and $column -lt $level.cells[$row].Count -and
+                !$world.blocks[$level.cells[$row][$column]].walls.Count) {
+                ++$length
+                $column += $deltaColumn
+                $row += $deltaRow
+            }
+            if ($length -gt $longest) {
+                $longest = $length
+                $item.facingDegrees = $degrees
+            }
+        }
+    }
+}
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

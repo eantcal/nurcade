@@ -21,6 +21,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
 | Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
 | Potted plant | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) |
+| Map computer | Arrangemonk, [Classic Laptop](https://polyhaven.com/a/classic_laptop) |
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
@@ -37,7 +38,9 @@ maps a sprite set to a main mesh, a scale relative to the sprite, and optional
 fragments. Each fragment has a start position, a resting pose, an arc, and a
 duration. The plant pot is cut into shards from its own mesh. The spilled soil,
 the ash pile, the scorched plates, and `burnt-debris.png` are original to
-nuRCADE. The ammo box base color is brightened to keep the pickup visible.
+nuRCADE. The medikit
+and the map computer's screen are original too, and its casing is darkened to
+tell the pickup from the desk workstation. The ammo box base color is brightened to keep the pickup visible.
 These objects and their debris do not cast shadows.
 
 The distant coastal panorama was generated for nuRCADE with ImageGen. It

@@ -1208,7 +1208,7 @@ void renderLayeredWalls(const std::filesystem::path& directory)
     std::cout << "Verified layered glass, sprite occlusion, and raised walls.\n";
 }
 
-// Draws every breakable object of a world intact, breaking apart, and settled on the floor.
+// Draws the objects that replace sprites: intact, breaking apart, and settled on the floor.
 void renderBreakables(const std::filesystem::path& world, const std::filesystem::path& directory)
 {
     std::ifstream file(world);
@@ -1239,12 +1239,13 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
     camera.setAlpha(static_cast<int>(camera.deg360() * 3 / 4) - camera.degHalfVisual());
     OpenGLRenderer renderer(kOpaqueRoomProjectionScale * 8);
     std::filesystem::create_directories(directory);
-    const auto draw = [&](const char* name, const char* spriteSet, double scale, double time) {
+    const auto draw = [&](const char* name, const char* spriteSet, double scale, double time, double facingRadians = 0.0) {
         std::array<Sprite, 1> sprites;
         auto& sprite = sprites.front();
         sprite.x = 1280.0;
         sprite.y = 1152.0;
         sprite.scale = 512.0 * scale;
+        sprite.facingRadians = facingRadians;
         sprite.model = map.spriteModel(spriteSet);
         sprite.modelTimeSeconds = time;
         if (!sprite.model) {
@@ -1263,6 +1264,12 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
     draw("ammo-1", "ash_pile", 0.48, 0.15);
     draw("ammo-2", "ash_pile", 0.48, 0.45);
     draw("ammo-3-settled", "ash_pile", 0.48, settled);
+    // Both fronts look toward the camera, then turn by 50 degrees.
+    constexpr auto front = std::numbers::pi / 2;
+    draw("computer-front", "item_computer", 0.34, settled, front);
+    draw("computer-angle", "item_computer", 0.34, settled, front + 0.87);
+    draw("medikit-front", "item_medikit", 0.28, settled, front);
+    draw("medikit-angle", "item_medikit", 0.28, settled, front + 0.87);
 }
 
 } // namespace
