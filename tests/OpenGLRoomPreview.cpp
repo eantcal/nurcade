@@ -1276,6 +1276,12 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
     draw("barrel-3", "hazard_barrel_debris", 0.48, 0.15, front);
     draw("barrel-4", "hazard_barrel_debris", 0.48, 0.45, front);
     draw("barrel-5-settled", "hazard_barrel_debris", 0.48, settled, front);
+    draw("oxygen-0-front", "item_oxygen_tank", 0.36, settled, front);
+    draw("oxygen-1-angle", "item_oxygen_tank", 0.36, settled, front + 0.87);
+    draw("oxygen-2", "oxygen_tank_debris", 0.48, 0.0, front);
+    draw("oxygen-3", "oxygen_tank_debris", 0.48, 0.15, front);
+    draw("oxygen-4", "oxygen_tank_debris", 0.48, 0.45, front);
+    draw("oxygen-5-settled", "oxygen_tank_debris", 0.48, settled, front);
 }
 
 } // namespace

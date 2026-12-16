@@ -40,8 +40,8 @@ fragments. `debris` names another entry to leave behind instead of the model
 of the destroyed sprite set. Each fragment has a start position, a resting pose, an arc, and a
 duration. The plant pot is cut into shards from its own mesh. The spilled soil,
 the ash pile, the scorched plates, and `burnt-debris.png` are original to
-nuRCADE. The medikit
-and the map computer's screen are original too, and its casing is darkened to
+nuRCADE. The medikit,
+the oxygen tank, and the map computer's screen are original too, and its casing is darkened to
 tell the pickup from the desk workstation. The barrel is
 recolored, with original hazard markings. The ammo box base color is brightened to keep the pickup visible.
 These objects and their debris do not cast shadows.
