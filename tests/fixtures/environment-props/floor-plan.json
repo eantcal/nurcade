@@ -1,0 +1,137 @@
+{
+  "level_1": {
+    "singleDoors": [
+      { "keep": [8, 3], "remove": [7, 3] },
+      { "keep": [11, 7], "remove": [11, 8] }
+    ],
+    "open": [
+      { "from": [7, 1], "to": [7, 5], "floorFrom": [6, 3] },
+      { "from": [9, 8], "to": [14, 8], "floorFrom": [11, 9] }
+    ],
+    "walls": [
+      { "from": [8, 1], "to": [8, 4], "floorFrom": [9, 3] },
+      { "from": [8, 5], "to": [8, 6], "floorFrom": [9, 3], "wallTexture": "06" },
+      { "from": [9, 7], "to": [14, 7], "floorFrom": [11, 6] },
+      { "from": [15, 4], "to": [15, 11], "floorFrom": [14, 9] },
+      { "from": [0, 8], "to": [0, 9], "floorFrom": [1, 10] },
+      { "from": [0, 12], "to": [0, 14], "floorFrom": [1, 10] }
+    ]
+  },
+  "level_3": {
+    "singleDoors": [
+      { "keep": [7, 8], "remove": [9, 8] }
+    ],
+    "open": [
+      { "from": [6, 1], "to": [6, 14], "floorFrom": [5, 8] },
+      { "from": [9, 8], "to": [9, 8], "floorFrom": [8, 8] }
+    ],
+    "walls": [
+      { "from": [7, 1], "to": [7, 5], "floorFrom": [6, 3] },
+      { "from": [7, 8], "to": [7, 8], "axis": "x", "floorFrom": [6, 8] },
+      { "from": [7, 11], "to": [7, 14], "floorFrom": [6, 11] },
+      { "from": [0, 2], "to": [0, 9], "floorFrom": [1, 8] },
+      { "from": [0, 12], "to": [0, 14], "floorFrom": [1, 8] },
+      { "from": [2, 15], "to": [6, 15], "floorFrom": [3, 14] }
+    ]
+  },
+  "level_4": {
+    "singleDoors": [
+      { "keep": [8, 3], "remove": [7, 3] },
+      { "keep": [11, 8], "remove": [11, 7] }
+    ],
+    "open": [
+      { "from": [7, 1], "to": [7, 7], "floorFrom": [6, 3] },
+      { "from": [9, 7], "to": [14, 7], "floorFrom": [11, 6] }
+    ],
+    "walls": [
+      { "from": [8, 1], "to": [8, 7], "floorFrom": [9, 3] },
+      { "from": [8, 9], "to": [8, 14], "floorFrom": [9, 11] },
+      { "from": [9, 8], "to": [14, 8], "floorFrom": [11, 9] },
+      { "from": [15, 9], "to": [15, 14], "floorFrom": [14, 12] },
+      { "from": [2, 15], "to": [7, 15], "floorFrom": [3, 14] }
+    ]
+  },
+  "level_service": {
+    "walls": [
+      { "from": [1, 8], "to": [3, 8], "floorFrom": [2, 9] },
+      { "from": [6, 8], "to": [7, 8], "floorFrom": [6, 9] },
+      { "from": [8, 4], "to": [8, 6], "floorFrom": [7, 5] },
+      { "from": [8, 9], "to": [8, 11], "floorFrom": [7, 10] },
+      { "from": [10, 8], "to": [11, 8], "floorFrom": [10, 9] },
+      { "from": [0, 5], "to": [0, 10], "floorFrom": [1, 6] },
+      { "from": [1, 15], "to": [7, 15], "floorFrom": [3, 14] },
+      { "from": [9, 15], "to": [13, 15], "floorFrom": [11, 14] }
+    ]
+  },
+  "level_0": {
+    "open": [
+      { "from": [6, 1], "to": [6, 14], "floorFrom": [5, 3] }
+    ],
+    "walls": [
+      { "from": [1, 8], "to": [3, 8], "floorFrom": [2, 9] },
+      { "from": [7, 1], "to": [7, 5], "floorFrom": [8, 3] },
+      { "from": [7, 11], "to": [7, 14], "floorFrom": [6, 11] },
+      { "from": [9, 8], "to": [9, 8], "axis": "x", "floorFrom": [10, 8] },
+      { "from": [11, 6], "to": [12, 6], "floorFrom": [11, 5] },
+      { "from": [10, 9], "to": [11, 9], "floorFrom": [10, 8] },
+      { "from": [1, 0], "to": [5, 0], "floorFrom": [3, 1] },
+      { "from": [1, 15], "to": [5, 15], "floorFrom": [3, 14] },
+      { "from": [9, 15], "to": [14, 15], "floorFrom": [12, 14] },
+      { "from": [15, 4], "to": [15, 7], "floorFrom": [14, 6] },
+      { "from": [15, 11], "to": [15, 14], "floorFrom": [14, 12] }
+    ]
+  },
+  "level_2": {
+    "open": [
+      { "from": [8, 1], "to": [8, 4], "floorFrom": [9, 3] },
+      { "from": [8, 6], "to": [8, 13], "floorFrom": [9, 9] }
+    ],
+    "walls": [
+      { "from": [1, 7], "to": [3, 7], "floorFrom": [2, 6], "wallTexture": "88" },
+      { "from": [1, 10], "to": [4, 10], "floorFrom": [2, 9], "wallTexture": "82" },
+      { "from": [7, 1], "to": [7, 4], "floorFrom": [6, 3] },
+      { "from": [7, 6], "to": [7, 6], "axis": "x", "floorFrom": [6, 6] },
+      { "from": [7, 8], "to": [7, 9], "floorFrom": [6, 9] },
+      { "from": [7, 11], "to": [7, 14], "floorFrom": [6, 12] },
+      { "from": [0, 1], "to": [0, 4], "floorFrom": [1, 4], "outsideTexture": "9e" },
+      { "from": [0, 11], "to": [0, 14], "floorFrom": [1, 12], "outsideTexture": "9e" },
+      { "from": [1, 15], "to": [6, 15], "floorFrom": [3, 14], "outsideTexture": "9e" },
+      { "from": [9, 15], "to": [14, 15], "floorFrom": [11, 14] }
+    ]
+  },
+  "level_5": {
+    "open": [
+      { "from": [8, 1], "to": [8, 4], "floorFrom": [9, 3] },
+      { "from": [8, 6], "to": [8, 13], "floorFrom": [9, 9] }
+    ],
+    "walls": [
+      { "from": [1, 7], "to": [3, 7], "floorFrom": [2, 6], "wallTexture": "9e" },
+      { "from": [1, 10], "to": [4, 10], "floorFrom": [2, 9], "wallTexture": "9e" },
+      { "from": [7, 1], "to": [7, 4], "floorFrom": [6, 3], "wallTexture": "9f" },
+      { "from": [7, 6], "to": [7, 6], "axis": "x", "floorFrom": [6, 6], "wallTexture": "9f" },
+      { "from": [7, 8], "to": [7, 9], "floorFrom": [6, 9], "wallTexture": "9f" },
+      { "from": [7, 11], "to": [7, 14], "floorFrom": [6, 12], "wallTexture": "9f" },
+      { "from": [0, 1], "to": [0, 4], "floorFrom": [1, 4] },
+      { "from": [0, 8], "to": [0, 9], "floorFrom": [1, 9] },
+      { "from": [0, 11], "to": [0, 14], "floorFrom": [1, 12] },
+      { "from": [1, 15], "to": [6, 15], "floorFrom": [3, 14] },
+      { "from": [9, 15], "to": [14, 15], "floorFrom": [12, 14] }
+    ]
+  },
+  "level_final": {
+    "walls": [
+      { "from": [7, 1], "to": [7, 5], "floorFrom": [6, 4] },
+      { "from": [7, 7], "to": [7, 12], "floorFrom": [6, 10] },
+      { "from": [8, 6], "to": [13, 6], "floorFrom": [9, 7] },
+      { "from": [9, 8], "to": [10, 8], "floorFrom": [10, 7] },
+      { "from": [11, 10], "to": [11, 10], "axis": "x", "floorFrom": [10, 10] },
+      { "from": [0, 1], "to": [0, 7], "floorFrom": [1, 7] },
+      { "from": [0, 10], "to": [0, 14], "floorFrom": [1, 12] },
+      { "from": [1, 0], "to": [6, 0], "floorFrom": [3, 1] },
+      { "from": [1, 15], "to": [2, 15], "floorFrom": [2, 14] },
+      { "from": [4, 15], "to": [6, 15], "floorFrom": [5, 14] },
+      { "from": [15, 5], "to": [15, 7], "floorFrom": [14, 6] },
+      { "from": [15, 11], "to": [15, 14], "floorFrom": [14, 12] }
+    ]
+  }
+}

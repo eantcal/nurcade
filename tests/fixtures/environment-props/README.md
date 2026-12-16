@@ -55,6 +55,13 @@ coordinates. OpenGL and swept movement use the bounded rectangle. In version 2
 export, colliding spans expand to the full cell and bounded decorative spans
 are omitted.
 
+`floor-plan.json` lays out narrower partitions and façades on the eight
+interior floors, from Laboratory to Blue Vault and Service Deck. Ordinary
+partitions measure 22% of a cell across and façades measure 26%. Junctions
+use the original structural piers. Each shortened passage keeps one of
+its two doors with the original lock, animation and sound. The removed
+door and the freed space use the adjoining room's floor and ceiling.
+
 The new desk, multimeter, tool cart and smaller work light use the supplied
 base color, OpenGL normal and packed AO/roughness/metal maps. They preserve the
 original UV mapping. The optional `elevationCells` placement field, shown as

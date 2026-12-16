@@ -344,5 +344,7 @@ if ($LandingIntro) {
         hinge = $landing.hinge
     }
 }
+. (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
+Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath
