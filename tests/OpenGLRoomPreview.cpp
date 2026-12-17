@@ -1285,7 +1285,16 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
             pose(name + "-walk", spriteSet, scale, "walk", 0.2, 0.8);
             pose(name + "-back", spriteSet, scale, "idle", 0.0, 3.6);
             pose(name + "-attack", spriteSet, scale, "attack", 0.0, 0.45);
-            pose(name + "-death", spriteSet, scale, "death", settled, 0.8);
+            if (map.spriteModel(spriteSet)->rig->clips.contains("death")) {
+                for (const auto time : { 0.1, 0.25, 0.5, 0.85, 1.1, 1.5, 4.0 }) {
+                    pose(name + "-death-" + std::to_string(time).substr(0, 4), spriteSet, scale, "death", time, 0.6);
+                }
+                camera.setPos({ 1280.0, 1960.0 }); // The whole body and the pool.
+                pose(name + "-dead-side", spriteSet, scale, "death", 4.0, 1.57);
+                pose(name + "-dead-front", spriteSet, scale, "death", 4.0, 0.3);
+                pose(name + "-dead-back", spriteSet, scale, "death", 4.0, 3.6);
+                camera.setPos({ 1280.0, 1740.0 });
+            }
         }
         draw("guide-debris-1", "guide_robot_debris", 0.55, 0.2);
         draw("guide-debris-2", "guide_robot_debris", 0.55, settled);

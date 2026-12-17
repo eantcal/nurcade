@@ -685,6 +685,23 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
     sprite.advanceModelFacing(1.0);
     EXPECT_NEAR(-0.1, *sprite.modelFacingRadians, 0.0001);
 
+    auto audible = world;
+    auto& drone = audible["spriteModels"]["drone"];
+    drone["rig"]["clips"]["walk"] = drone["rig"]["clips"]["attack"];
+    drone["walkSounds"] = { { { "frame", 0 }, { "file", "step.ogg" } } };
+    drone["sounds"] = { { "voice", { { { "file", "a.ogg" }, { "volume", 40 } }, { { "file", "b.ogg" } } } } };
+    ASSERT_TRUE(loader.loadFromString(audible.dump(), map).success);
+    const auto& voices = map.spriteModel("drone")->sounds.at("voice");
+    ASSERT_EQ(2u, voices.size());
+    EXPECT_EQ(40, voices[0].volume);
+    EXPECT_EQ("b.ogg", voices[1].file);
+    EXPECT_EQ(100, voices[1].volume);
+    drone["walkSounds"][0]["frame"] = 1; // The last pose already belongs to the next cycle.
+    EXPECT_FALSE(loader.loadFromString(audible.dump(), map).success);
+    drone["walkSounds"][0]["frame"] = 0;
+    drone["sounds"]["song"] = drone["sounds"]["voice"];
+    EXPECT_FALSE(loader.loadFromString(audible.dump(), map).success);
+
     auto invalid = world;
     invalid["spriteModels"]["drone"]["rig"]["skin"][0][0] = 7;
     EXPECT_FALSE(loader.loadFromString(invalid.dump(), map).success);

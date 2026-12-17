@@ -316,6 +316,7 @@ struct DrawMaterial {
     GLuint metallicRoughness = 0;
     GLuint normal = 0;
     GLuint emissive = 0;
+    GLfloat emissiveStrength = 1.6f;
 };
 
 DrawMaterial makeMaterial(
@@ -591,7 +592,7 @@ in float surfaceLight;
 in vec3 worldPosition;
 in vec3 riggedNormal;
 uniform bool rigged;
-uniform bool emissive;
+uniform float emissive;
 uniform sampler2D emissiveMap;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
@@ -808,7 +809,7 @@ void main() {
         float ambient = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) ambient *= distanceLight();
         vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
-        if (emissive) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * 1.6;
+        if (emissive > 0.0) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * emissive;
         texel.rgb = pow(clamp(base * ambient * ambientColor + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
     } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
@@ -1640,7 +1641,7 @@ struct OpenGLRenderer::Impl {
         if (pbr || pbrBound) {
             gl.uniform4fv(modelMaterialLocation, 1, material.pbr.data());
             gl.uniform1f(panoramaReflectionLocation, material.panoramaReflection);
-            gl.uniform1i(emissiveLocation, material.emissive != 0);
+            gl.uniform1f(emissiveLocation, material.emissive != 0 ? material.emissiveStrength : 0.0f);
             pbrBound = pbr;
         }
         if (pbr) {
@@ -1741,6 +1742,10 @@ struct OpenGLRenderer::Impl {
                 }
                 auto material = makeMaterial(*texture, false, nullptr, ShadingDistance::Wall);
                 applyModelMaterial(scene.map, mesh, material, reflections);
+                if (sprite.activeAnimation == "death") {
+                    // The eyes go out.
+                    material.emissiveStrength *= 1.0f - static_cast<float>(std::clamp(sprite.animationTimeSeconds - 0.4, 0.0, 1.0));
+                }
                 bindMaterial(material);
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, transform.data());
                 if (rigged) {

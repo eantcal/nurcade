@@ -27,6 +27,11 @@ struct SpriteModelFragment {
     float seconds = 1;
 };
 
+struct SpriteModelSound {
+    std::string file;
+    int volume = 100;
+};
+
 struct SpriteModelWalkSound {
     std::size_t frame = 0;
     std::string file;
@@ -35,7 +40,7 @@ struct SpriteModelWalkSound {
 
 // Bones that deform a single mesh, so an animation needs no mesh of its own per pose.
 struct SpriteModelRig {
-    static constexpr std::size_t kMaxBones = 32;
+    static constexpr std::size_t kMaxBones = 48;
     using Bone = std::array<float, 12>; // Column-major 3x4 matrix from the rest pose to the animated one.
 
     struct Influence {
@@ -109,6 +114,8 @@ struct SpriteModel {
     std::vector<SpriteModelFragment> fragments;
     std::unordered_map<std::string, std::vector<std::shared_ptr<const WorldModelMesh>>> animations;
     std::vector<SpriteModelWalkSound> walkSounds;
+    // Variants to choose from for "voice", "alert", "attack", "hurt", and "death".
+    std::unordered_map<std::string, std::vector<SpriteModelSound>> sounds;
     std::optional<SpriteModelRig> rig; // Deforms the main mesh and replaces the pose lists.
     std::optional<SpriteModelHover> hover;
 
