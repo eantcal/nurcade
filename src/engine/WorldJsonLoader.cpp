@@ -1342,6 +1342,31 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 					valid = model.mesh != nullptr;
 				}
 			}
+			const auto animations = valid ? node.find("animations") : node.end();
+			if (animations != node.end()) {
+				valid = model.mesh && animations->is_object();
+				if (valid) {
+					for (const auto& [name, frames] : animations->items()) {
+						if (name.empty() || !frames.is_array() || frames.empty()) {
+							valid = false;
+							break;
+						}
+						auto& poses = model.animations[name];
+						for (const auto& frame : frames) {
+							const auto pose = frame.is_string()
+								? loadModel(frame.get_ref<const std::string&>()) : nullptr;
+							if (!pose) {
+								valid = false;
+								break;
+							}
+							poses.push_back(pose);
+						}
+						if (!valid) {
+							break;
+						}
+					}
+				}
+			}
 			const auto fragments = valid ? node.find("fragments") : node.end();
 			if (valid && fragments != node.end()) {
 				valid = fragments->is_array();

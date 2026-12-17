@@ -504,7 +504,10 @@ bool WorldMap::usesModelTexture(MapCell::TextureResourceKey key) const noexcept
 		|| std::any_of(m_spriteModels.begin(), m_spriteModels.end(), [&](const auto& entry) {
 			const auto& model = *entry.second;
 			return uses(model.mesh) || std::any_of(model.fragments.begin(), model.fragments.end(),
-				[&](const auto& fragment) { return uses(fragment.mesh); });
+				[&](const auto& fragment) { return uses(fragment.mesh); })
+				|| std::any_of(model.animations.begin(), model.animations.end(), [&](const auto& clip) {
+					return std::any_of(clip.second.begin(), clip.second.end(), uses);
+				});
 		}));
 }
 

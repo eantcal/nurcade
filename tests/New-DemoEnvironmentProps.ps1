@@ -73,7 +73,8 @@ $layout.textures += @(
     @{ name = 'Hazard barrel normal map'; id = 'hazard-barrel-normal' },
     @{ name = 'Ash and scorched metal'; id = 'burnt-debris' }
 )
-$entries = @($layout.assets) + @($layout.textures)
+$modelEntries = @($layout.assets) + @($layout.characterAssets) + @($layout.lightingAssets)
+$entries = @($layout.assets) + @($layout.textures) + @($layout.characterAssets) + @($layout.characterTextures) + @($layout.lightingAssets)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
 if ($textureIds.Count -ne $entries.Count) {
@@ -92,7 +93,7 @@ for ($index = 0; $index -lt $entries.Count; ++$index) {
 }
 
 $world.modelAssets = [ordered]@{}
-foreach ($entry in $layout.assets) {
+foreach ($entry in $modelEntries) {
     $mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
     $mesh.texture = $textureKeys[$entry.id]
     if ($entry.material) {
@@ -114,6 +115,20 @@ foreach ($name in $breakables.assets.Keys) {
     $world.modelAssets[$name] = $mesh
 }
 $world.spriteModels = $breakables.spriteModels
+$guard = $world.modelAssets['Cyborg guard']
+$guardPoses = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.poses.json') -Raw | ConvertFrom-Json -AsHashtable
+foreach ($poseName in $guardPoses.assets.Keys) {
+    $pose = $guardPoses.assets[$poseName]
+    $pose.texture = $guard.texture
+    $pose.material = $guard.material
+    $world.modelAssets[$poseName] = $pose
+}
+$world.spriteModels.cyborg_guard = @{
+    asset = 'Cyborg guard'
+    yawDegrees = -90
+    animations = $guardPoses.animations
+}
+$world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'
 
 Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
 . (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')
@@ -340,6 +355,12 @@ foreach ($layerId in $layout.layers.Keys) {
     }
     if ($placements.models) {
         $level.models = $placements.models
+    }
+    if ($placements.overheadLights) {
+        $level.models = @($level.models | Where-Object { $_ }) + $placements.overheadLights
+    }
+    if ($placements.actors) {
+        $level.spriteInstances = @($level.spriteInstances | Where-Object { $_ }) + $placements.actors
     }
     if ($placements.columns) {
         $level.columns = ($level.columns ?? @()) + $placements.columns

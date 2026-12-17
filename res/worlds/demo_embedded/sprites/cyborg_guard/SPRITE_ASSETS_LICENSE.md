@@ -1,0 +1,1 @@
+The Cyborg guard sprites were rendered from Irondust's [Sci-fi soldier](https://opengameart.org/content/sci-fi-soldier) model and Federal Soldier textures under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The demo uses new poses on the original rig.

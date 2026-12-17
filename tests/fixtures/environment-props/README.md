@@ -17,6 +17,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Archive cabinet | Ulan Cabanilla, [Drawer Cabinet](https://polyhaven.com/a/drawer_cabinet) |
 | Vault transit case | Prabhjinder Singh, [Wooden Military Crate](https://polyhaven.com/a/wooden_military_crate) |
 | Metal office desk | Ulan Cabanilla, [Metal Office Desk](https://polyhaven.com/a/metal_office_desk) |
+| Cyborg guard | Irondust, [Sci-fi soldier (CC0)](https://opengameart.org/content/sci-fi-soldier) |
 | Retro multimeter | elli moeller, [Retro Multimeter](https://polyhaven.com/a/retro_multimeter) |
 | Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
 | Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
@@ -53,6 +54,16 @@ as a lighting and color reference. The view and terrain are a fictional
 recomposition. The rooftop glass texture is original to nuRCADE.
 
 The manifests record the upper floors, objects, lights, and ramp routes.
+
+The Cyborg guard is a separate ranged enemy in the Laboratory and Service Deck.
+Its poses are baked from Irondust's rig with new walk, attack, and death motions.
+OpenGL selects the mesh pose using the current sprite animation frame. The
+directional sprites rendered from the same model serve the editor and classic
+renderer. `placements.json` holds the encounters and `cyborg-guard.poses.json`
+holds the mesh poses and their clip names. Its steel-blue coating is baked
+from the original Federal Soldier albedo. Neutral-white ceiling light strips
+cover the guard routes in both rooms. The fixtures and their point lights are
+ordinary model placements and can be moved or adjusted in the editor.
 
 ## Coastal windows and workstations
 

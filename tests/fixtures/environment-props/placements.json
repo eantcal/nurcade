@@ -93,6 +93,61 @@
   ],
   "layers": {
     "level_0": {
+      "overheadLights": [
+        {
+          "asset": "Ceiling strip light",
+          "xCell": 5.62,
+          "yCell": 4.35,
+          "yawDegrees": 0,
+          "scaleCells": 0.05,
+          "collision": false,
+          "elevationCells": 0.95,
+          "light": {
+            "color": "#ECF4FF",
+            "rangeCells": 2.55,
+            "intensity": 1.85,
+            "heightFraction": 0.0
+          }
+        },
+        {
+          "asset": "Ceiling strip light",
+          "xCell": 7.22,
+          "yCell": 4.1,
+          "yawDegrees": 0,
+          "scaleCells": 0.05,
+          "collision": false,
+          "elevationCells": 0.95,
+          "light": {
+            "color": "#F2F7FF",
+            "rangeCells": 2.5,
+            "intensity": 1.55,
+            "heightFraction": 0.0
+          }
+        }
+      ],
+      "actors": [
+        {
+          "name": "cyborg_lab_guard",
+          "spriteSet": "cyborg_guard",
+          "xCell": 6.4,
+          "yCell": 3.4,
+          "facingDegrees": 90,
+          "scaleCells": 0.6,
+          "collisionRadiusCells": 0.2,
+          "chasePlayer": true,
+          "speedCellsPerSecond": 0.62,
+          "detectionRadiusCells": 3.2,
+          "patrolCircuit": true,
+          "patrolRadiusCells": 1.4,
+          "stoppingDistanceCells": 0.75,
+          "maxHealth": 85,
+          "rangedAttack": true,
+          "attackDamage": 10,
+          "attackRangeCells": 4.0,
+          "attackCooldownSeconds": 1.25,
+          "attackBurstShots": 1
+        }
+      ],
       "columns": [
         {
           "xCell": 3.4,
@@ -1082,6 +1137,61 @@
       ]
     },
     "level_service": {
+      "overheadLights": [
+        {
+          "asset": "Ceiling strip light",
+          "xCell": 4.8,
+          "yCell": 12.05,
+          "yawDegrees": 90,
+          "scaleCells": 0.05,
+          "collision": false,
+          "elevationCells": 0.95,
+          "light": {
+            "color": "#E7F3FF",
+            "rangeCells": 2.65,
+            "intensity": 1.9,
+            "heightFraction": 0.0
+          }
+        },
+        {
+          "asset": "Ceiling strip light",
+          "xCell": 6.48,
+          "yCell": 11.5,
+          "yawDegrees": 90,
+          "scaleCells": 0.05,
+          "collision": false,
+          "elevationCells": 0.95,
+          "light": {
+            "color": "#EAF4FF",
+            "rangeCells": 2.6,
+            "intensity": 1.65,
+            "heightFraction": 0.0
+          }
+        }
+      ],
+      "actors": [
+        {
+          "name": "cyborg_service_guard",
+          "spriteSet": "cyborg_guard",
+          "xCell": 5.7,
+          "yCell": 11.4,
+          "facingDegrees": 110,
+          "scaleCells": 0.6,
+          "collisionRadiusCells": 0.2,
+          "chasePlayer": true,
+          "speedCellsPerSecond": 0.62,
+          "detectionRadiusCells": 3.2,
+          "patrolCircuit": true,
+          "patrolRadiusCells": 1.4,
+          "stoppingDistanceCells": 0.75,
+          "maxHealth": 85,
+          "rangedAttack": true,
+          "attackDamage": 10,
+          "attackRangeCells": 4.0,
+          "attackCooldownSeconds": 1.25,
+          "attackBurstShots": 1
+        }
+      ],
       "models": [
         {
           "asset": "Workshop compressor",
@@ -1312,6 +1422,34 @@
       ]
     }
   },
+  "lightingAssets": [
+    {
+      "id": "ceiling-strip-light",
+      "name": "Ceiling strip light"
+    }
+  ],
+  "characterAssets": [
+    {
+      "id": "cyborg-guard",
+      "name": "Cyborg guard",
+      "material": {
+        "metallic": 0.62,
+        "roughness": 1.0,
+        "metallicRoughnessTexture": "cyborg-guard-material",
+        "normalTexture": "cyborg-guard-normal"
+      }
+    }
+  ],
+  "characterTextures": [
+    {
+      "id": "cyborg-guard-material",
+      "name": "Cyborg guard surface properties"
+    },
+    {
+      "id": "cyborg-guard-normal",
+      "name": "Cyborg guard normals"
+    }
+  ],
   "textures": [
     {
       "id": "roof-glass",

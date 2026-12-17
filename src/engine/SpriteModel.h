@@ -9,6 +9,7 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct Sprite;
@@ -36,6 +37,16 @@ struct SpriteModel {
     bool replacesEffect = false; // As debris, it also replaces the destruction effect sprite.
     std::string debris; // Optional sprite model left behind instead of the one of the destroyed sprite set.
     std::vector<SpriteModelFragment> fragments;
+    std::unordered_map<std::string, std::vector<std::shared_ptr<const WorldModelMesh>>> animations;
+
+    const WorldModelMesh* meshForFrame(const std::string& animation, std::size_t frame) const noexcept
+    {
+        const auto clip = animations.find(animation);
+        if (clip == animations.end() || clip->second.empty()) {
+            return mesh.get();
+        }
+        return clip->second[(std::min)(frame, clip->second.size() - 1)].get();
+    }
 
     // Pose within the model, as a column-major matrix. The motion is a pure function of
     // time, so reloading a level or checkpoint reproduces the settled debris exactly.
