@@ -1289,6 +1289,11 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
                 for (const auto time : { 0.1, 0.25, 0.5, 0.85, 1.1, 1.5, 4.0 }) {
                     pose(name + "-death-" + std::to_string(time).substr(0, 4), spriteSet, scale, "death", time, 0.6);
                 }
+                camera.setPos({ 1280.0, 1560.0 });
+                pose(name + "-close-front", spriteSet, scale, "idle", 0.0, 0.0);
+                pose(name + "-close-left", spriteSet, scale, "idle", 0.0, 0.8);
+                pose(name + "-close-side", spriteSet, scale, "idle", 0.0, 1.57);
+                pose(name + "-close-back", spriteSet, scale, "idle", 0.0, 3.6);
                 camera.setPos({ 1280.0, 1960.0 }); // The whole body and the pool.
                 pose(name + "-dead-side", spriteSet, scale, "death", 4.0, 1.57);
                 pose(name + "-dead-front", spriteSet, scale, "death", 4.0, 0.3);
