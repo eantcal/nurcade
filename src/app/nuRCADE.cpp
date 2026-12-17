@@ -222,6 +222,7 @@ static constexpr std::string_view kDropshipAsset = "Tevy dropship";
 static constexpr double kInitialFootstepDistance = 0.42;
 static double g_footstepDistance = kInitialFootstepDistance;
 static std::size_t g_footstepVariant = 0;
+static double g_actorSpeechSecondsRemaining = 0.0; // While an actor's line is playing.
 static std::string g_bundledFootstepDir;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
@@ -1545,8 +1546,15 @@ namespace {
 			return false;
 		}
 		const auto& variants = found->second;
-		const auto pick = static_cast<std::size_t>(randomSeconds(0.0, static_cast<double>(variants.size())));
-		const auto& sound = variants[(std::min)(pick, variants.size() - 1)];
+		// Never the same recording twice in a row.
+		static std::unordered_map<const std::vector<SpriteModelSound>*, std::size_t> lastPicks;
+		auto pick = (std::min)(static_cast<std::size_t>(randomSeconds(0.0, static_cast<double>(variants.size()))),
+			variants.size() - 1);
+		if (const auto last = lastPicks.find(&variants); last != lastPicks.end() && last->second == pick) {
+			pick = (pick + 1) % variants.size();
+		}
+		lastPicks[&variants] = pick;
+		const auto& sound = variants[pick];
 		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite, rangeCells)));
 		if (volume > 0) {
 			playWorldSoundEffect(sound.file.c_str(), volume, std::move(stop));
@@ -1562,9 +1570,23 @@ namespace {
 		}
 	}
 
-	// Growls while roaming, more often while hunting, and one roar on noticing the player.
+	// One actor talks at a time, so that the lines stay intelligible.
+	bool speakAsActor(const SpriteActor& actor, const Sprite& sprite, const std::string& event)
+	{
+		constexpr double rangeCells = 12.0;
+		constexpr double lineSeconds = 3.5;
+		if (g_actorSpeechSecondsRemaining > 0.0 || actorSoundGain(sprite, rangeCells) <= 0.0
+			|| !playActorSound(sprite, event, rangeCells, actor.soundStop.get_token())) {
+			return false;
+		}
+		g_actorSpeechSecondsRemaining = lineSeconds;
+		return true;
+	}
+
+	// Talks now and then while roaming, more often while hunting, and once on noticing the player.
 	void updateActorVoices(double deltaSeconds)
 	{
+		g_actorSpeechSecondsRemaining = (std::max)(0.0, g_actorSpeechSecondsRemaining - deltaSeconds);
 		for (auto& actor : g_spriteActors) {
 			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->sounds.empty()) {
@@ -1576,8 +1598,8 @@ namespace {
 			if (hunting) {
 				const bool noticed = actor.alertSecondsRemaining <= 0.0;
 				actor.alertSecondsRemaining = 8.0;
-				if (noticed && playActorSound(*sprite, "alert", 12.0, actor.soundStop.get_token())) {
-					actor.voiceSecondsRemaining = randomSeconds(3.5, 6.0);
+				if (noticed && speakAsActor(actor, *sprite, "alert")) {
+					actor.voiceSecondsRemaining = randomSeconds(5.0, 9.0);
 					continue;
 				}
 			}
@@ -1585,12 +1607,13 @@ namespace {
 				actor.alertSecondsRemaining = (std::max)(0.0, actor.alertSecondsRemaining - deltaSeconds);
 			}
 			if (actor.voiceSecondsRemaining <= 0.0) {
-				actor.voiceSecondsRemaining = randomSeconds(1.0, 6.0);
+				actor.voiceSecondsRemaining = randomSeconds(2.0, 10.0);
 			}
 			actor.voiceSecondsRemaining -= deltaSeconds;
 			if (actor.voiceSecondsRemaining <= 0.0) {
-				playActorSound(*sprite, "voice", 9.0, actor.soundStop.get_token());
-				actor.voiceSecondsRemaining = hunting ? randomSeconds(3.0, 5.5) : randomSeconds(5.0, 11.0);
+				const bool spoke = speakAsActor(actor, *sprite, "voice");
+				actor.voiceSecondsRemaining = !spoke ? randomSeconds(2.0, 5.0)
+					: hunting ? randomSeconds(6.0, 10.0) : randomSeconds(10.0, 18.0);
 			}
 		}
 	}

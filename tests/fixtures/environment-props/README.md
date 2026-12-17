@@ -91,9 +91,10 @@ Lengths are fractions of the model's scale. A material's `emissiveTexture` adds
 light of its own color, so eyes, lenses, and flames stay bright in the dark.
 
 The optional `sounds` object lists variants, each with a `file` and a `volume`,
-for `voice` (occasional growls), `alert` (on noticing the player), `attack`,
-`hurt`, and `death`. The player picks one at random and fades it with the
-distance and behind walls. An enemy without an `attack` sound keeps the default
+for `voice` (occasional lines), `alert` (on noticing the player), `attack`,
+`hurt`, and `death`. The player picks one at random, never the same one twice in
+a row, and fades it with the distance and behind walls. Only one enemy speaks at
+a time. An enemy without an `attack` sound keeps the default
 one. For rigged enemies, the `walkSounds` frames refer to the `walk` clip.
 
 ## Coastal windows and workstations
