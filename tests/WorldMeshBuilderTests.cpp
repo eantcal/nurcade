@@ -5,10 +5,12 @@
 #include "WorldMeshBuilder.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <numbers>
 
 namespace {
 
@@ -622,6 +624,76 @@ TEST(WorldMeshBuilderTests, RetainsDoorFacesForRuntimeMaterials)
     EXPECT_EQ(inside.textureKey, 0x03);
     EXPECT_EQ(inside.wallFace->face, WallFace::West);
     EXPECT_TRUE(inside.wallFace->interior);
+}
+
+TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
+{
+    auto world = nlohmann::json::parse(R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 1, "rows": 1, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01":{"file":"base.png"},"02":{"file":"glow.png"}},
+        "blocks": {"00":{"name":"empty"}},
+        "cells": [["00"]],
+        "modelAssets": {
+            "robot": {"texture":"01","material":{"emissiveTexture":"02"},
+                "vertices":[[0,0,0,0,0,1,0,0],[1,0,0,0,0,1,1,0],[0,1,0,0,0,1,0,1]],"indices":[0,1,2]}
+        },
+        "spriteModels": {"drone":{"asset":"robot","hover":{"elevation":0.1,"amplitude":0.02,"seconds":3},"rig":{
+            "skin":[[0,0,0,0,1,0,0,0],[0,1,0,0,2,2,0,0],[1,0,0,0,1,0,0,0]],
+            "clips":{
+                "idle":{"seconds":1,"frames":[[[1,0,0,0,1,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0]]]},
+                "attack":{"seconds":2,"loop":false,"frames":[
+                    [[1,0,0,0,1,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0]],
+                    [[1,0,0,0,1,0,0,0,1,4,0,0],[1,0,0,0,1,0,0,0,1,0,0,0]]]}
+            }
+        }}}
+    })");
+    WorldMap map;
+    WorldJsonLoader loader;
+    const auto loaded = loader.loadFromString(world.dump(), map);
+    ASSERT_TRUE(loaded.success) << (loaded.errors.empty() ? "" : loaded.errors.front());
+    Sprite sprite;
+    sprite.model = map.spriteModel("drone");
+    ASSERT_NE(nullptr, sprite.model);
+    ASSERT_TRUE(sprite.model->rig && sprite.model->hover);
+    EXPECT_FLOAT_EQ(0.5f, sprite.model->rig->influences[1].weights[0]);
+    EXPECT_TRUE(map.usesModelTexture(0x02));
+
+    const auto& rig = *sprite.model->rig;
+    EXPECT_FLOAT_EQ(2.0f, rig.pose("attack", 1.0)[0][9]);
+    EXPECT_FLOAT_EQ(4.0f, rig.pose("attack", 99.0)[0][9]); // A clip that does not loop holds its last frame.
+    EXPECT_EQ(SpriteModelRig::Bone{}, rig.pose("attack", 1.0)[1]); // A hidden part does not grow into view.
+    EXPECT_FLOAT_EQ(0.0f, rig.pose("walk", 0.3)[0][9]); // Missing clips use "idle".
+
+    sprite.animations.emplace_back("attack", DirectionalSpriteFrames{}, std::vector<DirectionalSpriteFrames>{}, 100.0, true);
+    sprite.animations.emplace_back("idle", DirectionalSpriteFrames{}, std::vector<DirectionalSpriteFrames>{}, 100.0, true);
+    ASSERT_TRUE(sprite.setAnimation("attack"));
+    sprite.advanceAnimation(2.0);
+    ASSERT_TRUE(sprite.setAnimation("idle"));
+    EXPECT_FLOAT_EQ(4.0f, sprite.modelPose()[0][9]);
+    sprite.advanceAnimation(0.07);
+    EXPECT_NEAR(2.0f, sprite.modelPose()[0][9], 0.001);
+    sprite.advanceAnimation(1.0);
+    EXPECT_FLOAT_EQ(0.0f, sprite.modelPose()[0][9]);
+
+    // Crossing zero takes the short way around.
+    sprite.modelFacingRadians = 0.1;
+    sprite.facingRadians = 2.0 * std::numbers::pi - 0.1;
+    sprite.advanceModelFacing(0.01);
+    EXPECT_NEAR(0.03, *sprite.modelFacingRadians, 0.0001);
+    sprite.advanceModelFacing(1.0);
+    EXPECT_NEAR(-0.1, *sprite.modelFacingRadians, 0.0001);
+
+    auto invalid = world;
+    invalid["spriteModels"]["drone"]["rig"]["skin"][0][0] = 7;
+    EXPECT_FALSE(loader.loadFromString(invalid.dump(), map).success);
+    invalid = world;
+    invalid["spriteModels"]["drone"]["rig"]["skin"].erase(0);
+    EXPECT_FALSE(loader.loadFromString(invalid.dump(), map).success);
+    invalid = world;
+    invalid["spriteModels"]["drone"]["rig"]["clips"].erase("idle");
+    EXPECT_FALSE(loader.loadFromString(invalid.dump(), map).success);
 }
 
 TEST(WorldMeshBuilderTests, LoadsAnimatedActorPosesAndTheirTextures)

@@ -157,6 +157,9 @@ void ActorSystem::update(
         actor.noiseAlertSecondsRemaining =
             std::max(0.0, actor.noiseAlertSecondsRemaining - deltaSeconds);
         updateChasingActor(player, sprites, map, actor, deltaSeconds);
+        if (auto* sprite = sprites.get(actor.spriteIndex)) {
+            sprite->advanceModelFacing(deltaSeconds);
+        }
     }
 }
 

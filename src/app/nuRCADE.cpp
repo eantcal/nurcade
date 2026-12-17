@@ -2068,6 +2068,7 @@ namespace {
 		sprite.x = state.x;
 		sprite.y = state.y;
 		sprite.facingRadians = state.facingRadians;
+		sprite.modelFacingRadians.reset();
 		sprite.visible = state.visible;
 		actor.health = actor.maxHealth > 0.0
 			? clampDouble(state.health, 0.0, actor.maxHealth)
@@ -4076,6 +4077,7 @@ namespace {
 			}
 
 			sprite->setAnimationOrFallback("attack", "idle");
+			sprite->restartModelAttack();
 			playWorldSoundEffect(kEnemyMeleeAttackSoundPath, 75);
 			applyDamageToPlayer(actor.attackDamage);
 			actor.attackCooldownRemaining =
@@ -4138,6 +4140,7 @@ namespace {
 			}
 
 			sprite->setAnimationOrFallback("attack", "idle");
+			sprite->restartModelAttack();
 			playWorldSoundEffect(kEnemyRangedAttackSoundPath, 70);
 
 			applyEnemyRangedShot(actor, *sprite, playerX, playerY, cellSize);

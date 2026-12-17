@@ -8,11 +8,11 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-struct Sprite;
 struct WorldModelMesh;
 
 // A piece that flies from its assembled position to a fixed resting pose.
@@ -33,6 +33,70 @@ struct SpriteModelWalkSound {
     int volume = 100;
 };
 
+// Bones that deform a single mesh, so an animation needs no mesh of its own per pose.
+struct SpriteModelRig {
+    static constexpr std::size_t kMaxBones = 32;
+    using Bone = std::array<float, 12>; // Column-major 3x4 matrix from the rest pose to the animated one.
+
+    struct Influence {
+        std::array<float, 4> bones{};
+        std::array<float, 4> weights{};
+    };
+
+    struct Clip {
+        double seconds = 1;
+        bool loop = true;
+        std::vector<std::vector<Bone>> frames; // Evenly spaced. The first and last ones mark both ends of the clip.
+    };
+
+    std::size_t boneCount = 0;
+    std::vector<Influence> influences; // One per mesh vertex.
+    std::unordered_map<std::string, Clip> clips;
+
+    const Clip& clip(const std::string& name) const
+    {
+        const auto found = clips.find(name);
+        return found != clips.end() ? found->second : clips.at("idle");
+    }
+
+    // Missing clips fall back to "idle", which the loader requires.
+    std::vector<Bone> pose(const std::string& name, double time) const
+    {
+        const auto& source = clip(name);
+        const auto last = source.frames.size() - 1;
+        auto phase = (std::max)(0.0, time) / source.seconds;
+        phase = source.loop ? phase - std::floor(phase) : (std::min)(phase, 1.0);
+        const auto position = phase * static_cast<double>(last);
+        const auto frame = (std::min)(static_cast<std::size_t>(position), last);
+        auto result = source.frames[frame];
+        blend(result, source.frames[(std::min)(frame + 1, last)], static_cast<float>(position - static_cast<double>(frame)));
+        return result;
+    }
+
+    // An all-zero bone hides its vertices. It switches at once instead of growing or shrinking.
+    static void blend(std::vector<Bone>& pose, const std::vector<Bone>& other, float amount) noexcept
+    {
+        if (amount <= 0.0f) {
+            return;
+        }
+        for (std::size_t bone = 0; bone < pose.size(); ++bone) {
+            if (pose[bone] == Bone{} || other[bone] == Bone{}) {
+                continue;
+            }
+            for (std::size_t i = 0; i < pose[bone].size(); ++i) {
+                pose[bone][i] += (other[bone][i] - pose[bone][i]) * amount;
+            }
+        }
+    }
+};
+
+// Gentle vertical motion of floating models. Lengths are fractions of the model's scale.
+struct SpriteModelHover {
+    float elevation = 0;
+    float amplitude = 0;
+    float seconds = 1;
+};
+
 // Three-dimensional replacement for a sprite set. OpenGL draws it instead of the
 // billboard; the sprite still owns position, visibility, size and game rules.
 struct SpriteModel {
@@ -45,6 +109,8 @@ struct SpriteModel {
     std::vector<SpriteModelFragment> fragments;
     std::unordered_map<std::string, std::vector<std::shared_ptr<const WorldModelMesh>>> animations;
     std::vector<SpriteModelWalkSound> walkSounds;
+    std::optional<SpriteModelRig> rig; // Deforms the main mesh and replaces the pose lists.
+    std::optional<SpriteModelHover> hover;
 
     const WorldModelMesh* meshForFrame(const std::string& animation, std::size_t frame) const noexcept
     {

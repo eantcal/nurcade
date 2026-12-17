@@ -9,16 +9,18 @@
 
 #include "Color.h"
 #include "MapCell.h"
+#include "SpriteModel.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
-
-struct SpriteModel;
 
 struct SpriteFrame {
     MapCell::TextureResourceKey textureKey = 0;
@@ -138,6 +140,10 @@ struct Sprite {
     bool followsGround = false;
     std::shared_ptr<const SpriteModel> model; // OpenGL draws this instead of the billboard.
     double modelTimeSeconds = std::numeric_limits<double>::infinity(); // Debris is settled by default.
+    double modelClockSeconds = 0.0; // Unlike the animation time, it keeps running when the animation changes.
+    std::optional<double> modelFacingRadians; // Follows facingRadians gradually once the actor moves.
+    std::string previousAnimation; // Rigged models blend out of it. Empty when there is nothing to blend.
+    double previousAnimationTimeSeconds = 0.0;
 
     const SpriteAnimationClip* animation(const std::string& name) const noexcept
     {
@@ -157,12 +163,49 @@ struct Sprite {
         }
 
         if (activeAnimation != name) {
+            previousAnimation = std::move(activeAnimation);
+            previousAnimationTimeSeconds = animationTimeSeconds;
             activeAnimation = name;
             animationTimeSeconds = 0.0;
             animationFrameIndex = 0;
         }
 
         return true;
+    }
+
+    // Rigged attack clips start at the moment of the shot or bite.
+    void restartModelAttack() noexcept
+    {
+        if (model && model->rig && activeAnimation == "attack") {
+            previousAnimation.clear();
+            animationTimeSeconds = 0.0;
+            animationFrameIndex = 0;
+        }
+    }
+
+    // Turns the visible model toward the facing direction instead of snapping to it.
+    void advanceModelFacing(double deltaSeconds) noexcept
+    {
+        if (!model) {
+            return;
+        }
+        constexpr double radiansPerSecond = 7.0;
+        const auto current = modelFacingRadians.value_or(facingRadians);
+        const auto remaining = std::remainder(facingRadians - current, 2.0 * std::numbers::pi);
+        const auto step = radiansPerSecond * (std::max)(0.0, deltaSeconds);
+        modelFacingRadians = current + std::clamp(remaining, -step, step);
+    }
+
+    std::vector<SpriteModelRig::Bone> modelPose() const
+    {
+        constexpr double blendSeconds = 0.14;
+        const auto& rig = *model->rig;
+        auto pose = rig.pose(activeAnimation, animationTimeSeconds);
+        if (!previousAnimation.empty() && animationTimeSeconds < blendSeconds) {
+            SpriteModelRig::blend(pose, rig.pose(previousAnimation, previousAnimationTimeSeconds),
+                static_cast<float>(1.0 - animationTimeSeconds / blendSeconds));
+        }
+        return pose;
     }
 
     bool setAnimationOrFallback(
@@ -212,6 +255,7 @@ struct Sprite {
         }
 
         animationTimeSeconds += deltaSeconds;
+        modelClockSeconds += deltaSeconds;
 
         const auto* clip = animation(activeAnimation);
         if (clip == nullptr || clip->frameDurationMs <= 0.0 || clip->frameSets.empty()) {

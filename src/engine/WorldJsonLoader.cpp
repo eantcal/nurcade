@@ -253,6 +253,89 @@ namespace {
 		return node[name].get<double>();
 	}
 
+	bool readModelRig(const nlohmann::json& node, std::size_t vertexCount, SpriteModelRig& rig)
+	{
+		const auto readNumbers = [](const nlohmann::json& source, auto& values) {
+			if (!source.is_array() || source.size() != values.size()) {
+				return false;
+			}
+			for (std::size_t i = 0; i < values.size(); ++i) {
+				if (!source[i].is_number()) {
+					return false;
+				}
+				values[i] = source[i].template get<float>();
+				if (!std::isfinite(values[i])) {
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!node.is_object()) {
+			return false;
+		}
+		const auto skin = node.find("skin");
+		const auto clips = node.find("clips");
+		if (skin == node.end() || !skin->is_array() || skin->size() != vertexCount
+			|| clips == node.end() || !clips->is_object() || !clips->contains("idle")) {
+			return false;
+		}
+		for (const auto& [name, entry] : clips->items()) {
+			const auto frames = entry.is_object() ? entry.find("frames") : entry.end();
+			SpriteModelRig::Clip clip;
+			clip.seconds = readDouble(entry, "seconds", 0.0);
+			clip.loop = readBool(entry, "loop", true);
+			if (!(clip.seconds > 0.0) || !std::isfinite(clip.seconds)
+				|| frames == entry.end() || !frames->is_array() || frames->empty()) {
+				return false;
+			}
+			for (const auto& source : *frames) {
+				if (!source.is_array() || source.empty() || source.size() > SpriteModelRig::kMaxBones) {
+					return false;
+				}
+				if (rig.boneCount == 0) {
+					rig.boneCount = source.size();
+				}
+				auto& frame = clip.frames.emplace_back(source.size());
+				for (std::size_t bone = 0; bone < frame.size(); ++bone) {
+					if (!readNumbers(source[bone], frame[bone])) {
+						return false;
+					}
+				}
+				if (frame.size() != rig.boneCount) {
+					return false;
+				}
+			}
+			rig.clips.emplace(name, std::move(clip));
+		}
+		rig.influences.reserve(vertexCount);
+		for (const auto& entry : *skin) {
+			std::array<float, 8> values{};
+			if (!readNumbers(entry, values)) {
+				return false;
+			}
+			SpriteModelRig::Influence influence;
+			float total = 0.0f;
+			for (std::size_t i = 0; i < 4; ++i) {
+				const auto bone = values[i];
+				const auto weight = values[i + 4];
+				if (bone < 0.0f || bone >= static_cast<float>(rig.boneCount) || bone != std::floor(bone) || weight < 0.0f) {
+					return false;
+				}
+				influence.bones[i] = bone;
+				influence.weights[i] = weight;
+				total += weight;
+			}
+			if (total <= 0.0f) {
+				return false;
+			}
+			for (auto& weight : influence.weights) {
+				weight /= total;
+			}
+			rig.influences.push_back(influence);
+		}
+		return true;
+	}
+
 	std::string normalizeDoorKey(std::string key)
 	{
 		std::string normalized;
@@ -1281,7 +1364,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				|| !readFactor("roughness", material.roughness)
 				|| !readFactor("panoramaReflection", material.panoramaReflection)
 				|| !readMap("metallicRoughnessTexture", material.metallicRoughnessTexture)
-				|| !readMap("normalTexture", material.normalTexture)) {
+				|| !readMap("normalTexture", material.normalTexture)
+				|| !readMap("emissiveTexture", material.emissiveTexture)) {
 				result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");
 				return nullptr;
 			}
@@ -1365,6 +1449,19 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				if (const auto asset = readString(node, "asset", {}); valid && !asset.empty()) {
 					model.mesh = loadModel(asset);
 					valid = model.mesh != nullptr;
+				}
+			}
+			if (const auto rig = valid ? node.find("rig") : node.end(); rig != node.end()) {
+				valid = model.mesh && readModelRig(*rig, model.mesh->vertices.size(), model.rig.emplace());
+			}
+			if (const auto hover = valid ? node.find("hover") : node.end(); hover != node.end()) {
+				valid = hover->is_object();
+				if (valid) {
+					auto& motion = model.hover.emplace();
+					readFloat(*hover, "elevation", motion.elevation);
+					readFloat(*hover, "amplitude", motion.amplitude);
+					readFloat(*hover, "seconds", motion.seconds);
+					valid = valid && motion.elevation >= 0.0f && motion.amplitude >= 0.0f && motion.seconds > 0.0f;
 				}
 			}
 			const auto animations = valid ? node.find("animations") : node.end();

@@ -48,6 +48,7 @@ struct WorldModelMaterial {
 	float roughness = 1;
 	MapCell::TextureKey metallicRoughnessTexture = 0;
 	MapCell::TextureKey normalTexture = 0;
+	MapCell::TextureKey emissiveTexture = 0; // Color added regardless of the lighting.
 	float panoramaReflection = 0;
 };
 

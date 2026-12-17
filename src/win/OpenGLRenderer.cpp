@@ -61,6 +61,7 @@ constexpr GLenum kTexture5 = 0x84C5;
 constexpr GLenum kTexture6 = 0x84C6;
 constexpr GLenum kTexture7 = 0x84C7;
 constexpr GLenum kTexture8 = 0x84C8;
+constexpr GLenum kTexture9 = 0x84C9;
 constexpr GLenum kTextureCubeMap = 0x8513;
 constexpr GLenum kCubePositiveX = 0x8515;
 constexpr GLenum kTextureWrapR = 0x8072;
@@ -221,6 +222,8 @@ struct OpenGLFunctions {
     GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
     GlProc<void, GLint, GLsizei, const GLfloat*> uniform4fv = loadGlProc<decltype(uniform4fv)>("glUniform4fv");
+    GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4x3fv =
+        loadGlProc<decltype(uniformMatrix4x3fv)>("glUniformMatrix4x3fv");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
         loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
     GlProc<void, GLsizei, GLuint*> genVertexArrays = loadGlProc<decltype(genVertexArrays)>("glGenVertexArrays");
@@ -312,6 +315,7 @@ struct DrawMaterial {
     GLfloat panoramaReflection = 0.0f;
     GLuint metallicRoughness = 0;
     GLuint normal = 0;
+    GLuint emissive = 0;
 };
 
 DrawMaterial makeMaterial(
@@ -366,6 +370,8 @@ struct DrawResources {
     std::array<GLuint, 2> buffers{};
     GLuint spriteVertexArray = 0;
     GLuint spriteBuffer = 0;
+    GLuint riggedVertexArray = 0;
+    std::array<GLuint, 2> riggedBuffers{};
     GLuint weaponTexture = 0;
     std::shared_ptr<const Texture> weaponFrame;
     std::unordered_map<MapCell::TextureResourceKey, GpuTexture> textures;
@@ -433,6 +439,8 @@ struct DrawResources {
         gl.deleteVertexArrays(1, &vertexArray);
         gl.deleteBuffers(1, &spriteBuffer);
         gl.deleteVertexArrays(1, &spriteVertexArray);
+        gl.deleteBuffers(static_cast<GLsizei>(riggedBuffers.size()), riggedBuffers.data());
+        gl.deleteVertexArrays(1, &riggedVertexArray);
         compositeProgram.release(gl);
         worldProgram.release(gl);
         shadowProgram.release(gl);
@@ -541,10 +549,15 @@ void linkProgram(const OpenGLFunctions& gl, ShaderProgram& program, const char* 
 
 void linkWorldProgram(DrawResources& resources)
 {
-    constexpr auto vertexSource = R"(#version 330 core
+    const auto vertexSource = "#version 330 core\n#define MAX_BONES " + std::to_string(SpriteModelRig::kMaxBones) + R"(
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in float light;
+layout(location = 3) in vec3 normal;
+layout(location = 4) in vec4 boneIndices;
+layout(location = 5) in vec4 boneWeights;
+uniform bool rigged;
+uniform mat4x3 bones[MAX_BONES];
 uniform mat4 worldToClip;
 uniform vec2 cameraXZ;
 uniform mat4 modelTransform;
@@ -552,12 +565,23 @@ out vec2 texcoord;
 out vec2 cameraOffset;
 out float surfaceLight;
 out vec3 worldPosition;
+out vec3 riggedNormal;
 void main() {
-    worldPosition = (modelTransform * vec4(position, 1.0)).xyz;
+    vec3 local = position;
+    surfaceLight = light;
+    riggedNormal = vec3(0.0);
+    if (rigged) {
+        mat4x3 bone = bones[int(boneIndices.x)] * boneWeights.x + bones[int(boneIndices.y)] * boneWeights.y
+            + bones[int(boneIndices.z)] * boneWeights.z + bones[int(boneIndices.w)] * boneWeights.w;
+        local = bone * vec4(position, 1.0);
+        vec3 turned = mat3(modelTransform) * (mat3(bone) * normal);
+        riggedNormal = turned * inversesqrt(max(dot(turned, turned), 1.0e-12));
+        surfaceLight = 0.68 + 0.32 * clamp(dot(riggedNormal, vec3(-0.45, 0.8, -0.4)), 0.0, 1.0);
+    }
+    worldPosition = (modelTransform * vec4(local, 1.0)).xyz;
     gl_Position = worldToClip * vec4(worldPosition, 1.0);
     texcoord = uv;
     cameraOffset = worldPosition.xz - cameraXZ;
-    surfaceLight = light;
 })";
     const auto fragmentSource = "#version 330 core\n#define MAX_POINT_LIGHTS " + std::to_string(kMaxPointLights) +
         R"(
@@ -565,6 +589,10 @@ in vec2 texcoord;
 in vec2 cameraOffset;
 in float surfaceLight;
 in vec3 worldPosition;
+in vec3 riggedNormal;
+uniform bool rigged;
+uniform bool emissive;
+uniform sampler2D emissiveMap;
 uniform sampler2D albedo;
 uniform sampler2D overlayTexture;
 uniform sampler2D metallicRoughnessMap;
@@ -659,6 +687,9 @@ vec3 materialLight(vec3 base) {
     vec3 dy = dFdy(worldPosition);
     vec3 surface = cross(dx, dy);
     vec3 normal = surface * inversesqrt(max(dot(surface, surface), 1.0e-12));
+    if (rigged && dot(riggedNormal, riggedNormal) > 0.25) {
+        normal = normalize(riggedNormal);
+    }
     bool pbr = modelMaterial.x >= 0.0;
     vec2 parameters = modelMaterial.xy;
     float reflectionOcclusion = 1.0;
@@ -777,6 +808,7 @@ void main() {
         float ambient = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) ambient *= distanceLight();
         vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
+        if (emissive) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * 1.6;
         texel.rgb = pow(clamp(base * ambient * ambientColor + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
     } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
@@ -790,7 +822,7 @@ void main() {
     color = texel;
 })";
 
-    linkProgram(resources.gl, resources.worldProgram, vertexSource, fragmentSource.c_str());
+    linkProgram(resources.gl, resources.worldProgram, vertexSource.c_str(), fragmentSource.c_str());
 }
 
 void linkShadowProgram(DrawResources& resources)
@@ -1005,6 +1037,26 @@ const GpuTexture* loadWorldTexture(
     return &cached;
 }
 
+// Rigged models keep their rest pose on the GPU and the vertex shader moves it.
+struct RiggedVertex {
+    WorldModelVertex vertex;
+    SpriteModelRig::Influence influence;
+};
+
+void setRiggedVertexLayout(const OpenGLFunctions& gl)
+{
+    const auto attribute = [&gl](GLuint location, GLint components, std::size_t offset) {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, components, GL_FLOAT, GL_FALSE, sizeof(RiggedVertex),
+            reinterpret_cast<const void*>(offset));
+    };
+    attribute(0, 3, offsetof(RiggedVertex, vertex) + offsetof(WorldModelVertex, position));
+    attribute(1, 2, offsetof(RiggedVertex, vertex) + offsetof(WorldModelVertex, uv));
+    attribute(3, 3, offsetof(RiggedVertex, vertex) + offsetof(WorldModelVertex, normal));
+    attribute(4, 4, offsetof(RiggedVertex, influence) + offsetof(SpriteModelRig::Influence, bones));
+    attribute(5, 4, offsetof(RiggedVertex, influence) + offsetof(SpriteModelRig::Influence, weights));
+}
+
 void setVertexLayout(const OpenGLFunctions& gl)
 {
     gl.enableVertexAttribArray(0);
@@ -1065,6 +1117,7 @@ struct OpenGLRenderer::Impl {
     daylight::Vec3 solarBoundsHalfExtents{};
     std::array<float, 16> solarToClip{};
     std::map<const WorldModelMesh*, WorldMeshSurface> spriteMeshes;
+    std::map<const WorldModelMesh*, WorldMeshSurface> riggedMeshes;
     std::optional<int> cachedSolarMinute;
     bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
@@ -1080,6 +1133,9 @@ struct OpenGLRenderer::Impl {
     GLint cameraHeightLocation = -1;
     GLint modelMaterialLocation = -1;
     GLint panoramaReflectionLocation = -1;
+    GLint emissiveLocation = -1;
+    GLint riggedLocation = -1;
+    GLint bonesLocation = -1;
     bool pbrBound = false;
     GLint shadingDistanceLocation = -1;
     GLint brightnessLocation = -1;
@@ -1124,6 +1180,10 @@ struct OpenGLRenderer::Impl {
         const auto normalMap = gl.getUniformLocation(worldProgram, "normalMap");
         const auto reflectionPanorama = gl.getUniformLocation(worldProgram, "reflectionPanorama");
         panoramaReflectionLocation = gl.getUniformLocation(worldProgram, "panoramaReflection");
+        emissiveLocation = gl.getUniformLocation(worldProgram, "emissive");
+        const auto emissiveMap = gl.getUniformLocation(worldProgram, "emissiveMap");
+        riggedLocation = gl.getUniformLocation(worldProgram, "rigged");
+        bonesLocation = gl.getUniformLocation(worldProgram, "bones[0]");
         shadingDistanceLocation = gl.getUniformLocation(worldProgram, "shadingDistance");
         brightnessLocation = gl.getUniformLocation(worldProgram, "brightness");
         inverseDepthShadingLocation = gl.getUniformLocation(worldProgram, "inverseDepthShading");
@@ -1138,6 +1198,7 @@ struct OpenGLRenderer::Impl {
             || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
+            || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
             || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
@@ -1152,6 +1213,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(metallicRoughnessMap, 4);
         gl.uniform1i(normalMap, 5);
         gl.uniform1i(reflectionPanorama, 6);
+        gl.uniform1i(emissiveMap, 9);
         const std::array<GLfloat, 4> legacyMaterial{ -1.0f, 1.0f, 0.0f, 0.0f };
         gl.uniform4fv(modelMaterialLocation, 1, legacyMaterial.data());
         gl.uniform1i(shadowMapLocation, 3);
@@ -1213,6 +1275,13 @@ struct OpenGLRenderer::Impl {
         gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
         setVertexLayout(gl);
 
+        gl.genVertexArrays(1, &resources.riggedVertexArray);
+        gl.bindVertexArray(resources.riggedVertexArray);
+        gl.genBuffers(static_cast<GLsizei>(resources.riggedBuffers.size()), resources.riggedBuffers.data());
+        gl.bindBuffer(kArrayBuffer, resources.riggedBuffers[0]);
+        gl.bindBuffer(kElementArrayBuffer, resources.riggedBuffers[1]);
+        setRiggedVertexLayout(gl);
+
         glDisable(GL_DITHER);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
@@ -1242,7 +1311,9 @@ struct OpenGLRenderer::Impl {
                 WorldMeshSurface{ asset->textureKey, firstIndex, false, {}, asset->indices.size() });
         };
         for (const auto& [spriteSet, model] : map.getSpriteModels()) {
-            append(model->mesh);
+            if (!model->rig) {
+                append(model->mesh);
+            }
             for (const auto& [animation, poses] : model->animations) {
                 for (const auto& pose : poses) {
                     append(pose);
@@ -1252,6 +1323,33 @@ struct OpenGLRenderer::Impl {
                 append(fragment.mesh);
             }
         }
+    }
+
+    void uploadRiggedModels(const WorldMap& map)
+    {
+        riggedMeshes.clear();
+        std::vector<RiggedVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        for (const auto& [spriteSet, model] : map.getSpriteModels()) {
+            if (!model->rig || riggedMeshes.contains(model->mesh.get())) {
+                continue;
+            }
+            const auto& mesh = *model->mesh;
+            const auto base = static_cast<std::uint32_t>(vertices.size());
+            riggedMeshes.emplace(&mesh,
+                WorldMeshSurface{ mesh.textureKey, indices.size(), false, {}, mesh.indices.size() });
+            for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+                vertices.push_back({ mesh.vertices[i], model->rig->influences[i] });
+            }
+            for (const auto index : mesh.indices) {
+                indices.push_back(base + index);
+            }
+        }
+        gl.bindVertexArray(resources.riggedVertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.riggedBuffers[0]);
+        gl.bufferData(kArrayBuffer, vertices.size() * sizeof(RiggedVertex), vertices.data(), kStaticDraw);
+        gl.bindBuffer(kElementArrayBuffer, resources.riggedBuffers[1]);
+        gl.bufferData(kElementArrayBuffer, indices.size() * sizeof(std::uint32_t), indices.data(), kStaticDraw);
     }
 
     void uploadWorld(const WorldMap& map)
@@ -1268,6 +1366,7 @@ struct OpenGLRenderer::Impl {
             solarBoundsHalfExtents = { solarBoundsCenter[0], (top - bottom) * 0.5f, solarBoundsCenter[2] };
         }
         appendSpriteModels(map, mesh);
+        uploadRiggedModels(map);
         resources.clearTextures();
         gl.bindVertexArray(resources.vertexArray);
         gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
@@ -1541,6 +1640,7 @@ struct OpenGLRenderer::Impl {
         if (pbr || pbrBound) {
             gl.uniform4fv(modelMaterialLocation, 1, material.pbr.data());
             gl.uniform1f(panoramaReflectionLocation, material.panoramaReflection);
+            gl.uniform1i(emissiveLocation, material.emissive != 0);
             pbrBound = pbr;
         }
         if (pbr) {
@@ -1548,6 +1648,8 @@ struct OpenGLRenderer::Impl {
             glBindTexture(GL_TEXTURE_2D, material.metallicRoughness);
             gl.activeTexture(kTexture5);
             glBindTexture(GL_TEXTURE_2D, material.normal);
+            gl.activeTexture(kTexture9);
+            glBindTexture(GL_TEXTURE_2D, material.emissive);
             gl.activeTexture(kTexture0);
         }
         glBindTexture(GL_TEXTURE_2D, material.albedo);
@@ -1598,6 +1700,8 @@ struct OpenGLRenderer::Impl {
         material.panoramaReflection = reflections ? pbr->panoramaReflection : 0.0f;
         material.metallicRoughness = packed ? packed->name : 0;
         material.normal = normal ? normal->name : 0;
+        const auto* emissive = pbr->emissiveTexture ? loadWorldTexture(resources, map, pbr->emissiveTexture) : nullptr;
+        material.emissive = emissive ? emissive->name : 0;
     }
 
     void drawSpriteModels(const RenderSceneView& scene, bool reflections)
@@ -1610,20 +1714,27 @@ struct OpenGLRenderer::Impl {
             }
             const auto& model = *sprite.model;
             const auto size = static_cast<float>(sprite.scale) * model.scale;
-            const auto yaw = static_cast<float>(sprite.facingRadians) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
+            const auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
             const auto c = std::cos(yaw) * size;
             const auto s = std::sin(yaw) * size;
             const auto ground = sprite.followsGround ? scene.map.groundHeightAt(sprite.x, sprite.y) : 0.0;
+            auto hover = 0.0f;
+            if (model.hover) {
+                hover = model.hover->elevation + model.hover->amplitude * static_cast<float>(
+                    std::sin(sprite.modelClockSeconds / model.hover->seconds * 2.0 * std::numbers::pi));
+            }
             const std::array<float, 16> placement{
                 c, 0, s, 0,
                 0, size, 0, 0,
                 -s, 0, c, 0,
-                static_cast<float>(sprite.x), static_cast<float>(sprite.verticalOffset + ground),
+                static_cast<float>(sprite.x), static_cast<float>(sprite.verticalOffset + ground) + hover * size,
                 static_cast<float>(sprite.y), 1
             };
             const auto draw = [&](const WorldModelMesh& mesh, const std::array<float, 16>& transform) {
-                const auto surface = spriteMeshes.find(&mesh);
-                const auto* texture = surface == spriteMeshes.end()
+                const bool rigged = model.rig && &mesh == model.mesh.get();
+                const auto& surfaces = rigged ? riggedMeshes : spriteMeshes;
+                const auto surface = surfaces.find(&mesh);
+                const auto* texture = surface == surfaces.end()
                     ? nullptr : loadWorldTexture(resources, scene.map, mesh.textureKey);
                 if (!texture) {
                     return;
@@ -1632,10 +1743,22 @@ struct OpenGLRenderer::Impl {
                 applyModelMaterial(scene.map, mesh, material, reflections);
                 bindMaterial(material);
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, transform.data());
-                drawSurface(surface->second);
+                if (rigged) {
+                    const auto bones = sprite.modelPose();
+                    gl.uniform1i(riggedLocation, true);
+                    gl.uniformMatrix4x3fv(bonesLocation, static_cast<GLsizei>(bones.size()), GL_FALSE, bones.front().data());
+                    gl.bindVertexArray(resources.riggedVertexArray);
+                    drawSurface(surface->second);
+                    gl.bindVertexArray(resources.vertexArray);
+                    gl.uniform1i(riggedLocation, false);
+                }
+                else {
+                    drawSurface(surface->second);
+                }
                 drawn = true;
             };
-            const auto* pose = model.meshForFrame(sprite.activeAnimation, sprite.animationFrameIndex);
+            const auto* pose = model.rig
+                ? model.mesh.get() : model.meshForFrame(sprite.activeAnimation, sprite.animationFrameIndex);
             if (const auto growth = model.growth(sprite.modelTimeSeconds); pose && growth > 0.0f) {
                 auto transform = placement;
                 transform[5] *= growth;
