@@ -160,6 +160,25 @@ foreach ($spriteSet in $enemies.spriteModels.Keys) {
         $world.spriteModels[$spriteSet].rig = Get-Content -LiteralPath $rigPath -Raw | ConvertFrom-Json -AsHashtable
     }
 }
+# The feet touch the ground at the start and in the middle of the 24-frame walking cycle.
+foreach ($monster in @(
+    @{ spriteSet = 'sheet_brute'; directory = 'brute'; attack = 'attack'; attackVolume = 80; stepVolume = 78 },
+    @{ spriteSet = 'missile_brute'; directory = 'gunner'; attack = 'launch'; attackVolume = 100; stepVolume = 90 }
+)) {
+    $sounds = "effects/enemies/$($monster.directory)"
+    $model = $world.spriteModels[$monster.spriteSet]
+    $model.walkSounds = @(
+        @{ frame = 0; file = "$sounds/step-1.ogg"; volume = $monster.stepVolume },
+        @{ frame = 12; file = "$sounds/step-2.ogg"; volume = $monster.stepVolume }
+    )
+    $model.sounds = @{
+        voice = @(1..3 | ForEach-Object { @{ file = "$sounds/growl-$_.ogg"; volume = 72 } })
+        alert = @(, @{ file = "$sounds/alert.ogg"; volume = 90 })
+        attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })
+        hurt = @(1..2 | ForEach-Object { @{ file = "$sounds/hurt-$_.ogg"; volume = 85 } })
+        death = @(, @{ file = "$sounds/death.ogg"; volume = 100 })
+    }
+}
 $guard = $world.modelAssets['Cyborg guard']
 $guardPoses = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.poses.json') -Raw | ConvertFrom-Json -AsHashtable
 foreach ($poseName in $guardPoses.assets.Keys) {

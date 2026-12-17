@@ -47,6 +47,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <map>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <stop_token>
 #include <string_view>
 #include <utility>
@@ -1513,11 +1514,90 @@ namespace {
 		}
 	}
 
+	// Fades with the distance and behind walls.
+	double actorSoundGain(const Sprite& sprite, double rangeCells, double throughWallGain = 0.26)
+	{
+		const auto listener = g_player->getPosition();
+		const auto distance = std::hypot((sprite.x - listener.first) / theWorldMap->getCellDx(),
+			(sprite.y - listener.second) / theWorldMap->getCellDy());
+		if (distance >= rangeCells) {
+			return 0.0;
+		}
+		const auto proximity = 1.0 - distance / rangeCells;
+		return proximity * proximity
+			* (theWorldMap->blocksLineOfSight(listener, { sprite.x, sprite.y }) ? throughWallGain : 1.0);
+	}
+
+	double randomSeconds(double low, double high)
+	{
+		static std::minstd_rand generator{ std::random_device{}() };
+		return std::uniform_real_distribution{ low, high }(generator);
+	}
+
+	// Returns false when the actor's model has no sound for the event.
+	bool playActorSound(const Sprite& sprite, const std::string& event, double rangeCells, std::stop_token stop = {})
+	{
+		if (!sprite.model || !g_player || !theWorldMap) {
+			return false;
+		}
+		const auto found = sprite.model->sounds.find(event);
+		if (found == sprite.model->sounds.end()) {
+			return false;
+		}
+		const auto& variants = found->second;
+		const auto pick = static_cast<std::size_t>(randomSeconds(0.0, static_cast<double>(variants.size())));
+		const auto& sound = variants[(std::min)(pick, variants.size() - 1)];
+		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite, rangeCells)));
+		if (volume > 0) {
+			playWorldSoundEffect(sound.file.c_str(), volume, std::move(stop));
+		}
+		return true;
+	}
+
+	void playActorHurtSound(SpriteActor& actor, const Sprite& sprite)
+	{
+		if (actor.hurtSoundSecondsRemaining <= 0.0 && playActorSound(sprite, "hurt", 12.0, actor.soundStop.get_token())) {
+			actor.hurtSoundSecondsRemaining = 0.45;
+			actor.voiceSecondsRemaining = (std::max)(actor.voiceSecondsRemaining, 1.5);
+		}
+	}
+
+	// Growls while roaming, more often while hunting, and one roar on noticing the player.
+	void updateActorVoices(double deltaSeconds)
+	{
+		for (auto& actor : g_spriteActors) {
+			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
+			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->sounds.empty()) {
+				continue;
+			}
+			actor.hurtSoundSecondsRemaining = (std::max)(0.0, actor.hurtSoundSecondsRemaining - deltaSeconds);
+			const bool hunting = actor.state == ActorState::Chasing || actor.state == ActorState::Attacking
+				|| sprite->activeAnimation == "attack";
+			if (hunting) {
+				const bool noticed = actor.alertSecondsRemaining <= 0.0;
+				actor.alertSecondsRemaining = 8.0;
+				if (noticed && playActorSound(*sprite, "alert", 12.0, actor.soundStop.get_token())) {
+					actor.voiceSecondsRemaining = randomSeconds(3.5, 6.0);
+					continue;
+				}
+			}
+			else {
+				actor.alertSecondsRemaining = (std::max)(0.0, actor.alertSecondsRemaining - deltaSeconds);
+			}
+			if (actor.voiceSecondsRemaining <= 0.0) {
+				actor.voiceSecondsRemaining = randomSeconds(1.0, 6.0);
+			}
+			actor.voiceSecondsRemaining -= deltaSeconds;
+			if (actor.voiceSecondsRemaining <= 0.0) {
+				playActorSound(*sprite, "voice", 9.0, actor.soundStop.get_token());
+				actor.voiceSecondsRemaining = hunting ? randomSeconds(3.0, 5.5) : randomSeconds(5.0, 11.0);
+			}
+		}
+	}
+
 	void updateActorWalkSounds()
 	{
 		constexpr double rangeCells = 6.0;
-		constexpr double throughWallGain = 0.26;
-		const auto listener = g_player->getPosition();
 		for (auto& actor : g_spriteActors) {
 			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->walkSounds.empty()
@@ -1525,13 +1605,25 @@ namespace {
 				actor.nextWalkSoundFrame = 0;
 				continue;
 			}
-			const auto* walk = sprite->animation("walk");
-			if (!walk || walk->frameSets.empty() || walk->frameDurationMs <= 0.0) {
+			std::size_t frameCount = 0;
+			double frameSeconds = 0.0;
+			bool loop = true;
+			if (sprite->model->rig) {
+				const auto& walk = sprite->model->rig->clip("walk");
+				frameCount = walk.frames.size() - 1;
+				frameSeconds = frameCount > 0 ? walk.seconds / static_cast<double>(frameCount) : 0.0;
+				loop = walk.loop;
+			}
+			else if (const auto* walk = sprite->animation("walk")) {
+				frameCount = walk->frameSets.size();
+				frameSeconds = walk->frameDurationMs / 1000.0;
+				loop = walk->loop;
+			}
+			if (frameCount == 0 || frameSeconds <= 0.0) {
 				continue;
 			}
-			const auto frameCount = walk->frameSets.size();
-			const auto elapsedFrames = static_cast<std::size_t>(sprite->animationTimeSeconds / (walk->frameDurationMs / 1000.0));
-			const auto frame = walk->loop ? elapsedFrames : (std::min)(elapsedFrames, frameCount - 1);
+			const auto elapsedFrames = static_cast<std::size_t>(sprite->animationTimeSeconds / frameSeconds);
+			const auto frame = loop ? elapsedFrames : (std::min)(elapsedFrames, frameCount - 1);
 			if (frame < actor.nextWalkSoundFrame) {
 				continue;
 			}
@@ -1541,15 +1633,10 @@ namespace {
 			if (!g_soundEffectsEnabled) {
 				continue;
 			}
-			const auto distance = std::hypot((sprite->x - listener.first) / theWorldMap->getCellDx(),
-				(sprite->y - listener.second) / theWorldMap->getCellDy());
-			if (distance >= rangeCells) {
+			const auto gain = actorSoundGain(*sprite, rangeCells);
+			if (gain <= 0.0) {
 				continue;
 			}
-
-			const auto proximity = 1.0 - distance / rangeCells;
-			const auto gain = proximity * proximity * (theWorldMap->blocksLineOfSight(listener, {sprite->x, sprite->y})
-				? throughWallGain : 1.0);
 			for (const auto& cue : sprite->model->walkSounds) {
 				if (cue.frame >= frameCount) {
 					continue;
@@ -1558,7 +1645,7 @@ namespace {
 				if (age <= frame - first) {
 					const auto volume = static_cast<int>(std::lround(cue.volume * gain));
 					if (volume > 0) {
-						playWorldSoundEffect(cue.file.c_str(), volume);
+						playWorldSoundEffect(cue.file.c_str(), volume, actor.soundStop.get_token());
 					}
 				}
 			}
@@ -2076,8 +2163,10 @@ namespace {
 		actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
 		actor.deathAnimationStarted = state.deathAnimationStarted;
 		actor.nextWalkSoundFrame = 0;
+		actor.soundStop.request_stop();
 
 		if (!actor.dead) {
+			actor.soundStop = {};
 			return;
 		}
 
@@ -2100,6 +2189,7 @@ namespace {
 		actor.state = ActorState::Idle;
 		actor.collidesWithWorld = false;
 		actor.health = 0.0;
+		actor.soundStop.request_stop();
 
 		if (actor.deathAnimationStarted) {
 			return;
@@ -2107,6 +2197,7 @@ namespace {
 
 		if (sprite.setAnimation("death")) {
 			actor.deathAnimationStarted = true;
+			playActorSound(sprite, "death", 14.0);
 		}
 		else {
 			sprite.visible = false;
@@ -2490,6 +2581,7 @@ namespace {
 		}
 		else {
 			storeRuntimeActorState(*bestActor);
+			playActorHurtSound(*bestActor, *bestSprite);
 		}
 	}
 
@@ -2738,6 +2830,7 @@ namespace {
 			}
 			else {
 				storeRuntimeActorState(actor);
+				playActorHurtSound(actor, *sprite);
 			}
 		}
 
@@ -2825,6 +2918,7 @@ namespace {
 			actor.state = ActorState::Idle;
 			actor.collidesWithWorld = false;
 			actor.health = 0.0;
+			actor.soundStop.request_stop();
 			actor.deathAnimationStarted = true;
 			storeRuntimeActorState(actor);
 			break;
@@ -4035,6 +4129,7 @@ namespace {
 			}
 			else {
 				storeRuntimeActorState(*hitActor);
+				playActorHurtSound(*hitActor, *hitActorSprite);
 			}
 		}
 		else {
@@ -4079,6 +4174,7 @@ namespace {
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
 			playWorldSoundEffect(kEnemyMeleeAttackSoundPath, 75);
+			playActorSound(*sprite, "attack", 12.0, actor.soundStop.get_token());
 			applyDamageToPlayer(actor.attackDamage);
 			actor.attackCooldownRemaining =
 				maxDouble(0.1, actor.attackCooldownSeconds);
@@ -4141,7 +4237,9 @@ namespace {
 
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
-			playWorldSoundEffect(kEnemyRangedAttackSoundPath, 70);
+			if (!playActorSound(*sprite, "attack", 18.0, actor.soundStop.get_token())) {
+				playWorldSoundEffect(kEnemyRangedAttackSoundPath, 70);
+			}
 
 			applyEnemyRangedShot(actor, *sprite, playerX, playerY, cellSize);
 
@@ -7832,6 +7930,7 @@ void UpdateActors(double deltaSeconds)
 			g_spriteActors,
 			deltaSeconds);
 		updateActorWalkSounds();
+		updateActorVoices(deltaSeconds);
 		updateActorMeleeAttacks();
 		syncRuntimeActorStates();
 	}

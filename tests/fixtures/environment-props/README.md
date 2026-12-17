@@ -80,7 +80,7 @@ it with the bones in its `*.rig.json` file:
 - `clips` maps an animation name to its length in `seconds`, whether it loops
   (`loop`), and its evenly spaced `frames`. A frame lists one column-major 3x4
   matrix per bone, from the rest pose to the animated one. `idle` is required
-  and replaces missing clips. A clip can use up to 32 bones.
+  and replaces missing clips. A clip can use up to 48 bones.
 - An all-zero matrix hides the vertices of a bone. The muzzle flashes use it.
 
 The renderer interpolates between frames and blends briefly when the animation
@@ -89,6 +89,12 @@ holds the sizes, the pieces of the destroyed robots, and `hover`, which lifts a
 floating model by `elevation` and moves it by `amplitude` every `seconds`.
 Lengths are fractions of the model's scale. A material's `emissiveTexture` adds
 light of its own color, so eyes, lenses, and flames stay bright in the dark.
+
+The optional `sounds` object lists variants, each with a `file` and a `volume`,
+for `voice` (occasional growls), `alert` (on noticing the player), `attack`,
+`hurt`, and `death`. The player picks one at random and fades it with the
+distance and behind walls. An enemy without an `attack` sound keeps the default
+one. For rigged enemies, the `walkSounds` frames refer to the `walk` clip.
 
 ## Coastal windows and workstations
 
@@ -165,3 +171,7 @@ world's texture table. Its red channel marks sky pixels to replace in the
 360-degree panorama. Its green channel identifies the old sun glint on the
 water, and blue feathers the atmospheric haze around the horizon. The city
 and sea use the original panorama coordinates.
+
+The death clips of both brutes use extra bones for gore: a torn arm, wounds,
+blood, and the pools. These bones are all-zero in every other clip, which hides
+their triangles. Their colors come from a small patch in free atlas space.

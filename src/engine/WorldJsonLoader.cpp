@@ -95,10 +95,43 @@ namespace {
 		return true;
 	}
 
+	bool readModelSounds(const nlohmann::json& node, SpriteModel& model)
+	{
+		constexpr std::array events{ "voice", "alert", "attack", "hurt", "death" };
+		if (!node.is_object()) {
+			return false;
+		}
+		for (const auto& [event, entries] : node.items()) {
+			if (std::find(events.begin(), events.end(), event) == events.end() || !entries.is_array() || entries.empty()) {
+				return false;
+			}
+			auto& variants = model.sounds[event];
+			for (const auto& entry : entries) {
+				auto file = entry.is_object() ? readString(entry, "file", {}) : std::string{};
+				const auto volume = entry.find("volume");
+				if (file.empty() || (volume != entry.end()
+					&& (!volume->is_number_unsigned() || volume->get<std::uint64_t>() > 100))) {
+					return false;
+				}
+				variants.push_back({ std::move(file), volume == entry.end() ? 100 : volume->get<int>() });
+			}
+		}
+		return true;
+	}
+
 	bool readModelWalkSounds(const nlohmann::json& node, SpriteModel& model)
 	{
-		const auto walk = model.animations.find("walk");
-		if (!node.is_array() || walk == model.animations.end()) {
+		// A rigged clip ends with the pose that starts the next cycle.
+		std::size_t walkFrames = 0;
+		if (model.rig) {
+			if (const auto walk = model.rig->clips.find("walk"); walk != model.rig->clips.end()) {
+				walkFrames = walk->second.frames.size() - 1;
+			}
+		}
+		else if (const auto walk = model.animations.find("walk"); walk != model.animations.end()) {
+			walkFrames = walk->second.size();
+		}
+		if (!node.is_array() || walkFrames == 0) {
 			return false;
 		}
 		for (const auto& entry : node) {
@@ -109,7 +142,7 @@ namespace {
 			const auto volume = entry.find("volume");
 			auto file = readString(entry, "file", {});
 			if (file.empty() || frame == entry.end() || !frame->is_number_unsigned()
-				|| frame->get<std::uint64_t>() >= walk->second.size()
+				|| frame->get<std::uint64_t>() >= walkFrames
 				|| (volume != entry.end() && (!volume->is_number_unsigned() || volume->get<std::uint64_t>() > 100))) {
 				return false;
 			}
@@ -1492,6 +1525,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 			if (const auto sounds = valid ? node.find("walkSounds") : node.end(); sounds != node.end()) {
 				if (!readModelWalkSounds(*sounds, model)) {
 					result.errors.push_back("Sprite model '" + spriteSet + "' has invalid walk sounds.");
+					return result;
+				}
+			}
+			if (const auto sounds = valid ? node.find("sounds") : node.end(); sounds != node.end()) {
+				if (!readModelSounds(*sounds, model)) {
+					result.errors.push_back("Sprite model '" + spriteSet + "' has invalid sounds.");
 					return result;
 				}
 			}
