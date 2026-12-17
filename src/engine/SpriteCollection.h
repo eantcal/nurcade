@@ -25,6 +25,7 @@ public:
 
     void clear() noexcept {
         m_sprites.clear();
+        m_playerRadius = 0;
     }
 
     const std::vector<Sprite>& all() const noexcept {
@@ -43,6 +44,16 @@ public:
         double deltaSeconds,
         const std::vector<std::size_t>& excludedSpriteIndices = {}) noexcept;
 
+    using Point = std::pair<double, double>;
+    void setPlayerBody(Point position, double radius) noexcept {
+        m_player = position;
+        m_playerRadius = radius;
+    }
+
+    // A null mover denotes the player. A sprite ignores its own body.
+    bool bodyBlocksPath(Point from, Point to, double radius, const Sprite* mover = nullptr,
+        bool includePlayer = true) const noexcept;
+
     bool move(
         std::size_t index,
         double dx,
@@ -51,5 +62,7 @@ public:
         CollisionMode collisionMode = CollisionMode::BlockSolidWalls) noexcept;
 
 private:
+    Point m_player{};
+    double m_playerRadius = 0;
     std::vector<Sprite> m_sprites;
 };

@@ -55,6 +55,7 @@ BEGIN
     BEGIN
         MENUITEM "&Background music\tF9",       ID_AUDIO_BACKGROUND_MUSIC, CHECKED
         MENUITEM "Sound &effects\tF8",          ID_AUDIO_SOUND_EFFECTS, CHECKED
+        MENUITEM "Robot &guide voice",          ID_AUDIO_GUIDE_SPEECH, CHECKED
         MENUITEM "Read &all event messages",    ID_AUDIO_EVENT_SPEECH
         MENUITEM SEPARATOR
         MENUITEM "Volume &down\tF10",           ID_AUDIO_VOLUME_DOWN

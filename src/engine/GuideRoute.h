@@ -10,11 +10,11 @@
 
 // Plan through doors the player can open. Actual motion still waits for them.
 inline std::vector<WorldMap::Point2d> guideRoute(const WorldMap& map,
-    WorldMap::Point2d start, WorldMap::Point2d target)
+    WorldMap::Point2d start, WorldMap::Point2d target, double bodyRadius = 0)
 {
     using Point = WorldMap::Point2d;
     const double dx = map.getCellDx() / 4.0, dy = map.getCellDy() / 4.0;
-    const double radius = (std::min)(dx, dy) * 0.5;
+    const double radius = bodyRadius > 0 ? bodyRadius : (std::min)(dx, dy) * 0.5;
     const auto clear = [&](Point a, Point b) {
         return !map.blocksMovement(a, b, radius, WorldMap::DoorPolicy::PlanRoute);
     };

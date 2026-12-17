@@ -356,7 +356,13 @@ struct GameCompletionStats {
 	int destroyedProps = 0;
 };
 
+struct GuideTips {
+	bool map = false, radar = false, health = false, weapons = false;
+};
+GuideTips g_guideTips;
+
 struct Companion {
+	double speechDelay = 0;
 	size_t index = kInvalidSpriteIndex;
 	double cooldown = 0;
 	std::string label;
@@ -496,7 +502,7 @@ bool g_soundEffectWarningShown = false;
 bool g_textToSpeechWarningShown = false;
 bool g_soundEffectsEnabled = true;
 bool g_eventSpeechEnabled = false;
-bool g_importantEventSpeechEnabled = true;
+bool g_guideSpeechEnabled = true;
 bool g_playerImmortal = false;
 bool g_developerMode = false;
 bool g_minimapUnlocked = false;
@@ -644,7 +650,8 @@ namespace {
 		return templateText;
 	}
 
-	void pushEventMessage(const std::string& text, bool important = false)
+	enum class SpeechSource { Event, Guide, Test };
+	void pushEventMessage(const std::string& text, SpeechSource source = SpeechSource::Event)
 	{
 		if (text.empty()) {
 			return;
@@ -655,7 +662,7 @@ namespace {
 			g_eventLog.pop_front();
 		}
 
-		if (g_eventSpeechEnabled || (important && g_importantEventSpeechEnabled)) {
+		if (source == SpeechSource::Test || (source == SpeechSource::Guide ? g_guideSpeechEnabled : g_eventSpeechEnabled)) {
 			std::string error;
 			if (!g_textToSpeechPlayer.speak(text, &error)
 				&& !g_textToSpeechWarningShown) {
@@ -1206,6 +1213,8 @@ namespace {
 			ID_AUDIO_SOUND_EFFECTS,
 			MF_BYCOMMAND | (g_soundEffectsEnabled ? MF_CHECKED : MF_UNCHECKED));
 
+		CheckMenuItem(menu, ID_AUDIO_GUIDE_SPEECH,
+			MF_BYCOMMAND | (g_guideSpeechEnabled ? MF_CHECKED : MF_UNCHECKED));
 		CheckMenuItem(
 			menu,
 			ID_AUDIO_EVENT_SPEECH,
@@ -1932,7 +1941,7 @@ namespace {
 			pushEventMessage(formatEventMessage(
 				theWorldMap->messageLog().weaponReload,
 				prettifyEventName(weaponName),
-				std::string()), false);
+				std::string()));
 		}
 
 		return reloaded;
@@ -2207,6 +2216,7 @@ namespace {
 			? clampDouble(state.health, 0.0, actor.maxHealth)
 			: state.health;
 		actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
+		sprite.solidBody = !actor.dead;
 		actor.deathAnimationStarted = state.deathAnimationStarted;
 		actor.nextWalkSoundFrame = 0;
 		actor.soundStop.request_stop();
@@ -2233,6 +2243,7 @@ namespace {
 	void startDeathAnimation(SpriteActor& actor, Sprite& sprite) noexcept
 	{
 		actor.dead = true;
+		sprite.solidBody = false;
 		actor.state = ActorState::Idle;
 		actor.collidesWithWorld = false;
 		actor.health = 0.0;
@@ -2351,56 +2362,7 @@ namespace {
 		const auto playerRadius = maxDouble(
 			4.0,
 			(std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0);
-		const auto movementHitsCircle = [=](const Sprite& sprite, double radius) {
-			const auto minimumDistance = playerRadius + radius;
-			const auto minimumDistanceSquared = minimumDistance * minimumDistance;
-			const auto previousDx = sprite.x - previousX;
-			const auto previousDy = sprite.y - previousY;
-			const auto destinationDx = sprite.x - destinationX;
-			const auto destinationDy = sprite.y - destinationY;
-			const auto previousDistanceSquared =
-				previousDx * previousDx + previousDy * previousDy;
-			const auto destinationDistanceSquared =
-				destinationDx * destinationDx + destinationDy * destinationDy;
-			return destinationDistanceSquared < minimumDistanceSquared
-				&& (previousDistanceSquared >= minimumDistanceSquared
-					|| destinationDistanceSquared <= previousDistanceSquared);
-		};
-
-		for (const auto& info : g_runtimeSpriteInfos) {
-			if (!info.blocksPlayer
-				|| info.consumed
-				|| info.explosionActive) {
-				continue;
-			}
-
-			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible || sprite->collisionRadius <= 0.0) {
-				continue;
-			}
-
-			if (movementHitsCircle(*sprite, sprite->collisionRadius)) {
-				return true;
-			}
-		}
-
-		for (const auto& actor : g_spriteActors) {
-			if (actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
-				continue;
-			}
-
-			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto radius = maxDouble(sprite->collisionRadius, sprite->scale * 0.28);
-			if (movementHitsCircle(*sprite, radius)) {
-				return true;
-			}
-		}
-
-		return false;
+		return g_sceneSprites.bodyBlocksPath({ previousX, previousY }, { destinationX, destinationY }, playerRadius);
 	}
 
 	Player::Cell movePlayerRespectingDestructibleProps(int offset, int degrees = 0)
@@ -2554,7 +2516,7 @@ namespace {
 				continue;
 			}
 
-			if (theWorldMap->blocksLineOfSight(player.getPosition(), { sprite->x, sprite->y })) {
+			if (theWorldMap->blocksAttack(player.getPosition(), { sprite->x, sprite->y })) {
 				continue;
 			}
 
@@ -2600,7 +2562,7 @@ namespace {
 				continue;
 			}
 
-			if (theWorldMap->blocksLineOfSight(player.getPosition(), { sprite->x, sprite->y })) {
+			if (theWorldMap->blocksAttack(player.getPosition(), { sprite->x, sprite->y })) {
 				continue;
 			}
 
@@ -3375,7 +3337,7 @@ namespace {
 
 		g_autoCheckpoint = std::move(checkpoint);
 		if (announce) {
-			pushEventMessage("Recovery data secured", true);
+			pushEventMessage("Recovery data secured");
 		}
 	}
 
@@ -3624,7 +3586,7 @@ namespace {
 			info.explosionActive = false;
 
 			if (auto* sprite = g_sceneSprites.get(info.spriteIndex)) {
-				sprite->visible = !info.consumed;
+				sprite->visible = !info.consumed && info.spriteIndex != g_companion.index;
 			}
 			if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
 				explosion->visible = false;
@@ -3705,7 +3667,7 @@ namespace {
 		g_playerDeathElapsedSeconds = 0.0;
 		g_playerDeathMessageShown = false;
 		g_resetSimulationClock = true;
-		pushEventMessage("Recovery data restored", true);
+		pushEventMessage("Recovery data restored");
 	}
 
 	void beginPlayerDeath() noexcept
@@ -3719,7 +3681,7 @@ namespace {
 		g_playerDeathElapsedSeconds = 0.0;
 		if (!g_playerDeathMessageShown) {
 			g_playerLivesRemaining = (std::max)(0, g_playerLivesRemaining - 1);
-			pushEventMessage("Energy depleted", true);
+			pushEventMessage("Energy depleted");
 			g_playerDeathMessageShown = true;
 		}
 	}
@@ -3750,7 +3712,7 @@ namespace {
 		if (g_playerDeathElapsedSeconds >= respawnDelay) {
 			if (g_playerLivesRemaining <= 0) {
 				g_gameOver = true;
-				pushEventMessage("No recovery attempts remaining", true);
+				pushEventMessage("No recovery attempts remaining");
 				return;
 			}
 			g_playerLifeState = PlayerLifeState::Respawning;
@@ -3782,7 +3744,7 @@ namespace {
 		g_gameCompleted = true;
 		beginCompletionSummary();
 		if (!g_gameCompletedMessageShown) {
-			pushEventMessage("Mission complete", true);
+			pushEventMessage("Mission complete");
 			g_gameCompletedMessageShown = true;
 		}
 	}
@@ -3942,7 +3904,7 @@ namespace {
 				pushEventMessage(formatEventMessage(
 					log.keyPickup,
 					keyName,
-					std::string()), true);
+					std::string()));
 				sprite->visible = false;
 				info.consumed = true;
 				markRuntimeSpriteConsumed(info);
@@ -3976,8 +3938,7 @@ namespace {
 						? "Weapon acquired: " + weaponName
 						: weaponName + (ammoRefilled
 							? " ammunition replenished"
-							: " ammunition already full"),
-						wasNewlyUnlocked);
+							: " ammunition already full"));
 					if (wasNewlyUnlocked && !hasEquippedPlayerWeapon()) {
 						activatePlayerWeapon(weaponIndex, true);
 					}
@@ -3993,11 +3954,11 @@ namespace {
 			if (isComputerPickup(info)) {
 				if (g_minimapUnlocked) {
 					g_minimapActorsUnlocked = true;
-					pushEventMessage(formatEventMessage(log.mapActorsUnlocked, itemName, std::string()), true);
+					pushEventMessage(formatEventMessage(log.mapActorsUnlocked, itemName, std::string()));
 				}
 				else {
 					g_minimapUnlocked = true;
-					pushEventMessage(formatEventMessage(log.mapUnlocked, itemName, std::string()), true);
+					pushEventMessage(formatEventMessage(log.mapUnlocked, itemName, std::string()));
 				}
 
 				playWorldSoundEffect(kComputerPickupSoundPath);
@@ -4018,7 +3979,7 @@ namespace {
 					pushEventMessage(formatEventMessage(
 						log.ammoPickup,
 						itemName,
-						std::to_string(weapon->totalAmmo())), false);
+						std::to_string(weapon->totalAmmo())));
 					sprite->visible = false;
 					info.consumed = true;
 					markRuntimeSpriteConsumed(info);
@@ -4041,7 +4002,7 @@ namespace {
 				pushEventMessage(formatEventMessage(
 					log.healthPickup,
 					itemName,
-					formatDouble(healAmount, 0)), false);
+					formatDouble(healAmount, 0)));
 				sprite->visible = false;
 				info.consumed = true;
 				markRuntimeSpriteConsumed(info);
@@ -4071,7 +4032,10 @@ namespace {
 			return false;
 		}
 
-		return !theWorldMap->blocksLineOfSight({ sprite.x, sprite.y }, { playerX, playerY });
+		// Ranged shots resolve intervening damageable actors separately.
+		return !theWorldMap->blocksAttack({ sprite.x, sprite.y }, { playerX, playerY })
+			&& (actor.rangedAttack || !g_sceneSprites.bodyBlocksPath(
+				{ sprite.x, sprite.y }, { playerX, playerY }, 0.0, &sprite, false));
 	}
 
 	void applyDamageToPlayer(double damage) noexcept
@@ -4840,7 +4804,7 @@ namespace {
 				const auto* pistol = g_sceneSprites.get(item.spriteIndex);
 				if (pistol && pistol->visible) {
 					return GuideTarget{ { pistol->x, pistol->y }, "Pick up the pistol",
-						"I'm your guide. Take the pistol in front of you.", true };
+						"I'm your guide. Walk over the pistol to pick it up.", true };
 				}
 			}
 		}
@@ -4883,17 +4847,77 @@ namespace {
 		return std::nullopt;
 	}
 
+	void guideSays(const std::string& message)
+	{
+		pushEventMessage("Guide: " + message, SpeechSource::Guide);
+		g_companion.speechDelay = 8.0;
+		if (g_guideSpeechEnabled) g_actorSpeechSecondsRemaining = 5.0;
+	}
+
+	void offerGuideTip()
+	{
+		if (g_companion.speechDelay > 0 || g_actorSpeechSecondsRemaining > 0 || g_elevatorPanel.visible) return;
+		if (!g_guideTips.health && g_playerCombatStats.health < g_playerCombatStats.maxHealth - 0.5) {
+			g_guideTips.health = true;
+			guideSays("You're hurt. Walk over a first aid kit to restore energy.");
+		}
+		else if (!g_guideTips.weapons && hasEquippedPlayerWeapon()) {
+			g_guideTips.weapons = true;
+			guideSays("Walk over weapons to collect them. Use the number keys to switch weapons.");
+		}
+		else if (!g_minimapUnlocked && !g_guideTips.map) {
+			g_guideTips.map = true;
+			guideSays("Walk up to a computer to unlock the floor map. It appears automatically.");
+		}
+		else if (g_minimapUnlocked && !g_minimapActorsUnlocked && !g_guideTips.radar) {
+			g_guideTips.radar = true;
+			guideSays("Find a second computer to show enemies on your map.");
+		}
+	}
+
+	bool placeCompanion(Sprite& robot, WorldMap::Point2d player)
+	{
+		const auto free = [&](WorldMap::Point2d p) {
+			return !theWorldMap->blocksMovement(p, p, robot.collisionRadius)
+				&& !g_sceneSprites.bodyBlocksPath(p, p, robot.collisionRadius, &robot);
+		};
+		// Prefer the authored seat in the ship. Elevator arrivals and restores
+		// can put the companion at the player's coordinates.
+		if (!free({ robot.x, robot.y })) {
+			const auto cell = theWorldMap->getCellDx();
+			for (double radius : { 0.48, 0.75, 1.0 }) {
+				for (int i = 0; i < 16; ++i) {
+					const auto angle = i * kPi / 8;
+					WorldMap::Point2d p{ player.first + radius * cell * std::cos(angle),
+						player.second + radius * cell * std::sin(angle) };
+					if (!free(p) || theWorldMap->blocksMovement(player, p, robot.collisionRadius)) continue;
+					robot.x = p.first;
+					robot.y = p.second;
+					return true;
+				}
+			}
+			return false;
+		}
+		return true;
+	}
+
 	void updateCompanion(double seconds)
 	{
 		auto& guide = g_companion;
 		if (guide.index == kInvalidSpriteIndex || !g_player || !theWorldMap || g_gameCompleted) return;
 		auto* robot = g_sceneSprites.get(guide.index);
 		if (!robot) return;
-		robot->visible = true;
 		const auto player = g_player->getPosition();
+		if (!robot->visible) {
+			if (!placeCompanion(*robot, player)) return;
+			robot->visible = true;
+			guide.cooldown = 0;
+			guide.label.clear();
+		}
 		const WorldMap::Point2d here{ robot->x, robot->y };
 		const auto cell = theWorldMap->getCellDx();
 		const auto distance = [](auto a, auto b) { return std::hypot(a.first - b.first, a.second - b.second); };
+		guide.speechDelay -= seconds;
 		guide.cooldown -= seconds;
 		if (guide.cooldown <= 0.0) {
 			guide.cooldown = 0.25;
@@ -4906,8 +4930,10 @@ namespace {
 			const bool changed = goal->label != guide.label;
 			if (changed) {
 				guide.label = goal->label;
-				pushEventMessage("Guide. " + goal->message, true);
-				g_actorSpeechSecondsRemaining = 4.5;
+				guideSays(goal->message);
+			}
+			else {
+				offerGuideTip();
 			}
 			if (changed || distance(guide.lastPlayer, player) > 0.12 * cell) {
 				guide.lastPlayer = player;
@@ -4924,11 +4950,34 @@ namespace {
 					lead.second += fraction * (guide.turn->second - player.second);
 				}
 			}
+			// Park beside the pickup or lift, leaving its center free.
+			if (!goal->waitForPickup && distance(lead, goal->position) < 0.4 * cell) {
+				const auto heading = std::atan2(lead.second - player.second, lead.first - player.first);
+				for (double offset : { kPi / 2, -kPi / 2, 0.0, kPi }) {
+					const WorldMap::Point2d side{ goal->position.first + 0.42 * cell * std::cos(heading + offset),
+						goal->position.second + 0.42 * cell * std::sin(heading + offset) };
+					if (theWorldMap->blocksMovement(goal->position, side, robot->collisionRadius)
+						|| g_sceneSprites.bodyBlocksPath(side, side, robot->collisionRadius, robot)) continue;
+					lead = side;
+					break;
+				}
+			}
 			if (goal->waitForPickup) {
 				guide.next = here; // Leave the weapon visible on the cabin floor.
 			}
 			else {
-				const auto path = guideRoute(*theWorldMap, here, lead);
+				// A player waypoint can graze an edge too closely for the wider robot.
+				if (theWorldMap->blocksMovement(lead, lead, robot->collisionRadius)) {
+					for (int i = 0; i < 8; ++i) {
+						const auto angle = i * kPi / 4;
+						const WorldMap::Point2d alternative{ lead.first + cell * 0.12 * std::cos(angle),
+							lead.second + cell * 0.12 * std::sin(angle) };
+						if (theWorldMap->blocksMovement(alternative, alternative, robot->collisionRadius)) continue;
+						lead = alternative;
+						break;
+					}
+				}
+				const auto path = guideRoute(*theWorldMap, here, lead, robot->collisionRadius);
 				guide.next = path.empty() ? here : path.front();
 			}
 		}
@@ -4939,8 +4988,13 @@ namespace {
 		robot->setAnimationOrFallback(walking ? "walk" : "idle", "idle");
 		if (walking) {
 			const auto fraction = (std::min)(1.0, seconds * 2.5 * cell / remaining);
-			g_sceneSprites.move(guide.index, (guide.next.first - here.first) * fraction,
-				(guide.next.second - here.second) * fraction, *theWorldMap, SpriteCollection::CollisionMode::BlockSolidWalls);
+			const auto dx = (guide.next.first - here.first) * fraction;
+			const auto dy = (guide.next.second - here.second) * fraction;
+			if (!g_sceneSprites.move(guide.index, dx, dy, *theWorldMap)) {
+				// Slide around a moving obstacle instead of pushing through it.
+				if (!g_sceneSprites.move(guide.index, -dy, dx, *theWorldMap))
+					g_sceneSprites.move(guide.index, dy, -dx, *theWorldMap);
+			}
 		}
 	}
 
@@ -6522,6 +6576,7 @@ bool SetupWorld(const std::string& worldPath,
 	g_companion = {};
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
+		g_guideTips = {};
 		g_minimapUnlocked = false;
 		g_minimapActorsUnlocked = false;
 		g_keyHudTextures.clear();
@@ -6943,6 +6998,8 @@ bool SetupWorld(const std::string& worldPath,
 
 			// Appending the effect sprites above may reallocate the collection.
 			auto* sprite = sceneSprites.get(spriteIndex);
+			sprite->solidBody = runtimeInfo.blocksPlayer || isActor;
+			if (isActor) sprite->collisionRadius = maxDouble(sprite->collisionRadius, sprite->scale * 0.28);
 			if (runtimeInfo.blocksPlayer && sprite->collisionRadius <= 0.0) {
 				sprite->collisionRadius = sprite->scale * 0.28;
 			}
@@ -6972,7 +7029,8 @@ bool SetupWorld(const std::string& worldPath,
 					sprite->y = playerStartOverride->yCell * CELL_SIZE;
 				}
 				sprite->followsGround = true;
-				sprite->collisionRadius = CELL_SIZE * 0.1;
+				sprite->solidBody = true;
+				if (sprite->collisionRadius <= 0) sprite->collisionRadius = sprite->scale * 0.43;
 			}
 			if (runtimeInfo.name == "shuttle_pistol") sprite->followsGround = true;
 			const auto actorPersistenceKey = runtimeInfo.persistenceKey;
@@ -7440,8 +7498,7 @@ void RefillPlayerEnergy()
 	pushEventMessage(
 		g_playerCombatStats.health > previousHealth + 0.5
 		? "Energy restored"
-		: "Energy already full",
-		false);
+		: "Energy already full");
 }
 
 static
@@ -7562,7 +7619,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	}
 	SetTimer(g_hWnd, kCursorIdleTimer, kCursorIdleMs, nullptr);
 	if (options.testTextToSpeech) {
-		pushEventMessage("Neural speech test", true);
+		pushEventMessage("Neural speech test", SpeechSource::Test);
 	}
 
 
@@ -7856,8 +7913,7 @@ void beginLayerTransition(
 	if (!transition.requiredKey.empty()
 		&& !playerHasKeyId(transition.requiredKey)) {
 		pushEventMessage(
-			"Access denied: " + transition.requiredKey + " key required",
-			true);
+			"Access denied: " + transition.requiredKey + " key required");
 		return;
 	}
 
@@ -7900,7 +7956,7 @@ static void selectElevatorFloor(size_t floor)
 		beginLayerTransition(*transition, g_elevatorPanel.row, g_elevatorPanel.column);
 	}
 	else {
-		pushEventMessage("No direct route to " + elevatorLayerDisplayName(layerId), true);
+		pushEventMessage("No direct route to " + elevatorLayerDisplayName(layerId));
 	}
 }
 
@@ -8107,6 +8163,9 @@ void UpdateActors(double deltaSeconds)
 		}
 	}
 
+	if (const auto* robot = g_sceneSprites.get(g_companion.index); robot && robot->visible) {
+		actorPositions.emplace_back(robot->x, robot->y);
+	}
 	std::vector<WorldMap::DoorEvent> doorEvents;
 	theWorldMap->advanceDynamicTextures(deltaSeconds);
 	theWorldMap->updateDoors(
@@ -8120,6 +8179,8 @@ void UpdateActors(double deltaSeconds)
 	updatePlayerPropViewLift();
 	UpdateLayerTransition(deltaSeconds);
 	updateSavePointInteraction();
+	g_sceneSprites.setPlayerBody(g_player->getPosition(),
+		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));
 	updatePlayerPickups();
 	if (g_playerLifeState == PlayerLifeState::Alive) updateCompanion(deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
@@ -8619,6 +8680,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case ID_AUDIO_SOUND_EFFECTS:
 			ToggleSoundEffects();
+			break;
+
+		case ID_AUDIO_GUIDE_SPEECH:
+			g_guideSpeechEnabled = !g_guideSpeechEnabled;
+			if (!g_guideSpeechEnabled) g_textToSpeechPlayer.stop();
+			updateBackgroundMusicMenu();
 			break;
 
 		case ID_AUDIO_EVENT_SPEECH:

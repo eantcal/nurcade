@@ -299,6 +299,7 @@ public:
 	enum class DoorPolicy { Current, PlanRoute };
 	bool blocksMovement(Point2d from, Point2d to, double radius, DoorPolicy policy = DoorPolicy::Current) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
+	bool blocksAttack(Point2d from, Point2d to) const noexcept;
 	enum class ActorSound { Local, Speech, Shot };
 	double actorSoundGain(Point2d listener, Point2d source, ActorSound kind = ActorSound::Local) const noexcept;
 

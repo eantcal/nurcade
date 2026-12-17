@@ -132,6 +132,49 @@ TEST(ActorSystemTests, SweptMovementStopsAtWallEvenIfTheDestinationIsClear)
     EXPECT_FALSE(makeTransparentBlockedMap().blocksLineOfSight({ 96, 96 }, { 224, 96 }));
 }
 
+TEST(ActorSystemTests, BodiesCannotCrossEvenInOneLargeStep)
+{
+    auto map = makeOpenMap();
+    SpriteCollection sprites;
+    auto body = makeActorSprite();
+    body.solidBody = true;
+    auto guide = sprites.add(body);
+    body.x = 160;
+    auto enemy = sprites.add(body);
+    sprites.setPlayerBody({32, 96}, 8);
+    EXPECT_FALSE(sprites.move(guide, -80, 0, map));
+    EXPECT_FALSE(sprites.move(guide, 112, 0, map));
+    EXPECT_FALSE(sprites.move(enemy, -112, 0, map));
+    EXPECT_TRUE(sprites.bodyBlocksPath({32, 96}, {224, 96}, 8));
+    EXPECT_FALSE(sprites.bodyBlocksPath({32, 80}, {224, 80}, 8));
+    EXPECT_TRUE(sprites.move(guide, 0, 32, map));
+    EXPECT_FALSE(sprites.bodyBlocksPath({32, 96}, {128, 96}, 8));
+    sprites.get(enemy)->solidBody = false;
+    EXPECT_FALSE(sprites.bodyBlocksPath({32, 96}, {224, 96}, 8));
+    EXPECT_FALSE(sprites.bodyBlocksPath({96, 130}, {96, 150}, 8));
+    EXPECT_TRUE(sprites.bodyBlocksPath({96, 130}, {96, 100}, 8));
+}
+
+TEST(ActorSystemTests, SolidSceneryStopsAttacksAndVisualAggression)
+{
+    auto map = makeOpenMap();
+    map.setColumns({ { 160, 96, 12, 64, 1, true } });
+    EXPECT_TRUE(map.blocksMovement({145, 96}, {145, 96}, 8));
+    EXPECT_FALSE(map.blocksMovement({145, 96}, {135, 96}, 8));
+    EXPECT_TRUE(map.blocksAttack({96, 96}, {224, 96}));
+    EXPECT_FALSE(map.blocksAttack({96, 70}, {224, 70}));
+    Player target(224, 96, 60, 60, 40);
+    SpriteCollection sprites;
+    sprites.add(makeActorSprite());
+    std::vector<SpriteActor> enemies = { makeChasingActor() };
+    enemies.front().attackDamage = 10;
+    ActorSystem{}.update(target, sprites, map, enemies, 0.1);
+    EXPECT_EQ(ActorState::Idle, enemies.front().state);
+    map.setColumns({});
+    ActorSystem{}.update(target, sprites, map, enemies, 0.1);
+    EXPECT_EQ(ActorState::Chasing, enemies.front().state);
+}
+
 TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
 {
     auto map = makeBlockedMap();
@@ -164,7 +207,16 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         if (world.activeLayerId == "level_final") map.setDoorKeyring({"green", "red", "blue"});
         int guides = 0, guards = 0;
         for (const auto& item : loaded.scene.spriteInstances) {
-            if (item.name == "mission_guide") ++guides;
+            if (item.name == "mission_guide") {
+                ++guides;
+                if (world.activeLayerId == "level_roof") {
+                    const WorldMap::Point2d seat{item.xCell * cell, item.yCell * cell};
+                    const double radius = item.collisionRadiusCells * cell;
+                    EXPECT_GT(radius, 0);
+                    EXPECT_GT(std::abs(seat.second - 7.25 * cell), radius + cell / 8.0);
+                    EXPECT_FALSE(map.blocksMovement(seat, {11.3 * cell, seat.second}, radius));
+                }
+            }
             if (item.name.starts_with("roof_guard_")) {
                 ++guards;
                 EXPECT_FALSE(map.blocksMovement({item.xCell * cell, item.yCell * cell},
@@ -210,6 +262,7 @@ TEST(ActorSystemTests, BarriersStopHostileActorsAndSoundUntilDoorOpens)
     auto map = makeOpenMap();
     map.setBlockId(1, 2, 1);
     auto check = [&](bool blocked) {
+        EXPECT_EQ(blocked, map.blocksAttack({96, 96}, {224, 96}));
         for (auto kind : { WorldMap::ActorSound::Local, WorldMap::ActorSound::Speech, WorldMap::ActorSound::Shot }) {
             EXPECT_EQ(blocked, map.actorSoundGain({ 96, 96 }, { 224, 96 }, kind) == 0.0);
         }

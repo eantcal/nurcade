@@ -51,6 +51,10 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `Esc` | Leave fullscreen or quit from the window |
 | `F12` | Quit |
 
+The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
+
+Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemy markers.
+
 ## nuRCADE in Action: Screenshots
 
 These screenshots show the current demo world, weapons, HUD, minimap/key status, sprites, wall spans, floor/ceiling projection, and open-sky areas.

@@ -279,10 +279,12 @@ void ActorSystem::updateChasingActor(
 
     const auto engageRadius = detectionRadius;
     const auto disengageRadius = engageRadius + hysteresis;
-    const auto visiblePastSegments = !map.solidWallSegmentBlocks({ sprite->x, sprite->y }, { playerX, playerY });
+    const auto visible = actor.attackDamage > 0.0
+        ? !map.blocksAttack({ sprite->x, sprite->y }, { playerX, playerY })
+        : !map.solidWallSegmentBlocks({ sprite->x, sprite->y }, { playerX, playerY });
     const auto shouldStartChase = noiseAlertActive
         || (playerCanStartChase
-        && visiblePastSegments
+        && visible
         && (engageRadius <= 0.0 || distance <= engageRadius));
     const auto shouldKeepNoiseChase =
         noiseAlertActive && playerCanKeepChase;
@@ -290,7 +292,7 @@ void ActorSystem::updateChasingActor(
         shouldKeepNoiseChase
         || ((actor.state == ActorState::Chasing || actor.state == ActorState::Attacking)
         && playerCanKeepChase
-        && visiblePastSegments
+        && visible
         && (engageRadius <= 0.0 || distance <= disengageRadius));
 
     if (!shouldStartChase && !shouldKeepChase) {

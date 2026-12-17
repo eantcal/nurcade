@@ -69,6 +69,8 @@ namespace {
 		const auto radiusSquared = radius * radius;
 		const auto startOffset = offsetFromSegment(from, wallFrom, wallTo);
 		if (dot(startOffset, startOffset) <= radiusSquared) {
+			// A placement query must detect an overlap even when there is no motion.
+			if (from == to) return dot(startOffset, startOffset) < radiusSquared;
 			// A mover placed in contact with a wall can still move away or slide along it.
 			return dot(startOffset, difference(to, from)) < 0.0;
 		}
@@ -117,6 +119,7 @@ namespace {
 
 		// If a mover starts overlapping the object, let it slide or move out.
 		const auto move = difference(to, from);
+		if (from == to && distanceSquared < radius * radius) return true;
 		if (distanceSquared > 0) {
 			return dot(offset, move) < 0;
 		}
@@ -610,6 +613,12 @@ double WorldMap::actorSoundGain(Point2d listener, Point2d source, ActorSound kin
 	}
 	const auto proximity = 1.0 - distance / rangeCells;
 	return kind == ActorSound::Speech ? proximity : proximity * proximity;
+}
+
+bool WorldMap::blocksAttack(Point2d from, Point2d to) const noexcept
+{
+	// A solid pane can be see-through. Include the same physical scenery as movement.
+	return blocksDirectPath(from, to, true) || objectBlocksMovement(from, to, 0.0);
 }
 
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
