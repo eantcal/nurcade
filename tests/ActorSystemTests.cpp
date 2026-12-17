@@ -131,6 +131,62 @@ TEST(ActorSystemTests, SweptMovementStopsAtWallEvenIfTheDestinationIsClear)
     EXPECT_FALSE(makeTransparentBlockedMap().blocksLineOfSight({ 96, 96 }, { 224, 96 }));
 }
 
+TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
+{
+    WorldMap map;
+    const Cell cells[6]{};
+    ASSERT_TRUE(map.setCells(cells, 1, 6));
+    map.resizeCell(64, 64);
+    EXPECT_DOUBLE_EQ(1.0, map.actorSoundGain({ 32, 32 }, { 32, 32 }));
+    EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 160, 32 }));
+    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 288, 32 }));
+    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 352, 32 }));
+    EXPECT_DOUBLE_EQ(0.0, makeBlockedMap().actorSoundGain({ 96, 96 }, { 224, 96 }));
+}
+
+TEST(ActorSystemTests, BarriersStopHostileActorsAndSoundUntilDoorOpens)
+{
+    using namespace nu::rcade;
+    auto map = makeOpenMap();
+    map.setBlockId(1, 2, 1);
+    auto check = [&](bool blocked) {
+        EXPECT_EQ(blocked, map.actorSoundGain({ 96, 96 }, { 224, 96 }) == 0.0);
+        EXPECT_EQ(blocked, map.actorSoundGain({ 224, 96 }, { 96, 96 }) == 0.0);
+        Player target(224, 96, 60, 60, 40);
+        SpriteCollection sprites;
+        sprites.add(makeActorSprite());
+        auto actor = makeChasingActor();
+        actor.attackDamage = 10.0;
+        actor.collidesWithWorld = false;
+        actor.speedCellsPerSecond = 4;
+        actor.noiseAlertSecondsRemaining = 6.0;
+        std::vector<SpriteActor> actors = { actor };
+        ActorSystem{}.update(target, sprites, map, actors, 1.0);
+        EXPECT_EQ(blocked, sprites.all().front().x < 128.0);
+    };
+
+    BlockDefinition diagonal;
+    diagonal.wallSegments.push_back({ { 0, 0 }, { 1, 1 }, 0, 64, 1, true });
+    map.setBlockDefinition(1, diagonal);
+    check(true);
+
+    BlockDefinition panel;
+    panel.walls.emplace_back(1, 0, 64, WallSpanKind::Transparent, true);
+    panel.walls.front().footprint = WallFootprint{ 0.45f, 0, 0.55f, 1 };
+    map.setBlockDefinition(1, panel);
+    EXPECT_FALSE(map.blocksLineOfSight({ 96, 96 }, { 224, 96 }));
+    check(true);
+
+    panel.walls.front().kind = WallSpanKind::Solid;
+    panel.door.enabled = true;
+    map.setBlockDefinition(1, panel);
+    check(true);
+    map.forceDoorOpenAt(1, 2);
+    check(false);
+    map.forceDoorClosingAt(1, 2, 2.0);
+    check(true);
+}
+
 TEST(ActorSystemTests, OpeningDemoSoldiersCannotChaseThroughGalleryWall)
 {
     const auto path = std::string(NURCADE_REPO_DIR) + "/res/worlds/demo_embedded/demo.world.json";

@@ -1516,17 +1516,17 @@ namespace {
 	}
 
 	// Fades with the distance and behind walls.
-	double actorSoundGain(const Sprite& sprite, double rangeCells, double throughWallGain = 0.26)
+	double actorSoundGain(const Sprite& sprite)
 	{
-		const auto listener = g_player->getPosition();
-		const auto distance = std::hypot((sprite.x - listener.first) / theWorldMap->getCellDx(),
-			(sprite.y - listener.second) / theWorldMap->getCellDy());
-		if (distance >= rangeCells) {
-			return 0.0;
+		return theWorldMap->actorSoundGain(g_player->getPosition(), { sprite.x, sprite.y });
+	}
+
+	void playActorEffect(const SpriteActor& actor, const Sprite& sprite, const char* path, int volume)
+	{
+		const auto scaled = static_cast<int>(std::lround(volume * actorSoundGain(sprite)));
+		if (scaled > 0) {
+			playWorldSoundEffect(path, scaled, actor.soundStop.get_token());
 		}
-		const auto proximity = 1.0 - distance / rangeCells;
-		return proximity * proximity
-			* (theWorldMap->blocksLineOfSight(listener, { sprite.x, sprite.y }) ? throughWallGain : 1.0);
 	}
 
 	double randomSeconds(double low, double high)
@@ -1536,7 +1536,7 @@ namespace {
 	}
 
 	// Returns false when the actor's model has no sound for the event.
-	bool playActorSound(const Sprite& sprite, const std::string& event, double rangeCells, std::stop_token stop = {})
+	bool playActorSound(const Sprite& sprite, const std::string& event, std::stop_token stop)
 	{
 		if (!sprite.model || !g_player || !theWorldMap) {
 			return false;
@@ -1555,7 +1555,7 @@ namespace {
 		}
 		lastPicks[&variants] = pick;
 		const auto& sound = variants[pick];
-		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite, rangeCells)));
+		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite)));
 		if (volume > 0) {
 			playWorldSoundEffect(sound.file.c_str(), volume, std::move(stop));
 		}
@@ -1564,7 +1564,7 @@ namespace {
 
 	void playActorHurtSound(SpriteActor& actor, const Sprite& sprite)
 	{
-		if (actor.hurtSoundSecondsRemaining <= 0.0 && playActorSound(sprite, "hurt", 12.0, actor.soundStop.get_token())) {
+		if (actor.hurtSoundSecondsRemaining <= 0.0 && playActorSound(sprite, "hurt", actor.soundStop.get_token())) {
 			actor.hurtSoundSecondsRemaining = 0.45;
 			actor.voiceSecondsRemaining = (std::max)(actor.voiceSecondsRemaining, 1.5);
 		}
@@ -1573,10 +1573,9 @@ namespace {
 	// One actor talks at a time, so that the lines stay intelligible.
 	bool speakAsActor(const SpriteActor& actor, const Sprite& sprite, const std::string& event)
 	{
-		constexpr double rangeCells = 12.0;
 		constexpr double lineSeconds = 3.5;
-		if (g_actorSpeechSecondsRemaining > 0.0 || actorSoundGain(sprite, rangeCells) <= 0.0
-			|| !playActorSound(sprite, event, rangeCells, actor.soundStop.get_token())) {
+		if (g_actorSpeechSecondsRemaining > 0.0 || actorSoundGain(sprite) <= 0.0
+			|| !playActorSound(sprite, event, actor.soundStop.get_token())) {
 			return false;
 		}
 		g_actorSpeechSecondsRemaining = lineSeconds;
@@ -1620,7 +1619,6 @@ namespace {
 
 	void updateActorWalkSounds()
 	{
-		constexpr double rangeCells = 6.0;
 		for (auto& actor : g_spriteActors) {
 			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->walkSounds.empty()
@@ -1656,7 +1654,7 @@ namespace {
 			if (!g_soundEffectsEnabled) {
 				continue;
 			}
-			const auto gain = actorSoundGain(*sprite, rangeCells);
+			const auto gain = actorSoundGain(*sprite);
 			if (gain <= 0.0) {
 				continue;
 			}
@@ -2220,7 +2218,8 @@ namespace {
 
 		if (sprite.setAnimation("death")) {
 			actor.deathAnimationStarted = true;
-			playActorSound(sprite, "death", 14.0);
+			actor.soundStop = {};
+			playActorSound(sprite, "death", actor.soundStop.get_token());
 		}
 		else {
 			sprite.visible = false;
@@ -4196,8 +4195,8 @@ namespace {
 
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
-			playWorldSoundEffect(kEnemyMeleeAttackSoundPath, 75);
-			playActorSound(*sprite, "attack", 12.0, actor.soundStop.get_token());
+			playActorEffect(actor, *sprite, kEnemyMeleeAttackSoundPath, 75);
+			playActorSound(*sprite, "attack", actor.soundStop.get_token());
 			applyDamageToPlayer(actor.attackDamage);
 			actor.attackCooldownRemaining =
 				maxDouble(0.1, actor.attackCooldownSeconds);
@@ -4260,8 +4259,8 @@ namespace {
 
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
-			if (!playActorSound(*sprite, "attack", 18.0, actor.soundStop.get_token())) {
-				playWorldSoundEffect(kEnemyRangedAttackSoundPath, 70);
+			if (!playActorSound(*sprite, "attack", actor.soundStop.get_token())) {
+				playActorEffect(actor, *sprite, kEnemyRangedAttackSoundPath, 70);
 			}
 
 			applyEnemyRangedShot(actor, *sprite, playerX, playerY, cellSize);
@@ -6342,6 +6341,9 @@ bool SetupWorld(const std::string& worldPath,
 	const SceneLoader::PlayerStart* playerStartOverride = nullptr,
 	bool preservePlayerStats = false)
 {
+	for (auto& actor : g_spriteActors) {
+		actor.soundStop.request_stop();
+	}
 	g_spriteActors.clear();
 	g_runtimeSpriteInfos.clear();
 	g_eventLog.clear();
@@ -7945,6 +7947,16 @@ void UpdateActors(double deltaSeconds)
 	if (g_playerLifeState == PlayerLifeState::Alive
 		&& !g_gameCompleted
 		&& !g_spriteActors.empty()) {
+		// Interrupt longer clips when a door closes or the listener moves out of range.
+		for (auto& actor : g_spriteActors) {
+			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
+			if (!sprite || actorSoundGain(*sprite) <= 0.0) {
+				actor.soundStop.request_stop();
+			}
+			else if (!actor.dead && actor.soundStop.stop_requested()) {
+				actor.soundStop = {};
+			}
+		}
 		updateActorRangedAttacks(deltaSeconds);
 		g_actorSystem.update(
 			*g_player,

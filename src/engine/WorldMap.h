@@ -298,6 +298,7 @@ public:
 	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.
 	bool blocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
+	double actorSoundGain(Point2d listener, Point2d source) const noexcept;
 
 	// Tests the path in the map plane. A positive radius sweeps the mover's footprint.
 	bool solidWallSegmentBlocks(Point2d from, Point2d to, double radius = 0.0) const noexcept;
@@ -483,6 +484,7 @@ public:
 
 private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
+	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept;
 	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;

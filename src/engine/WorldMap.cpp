@@ -593,7 +593,24 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noe
 		|| terrainStepBlocksMovement(from, to, radius);
 }
 
+double WorldMap::actorSoundGain(Point2d listener, Point2d source) const noexcept
+{
+	constexpr double rangeCells = 4.0;
+	const auto distance = std::hypot((source.first - listener.first) / getCellDx(),
+		(source.second - listener.second) / getCellDy());
+	if (distance >= rangeCells || blocksDirectPath(listener, source, true)) {
+		return 0.0;
+	}
+	const auto proximity = 1.0 - distance / rangeCells;
+	return proximity * proximity;
+}
+
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
+{
+	return blocksDirectPath(from, to, false);
+}
+
+bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept
 {
 	if (!insideWorld(*this, from) || !insideWorld(*this, to) || solidWallSegmentBlocks(from, to)) {
 		return true;
@@ -603,6 +620,9 @@ bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, 0.0);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
+			if (includeCollidingGlass && cellBlocksMovement(row, col, from, to, 0.0)) {
+				return true;
+			}
 			const bool originCell = row == originRow && col == originCol;
 			const auto* block = blockAtCell(row, col);
 			if (block && block->hasBoundedWalls) {

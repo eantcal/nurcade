@@ -445,7 +445,8 @@ bool ActorSystem::moveActorToward(
     const auto step = std::min(maxStep, distance - stoppingDistance);
     const auto moveX = dx / distance * step;
     const auto moveY = dy / distance * step;
-    const auto collisionMode = actor.collidesWithWorld
+    // Legacy pass-through is reserved for non-combat actors.
+    const auto collisionMode = (actor.collidesWithWorld || actor.attackDamage > 0.0)
         ? SpriteCollection::CollisionMode::BlockSolidWalls
         : SpriteCollection::CollisionMode::PassThroughWalls;
 
