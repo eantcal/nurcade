@@ -502,6 +502,13 @@ if ($LandingIntro) {
     foreach ($level in $world.layers) {
         $level.spriteInstances = @($level.spriteInstances | Where-Object { $_ -and $_.spriteSet -ne 'guide_robot' })
         $entry = $world.layerTransitions | Where-Object toLayer -eq $level.id | Select-Object -First 1
+        # Explosive ammunition crates are solid even when the active weapon is full.
+        foreach ($item in $level.spriteInstances) {
+            if ($item.spriteSet -eq 'item_ammo_box' -and $item.xCell -eq 2.5 -and $item.yCell -eq 13.5) {
+                $item.xCell = 1.5
+                $item.yCell = 11.75
+            }
+        }
         $level.spriteInstances += @{
             name = 'mission_guide'; spriteSet = 'guide_robot'
             xCell = if ($level.id -eq $roof.id) { 10.65 } else { $entry.targetPlayerStart.xCell }

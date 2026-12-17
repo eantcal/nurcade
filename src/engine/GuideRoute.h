@@ -8,15 +8,51 @@
 #include <functional>
 #include <vector>
 
+// A lift only carries the player. Reserve the cabin and its approach for them.
+// Coordinates here are in cells relative to the center of the cabin.
+struct GuideLift {
+    using Point = WorldMap::Point2d;
+    Point center;
+    Point outward;
+    double cell;
+
+    Point outside(double forward, double side) const {
+        return { center.first + cell * (forward * outward.first - side * outward.second),
+                 center.second + cell * (forward * outward.second + side * outward.first) };
+    }
+
+    bool blocks(Point a, Point b, double radius) const {
+        const auto local = [&](Point p) {
+            const double x = (p.first - center.first) / cell, y = (p.second - center.second) / cell;
+            return Point{ x * outward.first + y * outward.second, y * outward.first - x * outward.second };
+        };
+        auto [x, y] = local(a);
+        auto [u, v] = local(b);
+        const double r = radius / cell;
+        double enter = 0, leave = 1;
+        const auto clip = [&](double start, double end, double low, double high) {
+            if (start == end) return start >= low && start <= high;
+            double first = (low - start) / (end - start), last = (high - start) / (end - start);
+            if (first > last) std::swap(first, last);
+            enter = (std::max)(enter, first);
+            leave = (std::min)(leave, last);
+            return enter <= leave;
+        };
+        return clip(x, u, -0.5 - r, 1.15 + r) && clip(y, v, -0.5 - r, 0.5 + r);
+    }
+};
+
 // Plan through doors the player can open. Actual motion still waits for them.
 inline std::vector<WorldMap::Point2d> guideRoute(const WorldMap& map,
-    WorldMap::Point2d start, WorldMap::Point2d target, double bodyRadius = 0)
+    WorldMap::Point2d start, WorldMap::Point2d target, double bodyRadius = 0,
+    const GuideLift* lift = nullptr)
 {
     using Point = WorldMap::Point2d;
     const double dx = map.getCellDx() / 4.0, dy = map.getCellDy() / 4.0;
     const double radius = bodyRadius > 0 ? bodyRadius : (std::min)(dx, dy) * 0.5;
     const auto clear = [&](Point a, Point b) {
-        return !map.blocksMovement(a, b, radius, WorldMap::DoorPolicy::PlanRoute);
+        return (!lift || !lift->blocks(a, b, radius)) && !map.blocksMovement(a, b, radius,
+            bodyRadius > 0 ? WorldMap::DoorPolicy::GuidePlan : WorldMap::DoorPolicy::PlanRoute);
     };
     if (clear(start, target)) return { target };
 

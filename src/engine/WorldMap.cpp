@@ -150,6 +150,27 @@ namespace {
 		return cell;
 	}
 
+	// Leave room for the visible frame even when an animated door is fully open.
+	// Thin panels have one passage axis. Full cells can be crossed on either axis.
+	bool guideHitsFrame(const CellBounds& cell, const nu::rcade::BlockDefinition& block,
+		Point2d from, Point2d to, double radius) noexcept
+	{
+		for (const auto& wall : block.walls) {
+			if (wall.kind != nu::rcade::WallSpanKind::Transparent) continue;
+			const auto panel = wallBounds(cell, wall);
+			const auto width = panel.east - panel.west;
+			const auto depth = panel.south - panel.north;
+			const auto xInset = width >= depth ? width * 0.26 : width * 0.5;
+			const auto yInset = depth >= width ? depth * 0.26 : depth * 0.5;
+			for (double x : {panel.west, panel.east - xInset}) {
+				for (double y : {panel.north, panel.south - yInset}) {
+					if (CellBounds{x, x + xInset, y, y + yInset}.blocksPath(from, to, radius)) return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	bool insideWorld(const WorldMap& map, Point2d point, double radius = 0.0) noexcept
 	{
 		return point.first >= radius && point.second >= radius
@@ -586,11 +607,13 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolic
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
-			if (policy == DoorPolicy::PlanRoute) {
+			if (policy != DoorPolicy::Current) {
 				const auto* block = blockAtCell(row, col);
-				if (block && block->door.enabled && (block->door.requiredKey.empty()
-					|| doorKeyringContains(m_doorKeyring, block->door.requiredKey))) {
-					continue;
+				if (block && block->door.enabled) {
+					if (policy != DoorPolicy::PlanRoute && block->hasAnyTransparentSpan
+						&& guideHitsFrame(cellBounds(*this, row, col), *block, from, to, radius)) return true;
+					if (policy != DoorPolicy::GuideStep && (block->door.requiredKey.empty()
+						|| doorKeyringContains(m_doorKeyring, block->door.requiredKey))) continue;
 				}
 			}
 			if (cellBlocksMovement(row, col, from, to, radius)) {

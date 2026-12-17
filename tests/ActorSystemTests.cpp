@@ -175,6 +175,40 @@ TEST(ActorSystemTests, SolidSceneryStopsAttacksAndVisualAggression)
     EXPECT_EQ(ActorState::Chasing, enemies.front().state);
 }
 
+TEST(ActorSystemTests, GuideCentersOnTransparentDoorAndWaitsForItToOpen)
+{
+    auto map = makeBlockedMap();
+    nu::rcade::BlockDefinition door;
+    door.door.enabled = true;
+    door.walls.emplace_back(1, 0, 64, nu::rcade::WallSpanKind::Transparent, true);
+    door.walls.front().footprint = nu::rcade::WallFootprint{0.39f, 0, 0.61f, 1};
+    map.setBlockDefinition(1, door);
+    map.setBlockId(1, 2, 1);
+    using Policy = WorldMap::DoorPolicy;
+    EXPECT_TRUE(map.blocksMovement({96, 96}, {224, 96}, 7, Policy::GuideStep));
+    const auto path = guideRoute(map, {96, 78}, {224, 78}, 7);
+    ASSERT_GT(path.size(), 1u);
+    map.forceDoorOpenAt(1, 2);
+    EXPECT_FALSE(map.blocksMovement({96, 78}, {224, 78}, 7));
+    EXPECT_TRUE(map.blocksMovement({96, 78}, {224, 78}, 7, Policy::GuideStep));
+    EXPECT_FALSE(map.blocksMovement({96, 96}, {224, 96}, 7, Policy::GuideStep));
+    WorldMap::Point2d here{96, 78};
+    for (auto next : path) {
+        EXPECT_FALSE(map.blocksMovement(here, next, 7, Policy::GuideStep));
+        here = next;
+    }
+}
+
+TEST(ActorSystemTests, GuideLeavesLiftAndItsApproachClear)
+{
+    for (auto direction : { WorldMap::Point2d{0,-1}, {1,0}, {0,1}, {-1,0} }) {
+        GuideLift lift{{160, 160}, direction, 64};
+        EXPECT_TRUE(lift.blocks(lift.outside(2, 0), lift.center, 7));
+        EXPECT_TRUE(lift.blocks(lift.outside(1, -1), lift.outside(1, 1), 7));
+        EXPECT_FALSE(lift.blocks(lift.outside(2, 0.85), lift.outside(1.2, 0.85), 7));
+    }
+}
+
 TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
 {
     auto map = makeBlockedMap();
@@ -238,6 +272,24 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         }
         EXPECT_FALSE(guideRoute(map, lift, goal).empty());
         EXPECT_FALSE(guideRoute(map, goal, lift).empty());
+        const GuideLift entrance{lift, {0, -1}, static_cast<double>(cell)};
+        const auto radius = cell * 0.16 * 2 / 3;
+        // The library has a wall to the right of the entrance.
+        const auto vault = world.activeLayerId == "level_final";
+        const auto waiting = entrance.outside(vault ? 1.0 : 1.45, world.activeLayerId == "level_2" ? -0.85 : 0.85);
+        EXPECT_FALSE(entrance.blocks(waiting, waiting, radius));
+        EXPECT_FALSE(guideRoute(map, waiting, goal, radius, &entrance).empty());
+        EXPECT_FALSE(guideRoute(map, goal, waiting, radius, &entrance).empty());
+        const auto approach = entrance.outside(vault ? 1.0 : 2.0, 0);
+        if (vault) {
+            EXPECT_FALSE(map.blocksMovement(entrance.outside(1.0, 1.0), approach, cell / 8.0));
+        }
+        EXPECT_FALSE(map.blocksMovement(approach, lift, cell / 8.0, WorldMap::DoorPolicy::PlanRoute));
+        for (const auto& item : loaded.scene.spriteInstances) {
+            if (!item.explosive) continue;
+            const WorldMap::Point2d center{item.xCell * cell, item.yCell * cell};
+            EXPECT_FALSE(entrance.blocks(center, center, item.scaleCells * cell * 0.28)) << item.name;
+        }
     }
 }
 #endif

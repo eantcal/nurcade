@@ -296,7 +296,7 @@ public:
 	// Floor corner order is northwest, southwest, southeast, northeast.
 	std::array<double, 4> floorCornerHeights(int row, int column) const noexcept;
 	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.
-	enum class DoorPolicy { Current, PlanRoute };
+	enum class DoorPolicy { Current, PlanRoute, GuidePlan, GuideStep };
 	bool blocksMovement(Point2d from, Point2d to, double radius, DoorPolicy policy = DoorPolicy::Current) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
 	bool blocksAttack(Point2d from, Point2d to) const noexcept;

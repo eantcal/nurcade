@@ -331,6 +331,7 @@ struct GameCheckpoint {
 	std::vector<std::string> keyIds;
 	bool minimapUnlocked = false;
 	bool minimapActorsUnlocked = false;
+	bool minimapSuppliesUnlocked = false;
 	std::map<std::string, bool> runtimeSpriteConsumedByKey;
 	std::map<std::string, bool> runtimeSpriteExplodedByKey;
 	std::map<std::string, double> runtimeSpriteExplosiveHealthByKey;
@@ -357,11 +358,12 @@ struct GameCompletionStats {
 };
 
 struct GuideTips {
-	bool map = false, radar = false, health = false, weapons = false;
+	bool map = false, radar = false, supplies = false, health = false, weapons = false;
 };
 GuideTips g_guideTips;
 
 struct Companion {
+	std::optional<GuideLift> lift;
 	double speechDelay = 0;
 	size_t index = kInvalidSpriteIndex;
 	double cooldown = 0;
@@ -507,6 +509,7 @@ bool g_playerImmortal = false;
 bool g_developerMode = false;
 bool g_minimapUnlocked = false;
 bool g_minimapActorsUnlocked = false;
+bool g_minimapSuppliesUnlocked = false;
 double g_projectionWindowScale = 1.0;
 bool g_projectionWindowFitToScreen = false;
 double g_damageFlashSeconds = 0.0;
@@ -657,7 +660,7 @@ namespace {
 			return;
 		}
 
-		g_eventLog.push_back(EventLogLine{ text, GetTickCount64() });
+		g_eventLog.push_back(EventLogLine{ source == SpeechSource::Guide ? "Guide: " + text : text, GetTickCount64() });
 		while (g_eventLog.size() > 8) {
 			g_eventLog.pop_front();
 		}
@@ -3313,6 +3316,7 @@ namespace {
 		checkpoint.keyIds = g_playerKeyIds;
 		checkpoint.minimapUnlocked = g_minimapUnlocked;
 		checkpoint.minimapActorsUnlocked = g_minimapActorsUnlocked;
+		checkpoint.minimapSuppliesUnlocked = g_minimapSuppliesUnlocked;
 		checkpoint.runtimeSpriteConsumedByKey = g_runtimeSpriteConsumedByKey;
 		checkpoint.runtimeSpriteExplodedByKey = g_runtimeSpriteExplodedByKey;
 		checkpoint.runtimeSpriteExplosiveHealthByKey = g_runtimeSpriteExplosiveHealthByKey;
@@ -3561,6 +3565,7 @@ namespace {
 		g_playerKeyIds = checkpoint.keyIds;
 		g_minimapUnlocked = checkpoint.minimapUnlocked;
 		g_minimapActorsUnlocked = checkpoint.minimapActorsUnlocked;
+		g_minimapSuppliesUnlocked = checkpoint.minimapSuppliesUnlocked;
 		g_runtimeSpriteConsumedByKey = checkpoint.runtimeSpriteConsumedByKey;
 		g_runtimeSpriteExplodedByKey = checkpoint.runtimeSpriteExplodedByKey;
 		g_runtimeSpriteExplosiveHealthByKey = checkpoint.runtimeSpriteExplosiveHealthByKey;
@@ -3760,6 +3765,7 @@ namespace {
 
 		signature += g_minimapUnlocked ? "|map:1" : "|map:0";
 		signature += g_minimapActorsUnlocked ? "|actors:1" : "|actors:0";
+		signature += g_minimapSuppliesUnlocked ? "|supplies:1" : "|supplies:0";
 		const auto completion = currentCompletionStats();
 		signature += "|kills:" + std::to_string(completion.killedEnemies);
 		signature += "|weapons:";
@@ -3952,7 +3958,13 @@ namespace {
 			}
 
 			if (isComputerPickup(info)) {
-				if (g_minimapUnlocked) {
+				if (g_minimapActorsUnlocked) {
+					if (!g_minimapSuppliesUnlocked) {
+						g_minimapSuppliesUnlocked = true;
+						pushEventMessage("Map updated. Green crosses show first aid kits. Cyan triangles show weapons.");
+					}
+				}
+				else if (g_minimapUnlocked) {
 					g_minimapActorsUnlocked = true;
 					pushEventMessage(formatEventMessage(log.mapActorsUnlocked, itemName, std::string()));
 				}
@@ -4560,7 +4572,9 @@ namespace {
 			}
 
 			for (const auto& info : g_runtimeSpriteInfos) {
-				if (info.consumed || !isKeyPickup(info)) {
+				const bool health = g_minimapSuppliesUnlocked && isMedikitPickup(info);
+				const bool weapon = g_minimapSuppliesUnlocked && !info.pickupWeapon.empty();
+				if (info.consumed || (!health && !weapon && !isKeyPickup(info))) {
 					continue;
 				}
 
@@ -4569,8 +4583,8 @@ namespace {
 					continue;
 				}
 
-				const auto keyColor = colorForKeyId(info.keyId);
-				BrushHandle keyBrush(CreateSolidBrush(keyColor));
+				const auto color = health ? RGB(64, 255, 126) : weapon ? RGB(58, 223, 255) : colorForKeyId(info.keyId);
+				BrushHandle keyBrush(CreateSolidBrush(color));
 				PenHandle keyPen(CreatePen(PS_SOLID, 1, RGB(25, 25, 20)));
 				if (!keyBrush || !keyPen) {
 					continue;
@@ -4586,7 +4600,21 @@ namespace {
 				};
 				SelectObjectScope brushSelect(hdc, keyBrush.get());
 				SelectObjectScope penSelect(hdc, keyPen.get());
-				Polygon(hdc, diamond, 4);
+				if (health) {
+					POINT cross[] = {
+						{ kx-2, ky-5 }, { kx+2, ky-5 }, { kx+2, ky-2 }, { kx+5, ky-2 },
+						{ kx+5, ky+2 }, { kx+2, ky+2 }, { kx+2, ky+5 }, { kx-2, ky+5 },
+						{ kx-2, ky+2 }, { kx-5, ky+2 }, { kx-5, ky-2 }, { kx-2, ky-2 }
+					};
+					Polygon(hdc, cross, 12);
+				}
+				else if (weapon) {
+					POINT triangle[] = { { kx, ky-5 }, { kx+5, ky+4 }, { kx-5, ky+4 } };
+					Polygon(hdc, triangle, 3);
+				}
+				else {
+					Polygon(hdc, diamond, 4);
+				}
 			}
 		}
 
@@ -4804,7 +4832,7 @@ namespace {
 				const auto* pistol = g_sceneSprites.get(item.spriteIndex);
 				if (pistol && pistol->visible) {
 					return GuideTarget{ { pistol->x, pistol->y }, "Pick up the pistol",
-						"I'm your guide. Walk over the pistol to pick it up.", true };
+						"Walk over the pistol to pick it up.", true };
 				}
 			}
 		}
@@ -4849,7 +4877,7 @@ namespace {
 
 	void guideSays(const std::string& message)
 	{
-		pushEventMessage("Guide: " + message, SpeechSource::Guide);
+		pushEventMessage(message, SpeechSource::Guide);
 		g_companion.speechDelay = 8.0;
 		if (g_guideSpeechEnabled) g_actorSpeechSecondsRemaining = 5.0;
 	}
@@ -4871,16 +4899,68 @@ namespace {
 		}
 		else if (g_minimapUnlocked && !g_minimapActorsUnlocked && !g_guideTips.radar) {
 			g_guideTips.radar = true;
-			guideSays("Find a second computer to show enemies on your map.");
+			guideSays("Find a second computer to show enemies and keys on your map.");
 		}
+		else if (g_minimapActorsUnlocked && !g_minimapSuppliesUnlocked && !g_guideTips.supplies) {
+			g_guideTips.supplies = true;
+			guideSays("A third computer will show first aid kits and weapons on your map.");
+		}
+	}
+
+	std::optional<GuideLift> findGuideLift()
+	{
+		const auto cell = static_cast<double>(theWorldMap->getCellDx());
+		for (const auto& trip : g_layerTransitions) {
+			if (trip.fromLayer != g_activeLayerId || !trip.hasTriggerCell) continue;
+			const auto* block = theWorldMap->blockAtCell(trip.triggerRow, trip.triggerColumn);
+			if (!block || !block->door.enabled || block->walls.empty()) continue;
+			const auto& faces = block->walls.front().facesEnabled;
+			if (std::count(faces.begin(), faces.end(), true) != 1) continue;
+			constexpr WorldMap::Point2d normals[] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
+			const auto face = std::find(faces.begin(), faces.end(), true) - faces.begin();
+			return GuideLift{ { (trip.triggerColumn + 0.5) * cell, (trip.triggerRow + 0.5) * cell },
+				normals[face], cell };
+		}
+		return std::nullopt;
+	}
+
+	bool guidePositionFree(const Sprite& robot, WorldMap::Point2d p)
+	{
+		const auto& lift = g_companion.lift;
+		return !(lift && lift->blocks(p, p, robot.collisionRadius))
+			&& !theWorldMap->blocksMovement(p, p, robot.collisionRadius, WorldMap::DoorPolicy::GuidePlan)
+			&& !g_sceneSprites.bodyBlocksPath(p, p, robot.collisionRadius, &robot);
+	}
+
+	std::optional<WorldMap::Point2d> liftWaitingSpot(const Sprite& robot, const GuideLift& lift)
+	{
+		const auto side = (robot.y - lift.center.second) * lift.outward.first
+			- (robot.x - lift.center.first) * lift.outward.second;
+		const double preferred = side < 0 ? -1 : 1;
+		// The vault corridor turns immediately outside the lift.
+		for (double forward : { 1.45, 1.0, 1.8, 2.0 }) {
+			for (double offset : { preferred, -preferred }) {
+				const auto p = lift.outside(forward, 0.85 * offset);
+				if (guidePositionFree(robot, p) && !theWorldMap->blocksMovement(
+					lift.outside(forward, 0), p, robot.collisionRadius)) return p;
+			}
+		}
+		return std::nullopt;
 	}
 
 	bool placeCompanion(Sprite& robot, WorldMap::Point2d player)
 	{
 		const auto free = [&](WorldMap::Point2d p) {
-			return !theWorldMap->blocksMovement(p, p, robot.collisionRadius)
-				&& !g_sceneSprites.bodyBlocksPath(p, p, robot.collisionRadius, &robot);
+			return guidePositionFree(robot, p) && !theWorldMap->blocksMovement(p, p, robot.collisionRadius);
 		};
+		const auto& lift = g_companion.lift;
+		if (lift && lift->blocks(player, player, 0)) {
+			if (const auto spot = liftWaitingSpot(robot, *lift)) {
+				robot.x = spot->first;
+				robot.y = spot->second;
+				return true;
+			}
+		}
 		// Prefer the authored seat in the ship. Elevator arrivals and restores
 		// can put the companion at the player's coordinates.
 		if (!free({ robot.x, robot.y })) {
@@ -4909,6 +4989,7 @@ namespace {
 		if (!robot) return;
 		const auto player = g_player->getPosition();
 		if (!robot->visible) {
+			guide.lift = findGuideLift();
 			if (!placeCompanion(*robot, player)) return;
 			robot->visible = true;
 			guide.cooldown = 0;
@@ -4950,8 +5031,11 @@ namespace {
 					lead.second += fraction * (guide.turn->second - player.second);
 				}
 			}
-			// Park beside the pickup or lift, leaving its center free.
-			if (!goal->waitForPickup && distance(lead, goal->position) < 0.4 * cell) {
+			// The HUD still points into the cabin. Only the robot waits outside.
+			const auto* lift = guide.lift ? &*guide.lift : nullptr;
+			const bool approachingLift = lift && goal->position == lift->center
+				&& distance(player, lift->center) < 2.8 * cell;
+			if (!goal->waitForPickup && !approachingLift && distance(lead, goal->position) < 0.4 * cell) {
 				const auto heading = std::atan2(lead.second - player.second, lead.first - player.first);
 				for (double offset : { kPi / 2, -kPi / 2, 0.0, kPi }) {
 					const WorldMap::Point2d side{ goal->position.first + 0.42 * cell * std::cos(heading + offset),
@@ -4986,18 +5070,26 @@ namespace {
 					}
 					break;
 				}
-				// Keep the route clear for custom robots with larger collision radii.
-				if (theWorldMap->blocksMovement(lead, lead, robot->collisionRadius)) {
-					for (int i = 0; i < 8; ++i) {
-						const auto angle = i * kPi / 4;
-						const WorldMap::Point2d alternative{ lead.first + cell * 0.12 * std::cos(angle),
-							lead.second + cell * 0.12 * std::sin(angle) };
-						if (theWorldMap->blocksMovement(alternative, alternative, robot->collisionRadius)) continue;
-						lead = alternative;
-						break;
+				if (lift && (approachingLift || lift->blocks(lead, lead, robot->collisionRadius))) {
+					lead = liftWaitingSpot(*robot, *lift).value_or(here);
+				}
+				// A player waypoint near a jamb may be outside the guide's narrower lane.
+				if (!guidePositionFree(*robot, lead)) {
+					const auto original = lead;
+					lead = here;
+					for (double step : { 0.15, 0.3, 0.45 }) {
+						for (int i = 0; i < 8; ++i) {
+							const auto angle = i * kPi / 4;
+							const WorldMap::Point2d p{ original.first + cell * step * std::cos(angle),
+								original.second + cell * step * std::sin(angle) };
+							if (!guidePositionFree(*robot, p)) continue;
+							lead = p;
+							break;
+						}
+						if (lead != here) break;
 					}
 				}
-				const auto path = guideRoute(*theWorldMap, here, lead, robot->collisionRadius);
+				const auto path = guideRoute(*theWorldMap, here, lead, robot->collisionRadius, lift);
 				guide.next = path.empty() ? here : path.front();
 			}
 		}
@@ -5010,11 +5102,18 @@ namespace {
 			const auto fraction = (std::min)(1.0, seconds * 2.5 * cell / remaining);
 			const auto dx = (guide.next.first - here.first) * fraction;
 			const auto dy = (guide.next.second - here.second) * fraction;
-			if (!g_sceneSprites.move(guide.index, dx, dy, *theWorldMap)) {
-				// Slide around a moving obstacle instead of pushing through it.
-				if (!g_sceneSprites.move(guide.index, -dy, dx, *theWorldMap))
-					g_sceneSprites.move(guide.index, dy, -dx, *theWorldMap);
+			const auto move = [&](double x, double y) {
+				const WorldMap::Point2d to{ here.first + x, here.second + y };
+				if (guide.lift && guide.lift->blocks(here, to, robot->collisionRadius)) return false;
+				if (theWorldMap->blocksMovement(here, to, robot->collisionRadius, WorldMap::DoorPolicy::GuideStep))
+					return false;
+				return g_sceneSprites.move(guide.index, x, y, *theWorldMap);
+			};
+			// Wait at a closed door. Only sidestep moving bodies.
+			if (g_sceneSprites.bodyBlocksPath(here, { here.first + dx, here.second + dy }, robot->collisionRadius, robot)) {
+				if (!move(-dy, dx)) move(dy, -dx);
 			}
+			else move(dx, dy);
 		}
 	}
 
@@ -6599,6 +6698,7 @@ bool SetupWorld(const std::string& worldPath,
 		g_guideTips = {};
 		g_minimapUnlocked = false;
 		g_minimapActorsUnlocked = false;
+		g_minimapSuppliesUnlocked = false;
 		g_keyHudTextures.clear();
 	}
 

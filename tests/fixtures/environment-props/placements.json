@@ -257,7 +257,7 @@
         },
         {
           "asset": "Metal office desk",
-          "xCell": 2.4,
+          "xCell": 4.4,
           "yCell": 12.76,
           "yawDegrees": 180,
           "scaleCells": 0.28,
@@ -265,7 +265,7 @@
         },
         {
           "asset": "Laboratory work light",
-          "xCell": 2.6195,
+          "xCell": 4.6195,
           "yCell": 12.8054,
           "yawDegrees": 200,
           "scaleCells": 0.2,
@@ -280,7 +280,7 @@
         },
         {
           "asset": "Retro multimeter",
-          "xCell": 2.2638,
+          "xCell": 4.2638,
           "yCell": 12.7941,
           "yawDegrees": 180,
           "scaleCells": 0.14,
