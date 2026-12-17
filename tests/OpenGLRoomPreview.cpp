@@ -1209,12 +1209,13 @@ void renderLayeredWalls(const std::filesystem::path& directory)
 }
 
 // Draws the objects that replace sprites: intact, breaking apart, and settled on the floor.
-void renderBreakables(const std::filesystem::path& world, const std::filesystem::path& directory)
+// With enemies, it draws the rigged actors in a lit room instead.
+void renderBreakables(const std::filesystem::path& world, const std::filesystem::path& directory, bool enemies = false)
 {
     std::ifstream file(world);
     auto document = nlohmann::json::parse(file);
     auto& textures = document["textures"];
-    const nlohmann::json room = {
+    nlohmann::json room = {
         { "format", "nurcade.world" }, { "version", 3 },
         { "grid", { { "columns", 5 }, { "rows", 5 }, { "cellWidth", 512 }, { "cellDepth", 512 }, { "defaultWallHeight", 512 } } },
         { "textures", textures },
@@ -1222,6 +1223,10 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
         { "modelAssets", document["modelAssets"] }, { "spriteModels", document["spriteModels"] },
         { "cells", nlohmann::json(5, nlohmann::json(5, "00")) }
     };
+    if (enemies) {
+        room["models"] = { { { "asset", "Ash pile" }, { "xCell", 3.3 }, { "yCell", 3.3 }, { "scaleCells", 0.01 },
+            { "elevationCells", 0.95 }, { "light", { { "color", "#FFF0D9" }, { "rangeCells", 3.5 }, { "intensity", 1.6 } } } } };
+    }
     WorldMap map;
     const auto loaded = WorldJsonLoader{}.loadFromString(room.dump(), map);
     if (!loaded.success) {
@@ -1255,6 +1260,39 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
         writePng(directory / (std::string(name) + ".png"), frame.width(), frame.height(), frame.pixels());
     };
     constexpr auto settled = std::numeric_limits<double>::infinity();
+    if (enemies) {
+        camera.setPos({ 1280.0, 1740.0 });
+        const auto pose = [&](const std::string& name, const char* spriteSet, double scale, const char* animation, double time, double turn) {
+            std::array<Sprite, 1> sprites;
+            auto& sprite = sprites.front();
+            sprite.x = 1280.0;
+            sprite.y = 1152.0;
+            sprite.scale = 512.0 * scale;
+            sprite.facingRadians = std::numbers::pi / 2 + turn;
+            sprite.activeAnimation = animation;
+            sprite.animationTimeSeconds = time;
+            sprite.model = map.spriteModel(spriteSet);
+            if (!sprite.model || !sprite.model->rig) {
+                throw std::runtime_error(std::string("No rigged model for ") + spriteSet);
+            }
+            const auto& frame = renderer.render({ camera, map, sprites }, kWidth, kHeight, { 0.45, 100000.0 });
+            writePng(directory / (name + ".png"), frame.width(), frame.height(), frame.pixels());
+        };
+        for (const auto& [spriteSet, scale] : { std::pair{ "sheet_brute", 0.75 }, { "missile_brute", 0.85 },
+                 { "guide_robot", 0.72 }, { "hover_sentinel", 0.9 } }) {
+            const std::string name = spriteSet;
+            pose(name + "-idle", spriteSet, scale, "idle", 0.0, 0.0);
+            pose(name + "-walk", spriteSet, scale, "walk", 0.2, 0.8);
+            pose(name + "-back", spriteSet, scale, "idle", 0.0, 3.6);
+            pose(name + "-attack", spriteSet, scale, "attack", 0.0, 0.45);
+            pose(name + "-death", spriteSet, scale, "death", settled, 0.8);
+        }
+        draw("guide-debris-1", "guide_robot_debris", 0.55, 0.2);
+        draw("guide-debris-2", "guide_robot_debris", 0.55, settled);
+        draw("sentinel-debris-1", "hover_sentinel_debris", 0.55, 0.2);
+        draw("sentinel-debris-2", "hover_sentinel_debris", 0.55, settled);
+        return;
+    }
     draw("plant-0-intact", "item_potted_plant", 0.54, settled);
     draw("plant-1", "broken_vase_256", 0.58, 0.0);
     draw("plant-2", "broken_vase_256", 0.58, 0.2);
@@ -1297,6 +1335,10 @@ int wmain(int argc, wchar_t* argv[])
     try {
         if (argc == 4 && std::wstring_view(argv[1]) == L"--breakables") {
             renderBreakables(argv[2], argv[3]);
+            return 0;
+        }
+        if (argc == 4 && std::wstring_view(argv[1]) == L"--enemies") {
+            renderBreakables(argv[2], argv[3], true);
             return 0;
         }
         if (argc == 3 && std::wstring_view(argv[1]) == L"--cutout") {

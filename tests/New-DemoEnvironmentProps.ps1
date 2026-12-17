@@ -73,6 +73,34 @@ $layout.textures += @(
     @{ name = 'Hazard barrel normal map'; id = 'hazard-barrel-normal' },
     @{ name = 'Ash and scorched metal'; id = 'burnt-debris' }
 )
+# Enemies whose skeleton or moving parts deform one mesh. Their debris shares the same textures.
+$enemies = Get-Content -LiteralPath (Join-Path $fixtures 'enemy-models.json') -Raw | ConvertFrom-Json -AsHashtable
+$riggedEnemies = [ordered]@{
+    sheet_brute = 'brute'
+    missile_brute = 'gunner'
+    guide_robot = 'guide-robot'
+    hover_sentinel = 'sentinel'
+}
+foreach ($spriteSet in $riggedEnemies.Keys) {
+    $id = $riggedEnemies[$spriteSet]
+    $name = $enemies.spriteModels[$spriteSet].asset
+    $layout.assets += @{
+        name = $name
+        id = $id
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = "$id-material"
+            normalTexture = "$id-normal"
+            emissiveTexture = "$id-glow"
+        }
+    }
+    $layout.textures += @(
+        @{ name = "$name surface properties"; id = "$id-material" },
+        @{ name = "$name normal map"; id = "$id-normal" },
+        @{ name = "$name lights"; id = "$id-glow" }
+    )
+}
 $modelEntries = @($layout.assets) + @($layout.characterAssets) + @($layout.lightingAssets)
 $entries = @($layout.assets) + @($layout.textures) + @($layout.characterAssets) + @($layout.characterTextures) + @($layout.lightingAssets)
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
@@ -106,6 +134,9 @@ foreach ($entry in $modelEntries) {
         if ($entry.material.ContainsKey('panoramaReflection')) {
             $mesh.material.panoramaReflection = $entry.material.panoramaReflection
         }
+        if ($entry.material.emissiveTexture) {
+            $mesh.material.emissiveTexture = $textureKeys[$entry.material.emissiveTexture]
+        }
     }
     $world.modelAssets[$entry.name] = $mesh
 }
@@ -115,6 +146,20 @@ foreach ($name in $breakables.assets.Keys) {
     $world.modelAssets[$name] = $mesh
 }
 $world.spriteModels = $breakables.spriteModels
+foreach ($name in $enemies.assets.Keys) {
+    $piece = $enemies.assets[$name]
+    $source = $layout.assets | Where-Object { $_.id -eq $piece.texture }
+    $piece.texture = $textureKeys[$piece.texture]
+    $piece.material = $world.modelAssets[$source.name].material
+    $world.modelAssets[$name] = $piece
+}
+foreach ($spriteSet in $enemies.spriteModels.Keys) {
+    $world.spriteModels[$spriteSet] = $enemies.spriteModels[$spriteSet]
+    if ($riggedEnemies.Contains($spriteSet)) {
+        $rigPath = Join-Path $fixtures "$($riggedEnemies[$spriteSet]).rig.json"
+        $world.spriteModels[$spriteSet].rig = Get-Content -LiteralPath $rigPath -Raw | ConvertFrom-Json -AsHashtable
+    }
+}
 $guard = $world.modelAssets['Cyborg guard']
 $guardPoses = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.poses.json') -Raw | ConvertFrom-Json -AsHashtable
 foreach ($poseName in $guardPoses.assets.Keys) {

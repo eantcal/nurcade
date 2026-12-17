@@ -20,6 +20,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Cyborg guard | Irondust, [Sci-fi soldier (CC0)](https://opengameart.org/content/sci-fi-soldier) |
 | Retro multimeter | elli moeller, [Retro Multimeter](https://polyhaven.com/a/retro_multimeter) |
 | Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
+| Tusked brute, Missile brute, Guide robot, Sentinel robot | Original nuRCADE models, shaped and painted after the directional sprites they replace |
 | Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
 | Potted plant | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) |
 | Hazard barrel | Jorge Camacho, [Barrel 01](https://polyhaven.com/a/Barrel_01) |
@@ -67,6 +68,27 @@ ordinary model placements and can be moved or adjusted in the editor.
 The model's optional `walkSounds` list maps a zero-based walking frame to an
 audio file relative to the world and a volume percentage. The Cyborg's foot
 impacts coincide with the two foot contacts and the servos lead each step.
+
+## Rigged enemies
+
+The two brutes and the two flying robots replace their sprites in OpenGL. The
+sprites still own their rules, positions, and size, and the editor and classic
+renderer keep drawing them. Each enemy has one mesh, and the vertex shader moves
+it with the bones in its `*.rig.json` file:
+
+- `skin` holds four bone indices and four weights for every vertex.
+- `clips` maps an animation name to its length in `seconds`, whether it loops
+  (`loop`), and its evenly spaced `frames`. A frame lists one column-major 3x4
+  matrix per bone, from the rest pose to the animated one. `idle` is required
+  and replaces missing clips. A clip can use up to 32 bones.
+- An all-zero matrix hides the vertices of a bone. The muzzle flashes use it.
+
+The renderer interpolates between frames and blends briefly when the animation
+changes. Every shot or bite restarts the `attack` clip. `enemy-models.json`
+holds the sizes, the pieces of the destroyed robots, and `hover`, which lifts a
+floating model by `elevation` and moves it by `amplitude` every `seconds`.
+Lengths are fractions of the model's scale. A material's `emissiveTexture` adds
+light of its own color, so eyes, lenses, and flames stay bright in the dark.
 
 ## Coastal windows and workstations
 
