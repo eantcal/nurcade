@@ -55,6 +55,7 @@ struct SpriteActor {
     double noiseAlertRadiusCells = 0.0;
     bool dead = false;
     bool deathAnimationStarted = false;
+    std::size_t nextWalkSoundFrame = 0; // Absolute frame within the current walking sequence.
 };
 
 class ActorSystem {

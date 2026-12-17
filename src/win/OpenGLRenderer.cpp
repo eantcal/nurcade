@@ -1243,6 +1243,11 @@ struct OpenGLRenderer::Impl {
         };
         for (const auto& [spriteSet, model] : map.getSpriteModels()) {
             append(model->mesh);
+            for (const auto& [animation, poses] : model->animations) {
+                for (const auto& pose : poses) {
+                    append(pose);
+                }
+            }
             for (const auto& fragment : model->fragments) {
                 append(fragment.mesh);
             }
@@ -1630,10 +1635,11 @@ struct OpenGLRenderer::Impl {
                 drawSurface(surface->second);
                 drawn = true;
             };
-            if (const auto growth = model.growth(sprite.modelTimeSeconds); model.mesh && growth > 0.0f) {
+            const auto* pose = model.meshForFrame(sprite.activeAnimation, sprite.animationFrameIndex);
+            if (const auto growth = model.growth(sprite.modelTimeSeconds); pose && growth > 0.0f) {
                 auto transform = placement;
                 transform[5] *= growth;
-                draw(*model.mesh, transform);
+                draw(*pose, transform);
             }
             for (const auto& fragment : model.fragments) {
                 const auto local = SpriteModel::fragmentTransform(fragment, sprite.modelTimeSeconds);

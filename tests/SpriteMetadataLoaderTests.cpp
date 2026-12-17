@@ -482,3 +482,21 @@ TEST(SpriteMetadataLoaderTests, LoadsShippedGuideRobotDirectionalAnimations)
     EXPECT_EQ(8u, walk->frames.front().size());
     EXPECT_EQ(nullptr, result.spriteSet.animation("attack"));
 }
+
+TEST(SpriteMetadataLoaderTests, LoadsShippedCyborgGuardDirectionalAnimations)
+{
+    const auto path = std::string(NURCADE_REPO_DIR)
+        + "/res/worlds/demo_embedded/sprites/cyborg_guard/cyborg_guard.sprite.json";
+    const auto result = SpriteMetadataLoader().loadFromFile(path);
+    ASSERT_TRUE(result.success) << (result.errors.empty() ? "" : result.errors.front());
+    EXPECT_EQ("cyborg_guard", result.spriteSet.name());
+    for (const auto* name : {"idle", "walk", "attack", "death"}) {
+        const auto* animation = result.spriteSet.animation(name);
+        ASSERT_NE(nullptr, animation) << name;
+        ASSERT_FALSE(animation->frames.empty()) << name;
+        for (const auto& directions : animation->frames) {
+            EXPECT_EQ(8u, directions.size()) << name;
+        }
+    }
+    EXPECT_FALSE(result.spriteSet.animation("death")->loop);
+}

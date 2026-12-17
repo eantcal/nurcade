@@ -1513,6 +1513,58 @@ namespace {
 		}
 	}
 
+	void updateActorWalkSounds()
+	{
+		constexpr double rangeCells = 6.0;
+		constexpr double throughWallGain = 0.26;
+		const auto listener = g_player->getPosition();
+		for (auto& actor : g_spriteActors) {
+			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
+			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->walkSounds.empty()
+				|| sprite->activeAnimation != "walk") {
+				actor.nextWalkSoundFrame = 0;
+				continue;
+			}
+			const auto* walk = sprite->animation("walk");
+			if (!walk || walk->frameSets.empty() || walk->frameDurationMs <= 0.0) {
+				continue;
+			}
+			const auto frameCount = walk->frameSets.size();
+			const auto elapsedFrames = static_cast<std::size_t>(sprite->animationTimeSeconds / (walk->frameDurationMs / 1000.0));
+			const auto frame = walk->loop ? elapsedFrames : (std::min)(elapsedFrames, frameCount - 1);
+			if (frame < actor.nextWalkSoundFrame) {
+				continue;
+			}
+			// If several frames elapsed, play at most the latest occurrence of each cue.
+			const auto first = (std::max)(actor.nextWalkSoundFrame, frame - (std::min)(frame, frameCount - 1));
+			actor.nextWalkSoundFrame = frame + 1;
+			if (!g_soundEffectsEnabled) {
+				continue;
+			}
+			const auto distance = std::hypot((sprite->x - listener.first) / theWorldMap->getCellDx(),
+				(sprite->y - listener.second) / theWorldMap->getCellDy());
+			if (distance >= rangeCells) {
+				continue;
+			}
+
+			const auto proximity = 1.0 - distance / rangeCells;
+			const auto gain = proximity * proximity * (theWorldMap->blocksLineOfSight(listener, {sprite->x, sprite->y})
+				? throughWallGain : 1.0);
+			for (const auto& cue : sprite->model->walkSounds) {
+				if (cue.frame >= frameCount) {
+					continue;
+				}
+				const auto age = (frame % frameCount + frameCount - cue.frame) % frameCount;
+				if (age <= frame - first) {
+					const auto volume = static_cast<int>(std::lround(cue.volume * gain));
+					if (volume > 0) {
+						playWorldSoundEffect(cue.file.c_str(), volume);
+					}
+				}
+			}
+		}
+	}
+
 	void playDoorOpeningEffects(const std::vector<WorldMap::DoorEvent>& events)
 	{
 		for (const auto& event : events) {
@@ -2022,6 +2074,7 @@ namespace {
 			: state.health;
 		actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
 		actor.deathAnimationStarted = state.deathAnimationStarted;
+		actor.nextWalkSoundFrame = 0;
 
 		if (!actor.dead) {
 			return;
@@ -7775,6 +7828,7 @@ void UpdateActors(double deltaSeconds)
 			*theWorldMap,
 			g_spriteActors,
 			deltaSeconds);
+		updateActorWalkSounds();
 		updateActorMeleeAttacks();
 		syncRuntimeActorStates();
 	}

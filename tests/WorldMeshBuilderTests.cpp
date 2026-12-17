@@ -623,3 +623,46 @@ TEST(WorldMeshBuilderTests, RetainsDoorFacesForRuntimeMaterials)
     EXPECT_EQ(inside.wallFace->face, WallFace::West);
     EXPECT_TRUE(inside.wallFace->interior);
 }
+
+TEST(WorldMeshBuilderTests, LoadsAnimatedActorPosesAndTheirTextures)
+{
+    constexpr auto world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 1, "rows": 1, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01":{"file":"base.png"},"02":{"file":"fallen.png"}},
+        "blocks": {"00":{"name":"empty"}},
+        "cells": [["00"]],
+        "modelAssets": {
+            "idle": {"texture":"01","vertices":[[0,0,0,0,0,1,0,0],[1,0,0,0,0,1,1,0],[0,1,0,0,0,1,0,1]],"indices":[0,1,2]},
+            "fallen": {"texture":"02","vertices":[[0,0,0,0,1,0,0,0],[1,0,0,0,1,0,1,0],[0,0,1,0,1,0,0,1]],"indices":[0,1,2]}
+        },
+        "spriteModels": {"guard":{
+            "asset":"idle",
+            "animations":{"death":["idle","fallen"],"walk":["idle","fallen"]},
+            "walkSounds":[{"frame":1,"file":"effects/servo.ogg","volume":45}]
+        }}
+    })";
+    WorldMap map;
+    WorldJsonLoader loader;
+    const auto loaded = loader.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << (loaded.errors.empty() ? "" : loaded.errors.front());
+    const auto model = map.spriteModel("guard");
+    ASSERT_NE(nullptr, model);
+    EXPECT_EQ(model->mesh.get(), model->meshForFrame("idle", 0));
+    EXPECT_EQ(model->mesh.get(), model->meshForFrame("death", 0));
+    EXPECT_EQ(0x02, model->meshForFrame("death", 3)->textureKey);
+    EXPECT_TRUE(map.usesModelTexture(0x02));
+    ASSERT_EQ(1u, model->walkSounds.size());
+    EXPECT_EQ(1u, model->walkSounds.front().frame);
+    EXPECT_EQ("effects/servo.ogg", model->walkSounds.front().file);
+    EXPECT_EQ(45, model->walkSounds.front().volume);
+
+    auto invalid = std::string(world);
+    invalid.replace(invalid.find("\"idle\",\"fallen\""), std::string("\"idle\",\"fallen\"").size(), "42");
+    EXPECT_FALSE(loader.loadFromString(invalid, map).success);
+
+    auto invalidCue = std::string(world);
+    invalidCue.replace(invalidCue.find("\"frame\":1"), std::string("\"frame\":1").size(), "\"frame\":2");
+    EXPECT_FALSE(loader.loadFromString(invalidCue, map).success);
+}

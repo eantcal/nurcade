@@ -7,6 +7,7 @@ their original license note next to each copied sound file.
 
 - The [dropship sound credits](effects/dropship/CREDITS.md) cover landing and hatch audio.
 - The [footstep credits](effects/footsteps/CREDITS.md) cover the surface sounds used throughout the demo.
+- The [Cyborg guard sound credits](effects/enemies/cyborg/CREDITS.md) cover its steps and servos.
 - `effects/pickups/bling1.mp3` - key pickup sound. Source:
   https://freesound.org/s/80921/. Copyright: JustinBW @ FreeSound (2009).
   License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0),

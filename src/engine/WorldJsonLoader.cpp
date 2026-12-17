@@ -95,6 +95,31 @@ namespace {
 		return true;
 	}
 
+	bool readModelWalkSounds(const nlohmann::json& node, SpriteModel& model)
+	{
+		const auto walk = model.animations.find("walk");
+		if (!node.is_array() || walk == model.animations.end()) {
+			return false;
+		}
+		for (const auto& entry : node) {
+			if (!entry.is_object()) {
+				return false;
+			}
+			const auto frame = entry.find("frame");
+			const auto volume = entry.find("volume");
+			auto file = readString(entry, "file", {});
+			if (file.empty() || frame == entry.end() || !frame->is_number_unsigned()
+				|| frame->get<std::uint64_t>() >= walk->second.size()
+				|| (volume != entry.end() && (!volume->is_number_unsigned() || volume->get<std::uint64_t>() > 100))) {
+				return false;
+			}
+			model.walkSounds.push_back({
+				frame->get<std::size_t>(), std::move(file), volume == entry.end() ? 100 : volume->get<int>()
+			});
+		}
+		return true;
+	}
+
 	bool readSegmentPoint(const nlohmann::json& node, const char* key, std::array<float, 2>& point)
 	{
 		const auto field = node.find(key);
@@ -1340,6 +1365,37 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 				if (const auto asset = readString(node, "asset", {}); valid && !asset.empty()) {
 					model.mesh = loadModel(asset);
 					valid = model.mesh != nullptr;
+				}
+			}
+			const auto animations = valid ? node.find("animations") : node.end();
+			if (animations != node.end()) {
+				valid = model.mesh && animations->is_object();
+				if (valid) {
+					for (const auto& [name, frames] : animations->items()) {
+						if (name.empty() || !frames.is_array() || frames.empty()) {
+							valid = false;
+							break;
+						}
+						auto& poses = model.animations[name];
+						for (const auto& frame : frames) {
+							const auto pose = frame.is_string()
+								? loadModel(frame.get_ref<const std::string&>()) : nullptr;
+							if (!pose) {
+								valid = false;
+								break;
+							}
+							poses.push_back(pose);
+						}
+						if (!valid) {
+							break;
+						}
+					}
+				}
+			}
+			if (const auto sounds = valid ? node.find("walkSounds") : node.end(); sounds != node.end()) {
+				if (!readModelWalkSounds(*sounds, model)) {
+					result.errors.push_back("Sprite model '" + spriteSet + "' has invalid walk sounds.");
+					return result;
 				}
 			}
 			const auto fragments = valid ? node.find("fragments") : node.end();
