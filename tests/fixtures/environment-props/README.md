@@ -20,7 +20,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Cyborg guard | Irondust, [Sci-fi soldier (CC0)](https://opengameart.org/content/sci-fi-soldier) |
 | Retro multimeter | elli moeller, [Retro Multimeter](https://polyhaven.com/a/retro_multimeter) |
 | Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
-| Tusked brute, Missile brute, Guide robot, Sentinel robot | Original nuRCADE models, shaped and painted after the directional sprites they replace |
+| Tusked brute, Missile brute, Berserk soldier, Guide robot, Sentinel robot | Original nuRCADE models, shaped and painted after the directional sprites they replace |
 | Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
 | Potted plant | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) |
 | Hazard barrel | Jorge Camacho, [Barrel 01](https://polyhaven.com/a/Barrel_01) |
@@ -71,9 +71,9 @@ impacts coincide with the two foot contacts and the servos lead each step.
 
 ## Rigged enemies
 
-The two brutes and the two flying robots replace their sprites in OpenGL. The
-sprites still own their rules, positions, and size, and the editor and classic
-renderer keep drawing them. Each enemy has one mesh, and the vertex shader moves
+The two brutes, the soldier, and the two flying robots replace their sprites in
+OpenGL. The sprites still own their rules, positions, and size, and the editor
+and classic renderer keep drawing them. Each enemy has one mesh, and the vertex shader moves
 it with the bones in its `*.rig.json` file:
 
 - `skin` holds four bone indices and four weights for every vertex.
@@ -172,6 +172,6 @@ world's texture table. Its red channel marks sky pixels to replace in the
 water, and blue feathers the atmospheric haze around the horizon. The city
 and sea use the original panorama coordinates.
 
-The death clips of both brutes use extra bones for gore: a torn arm, wounds,
-blood, and the pools. These bones are all-zero in every other clip, which hides
+The death clips of the brutes and the soldier use extra bones for gore: a torn
+arm, wounds, blood, and the pools. These bones are all-zero in every other clip, which hides
 their triangles. Their colors come from a small patch in free atlas space.

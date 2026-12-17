@@ -78,6 +78,7 @@ $enemies = Get-Content -LiteralPath (Join-Path $fixtures 'enemy-models.json') -R
 $riggedEnemies = [ordered]@{
     sheet_brute = 'brute'
     missile_brute = 'gunner'
+    soldier = 'soldier'
     guide_robot = 'guide-robot'
     hover_sentinel = 'sentinel'
 }
@@ -163,7 +164,9 @@ foreach ($spriteSet in $enemies.spriteModels.Keys) {
 # The feet touch the ground at the start and in the middle of the 24-frame walking cycle.
 foreach ($monster in @(
     @{ spriteSet = 'sheet_brute'; directory = 'brute'; attack = 'attack'; attackVolume = 80; stepVolume = 78 },
-    @{ spriteSet = 'missile_brute'; directory = 'gunner'; attack = 'launch'; attackVolume = 100; stepVolume = 90 }
+    @{ spriteSet = 'missile_brute'; directory = 'gunner'; attack = 'launch'; attackVolume = 100; stepVolume = 90 },
+    # Without sounds of its own, the attack plays the engine's machine-gun burst.
+    @{ spriteSet = 'soldier'; directory = 'soldier'; stepVolume = 62 }
 )) {
     $sounds = "effects/enemies/$($monster.directory)"
     $model = $world.spriteModels[$monster.spriteSet]
@@ -174,9 +177,11 @@ foreach ($monster in @(
     $model.sounds = @{
         voice = @(1..3 | ForEach-Object { @{ file = "$sounds/growl-$_.ogg"; volume = 72 } })
         alert = @(, @{ file = "$sounds/alert.ogg"; volume = 90 })
-        attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })
         hurt = @(1..2 | ForEach-Object { @{ file = "$sounds/hurt-$_.ogg"; volume = 85 } })
         death = @(, @{ file = "$sounds/death.ogg"; volume = 100 })
+    }
+    if ($monster.attack) {
+        $model.sounds.attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })
     }
 }
 $guard = $world.modelAssets['Cyborg guard']
