@@ -1279,7 +1279,7 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
             writePng(directory / (name + ".png"), frame.width(), frame.height(), frame.pixels());
         };
         for (const auto& [spriteSet, scale] : { std::pair{ "sheet_brute", 0.75 }, { "missile_brute", 0.85 },
-                 { "guide_robot", 0.72 }, { "hover_sentinel", 0.9 } }) {
+                 { "soldier", 0.7 }, { "guide_robot", 0.72 }, { "hover_sentinel", 0.9 } }) {
             const std::string name = spriteSet;
             pose(name + "-idle", spriteSet, scale, "idle", 0.0, 0.0);
             pose(name + "-walk", spriteSet, scale, "walk", 0.2, 0.8);
@@ -1294,6 +1294,9 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
                 pose(name + "-close-left", spriteSet, scale, "idle", 0.0, 0.8);
                 pose(name + "-close-side", spriteSet, scale, "idle", 0.0, 1.57);
                 pose(name + "-close-back", spriteSet, scale, "idle", 0.0, 3.6);
+                camera.setPos({ 1280.0, 1420.0 });
+                pose(name + "-detail-front", spriteSet, scale, "idle", 0.0, 0.0);
+                pose(name + "-detail-left", spriteSet, scale, "idle", 0.0, 0.8);
                 camera.setPos({ 1280.0, 1960.0 }); // The whole body and the pool.
                 pose(name + "-dead-side", spriteSet, scale, "death", 4.0, 1.57);
                 pose(name + "-dead-front", spriteSet, scale, "death", 4.0, 0.3);
