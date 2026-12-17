@@ -27,6 +27,12 @@ struct SpriteModelFragment {
     float seconds = 1;
 };
 
+struct SpriteModelWalkSound {
+    std::size_t frame = 0;
+    std::string file;
+    int volume = 100;
+};
+
 // Three-dimensional replacement for a sprite set. OpenGL draws it instead of the
 // billboard; the sprite still owns position, visibility, size and game rules.
 struct SpriteModel {
@@ -38,6 +44,7 @@ struct SpriteModel {
     std::string debris; // Optional sprite model left behind instead of the one of the destroyed sprite set.
     std::vector<SpriteModelFragment> fragments;
     std::unordered_map<std::string, std::vector<std::shared_ptr<const WorldModelMesh>>> animations;
+    std::vector<SpriteModelWalkSound> walkSounds;
 
     const WorldModelMesh* meshForFrame(const std::string& animation, std::size_t frame) const noexcept
     {

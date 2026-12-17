@@ -64,6 +64,9 @@ holds the mesh poses and their clip names. Its steel-blue coating is baked
 from the original Federal Soldier albedo. Neutral-white ceiling light strips
 cover the guard routes in both rooms. The fixtures and their point lights are
 ordinary model placements and can be moved or adjusted in the editor.
+The model's optional `walkSounds` list maps a zero-based walking frame to an
+audio file relative to the world and a volume percentage. The Cyborg's foot
+impacts coincide with the two foot contacts and the servos lead each step.
 
 ## Coastal windows and workstations
 

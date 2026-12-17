@@ -127,6 +127,12 @@ $world.spriteModels.cyborg_guard = @{
     asset = 'Cyborg guard'
     yawDegrees = -90
     animations = $guardPoses.animations
+    walkSounds = @(
+        @{ frame = 1; file = 'effects/enemies/cyborg/servo-1.ogg'; volume = 43 },
+        @{ frame = 3; file = 'effects/enemies/cyborg/step-1.ogg'; volume = 72 },
+        @{ frame = 7; file = 'effects/enemies/cyborg/servo-2.ogg'; volume = 43 },
+        @{ frame = 9; file = 'effects/enemies/cyborg/step-2.ogg'; volume = 72 }
+    )
 }
 $world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'
 

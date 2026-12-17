@@ -637,7 +637,11 @@ TEST(WorldMeshBuilderTests, LoadsAnimatedActorPosesAndTheirTextures)
             "idle": {"texture":"01","vertices":[[0,0,0,0,0,1,0,0],[1,0,0,0,0,1,1,0],[0,1,0,0,0,1,0,1]],"indices":[0,1,2]},
             "fallen": {"texture":"02","vertices":[[0,0,0,0,1,0,0,0],[1,0,0,0,1,0,1,0],[0,0,1,0,1,0,0,1]],"indices":[0,1,2]}
         },
-        "spriteModels": {"guard":{"asset":"idle","animations":{"death":["idle","fallen"]}}}
+        "spriteModels": {"guard":{
+            "asset":"idle",
+            "animations":{"death":["idle","fallen"],"walk":["idle","fallen"]},
+            "walkSounds":[{"frame":1,"file":"effects/servo.ogg","volume":45}]
+        }}
     })";
     WorldMap map;
     WorldJsonLoader loader;
@@ -649,8 +653,16 @@ TEST(WorldMeshBuilderTests, LoadsAnimatedActorPosesAndTheirTextures)
     EXPECT_EQ(model->mesh.get(), model->meshForFrame("death", 0));
     EXPECT_EQ(0x02, model->meshForFrame("death", 3)->textureKey);
     EXPECT_TRUE(map.usesModelTexture(0x02));
+    ASSERT_EQ(1u, model->walkSounds.size());
+    EXPECT_EQ(1u, model->walkSounds.front().frame);
+    EXPECT_EQ("effects/servo.ogg", model->walkSounds.front().file);
+    EXPECT_EQ(45, model->walkSounds.front().volume);
 
     auto invalid = std::string(world);
     invalid.replace(invalid.find("\"idle\",\"fallen\""), std::string("\"idle\",\"fallen\"").size(), "42");
     EXPECT_FALSE(loader.loadFromString(invalid, map).success);
+
+    auto invalidCue = std::string(world);
+    invalidCue.replace(invalidCue.find("\"frame\":1"), std::string("\"frame\":1").size(), "\"frame\":2");
+    EXPECT_FALSE(loader.loadFromString(invalidCue, map).success);
 }
