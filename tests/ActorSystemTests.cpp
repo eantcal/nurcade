@@ -1,4 +1,5 @@
 #include "ActorSystem.h"
+#include "GuideRoute.h"
 #include "Player.h"
 #include "SceneLoader.h"
 #include "SimulationClock.h"
@@ -130,6 +131,60 @@ TEST(ActorSystemTests, SweptMovementStopsAtWallEvenIfTheDestinationIsClear)
     EXPECT_TRUE(map.blocksLineOfSight({ 96, 96 }, { 224, 96 }));
     EXPECT_FALSE(makeTransparentBlockedMap().blocksLineOfSight({ 96, 96 }, { 224, 96 }));
 }
+
+TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
+{
+    auto map = makeBlockedMap();
+    nu::rcade::BlockDefinition door;
+    door.door.enabled = true;
+    door.door.requiredKey = "green";
+    map.setBlockDefinition(1, door);
+    map.setBlockId(1, 2, 1);
+    EXPECT_TRUE(guideRoute(map, {96, 96}, {224, 96}).empty());
+    map.setDoorKeyring({ "green" });
+    EXPECT_FALSE(guideRoute(map, {96, 96}, {224, 96}).empty());
+    EXPECT_TRUE(map.blocksMovement({96, 96}, {224, 96}, 8));
+}
+
+#ifdef NURCADE_COASTAL_FILE
+TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
+{
+    for (const auto& layer : { "level_roof", "level_1", "level_0", "level_2", "level_final" }) {
+        SCOPED_TRACE(layer);
+        WorldMap map;
+        const auto world = WorldJsonLoader{}.loadFromFile(NURCADE_COASTAL_FILE, map, layer);
+        ASSERT_TRUE(world.success);
+        const auto loaded = SceneLoader{}.loadFromFile(NURCADE_COASTAL_FILE, layer);
+        ASSERT_TRUE(loaded.success);
+        const auto cell = map.getCellDx();
+        WorldMap::Point2d lift{ 2.5 * cell, 14.5 * cell }, goal{14.5 * cell, 3.5 * cell};
+        if (world.activeLayerId == "level_roof") lift = {3.5 * cell, 12.5 * cell};
+        if (world.activeLayerId == "level_0") map.setDoorKeyring({"green"});
+        if (world.activeLayerId == "level_2") map.setDoorKeyring({"green", "red"});
+        if (world.activeLayerId == "level_final") map.setDoorKeyring({"green", "red", "blue"});
+        int guides = 0, guards = 0;
+        for (const auto& item : loaded.scene.spriteInstances) {
+            if (item.name == "mission_guide") ++guides;
+            if (item.name.starts_with("roof_guard_")) {
+                ++guards;
+                EXPECT_FALSE(map.blocksMovement({item.xCell * cell, item.yCell * cell},
+                    {item.xCell * cell, item.yCell * cell}, item.collisionRadiusCells * cell));
+            }
+            if (item.spriteSet.starts_with("item_key_") || item.name == "shuttle_pistol") {
+                goal = {item.xCell * cell, item.yCell * cell};
+            }
+        }
+        EXPECT_EQ(1, guides);
+        if (world.activeLayerId == "level_roof") {
+            EXPECT_EQ(2, guards);
+            EXPECT_GT(map.groundHeightAt(goal.first, goal.second), 0);
+            EXPECT_FALSE(map.blocksMovement({9.68 * cell, 7.25 * cell}, goal, cell / 8.0));
+        }
+        EXPECT_FALSE(guideRoute(map, lift, goal).empty());
+        EXPECT_FALSE(guideRoute(map, goal, lift).empty());
+    }
+}
+#endif
 
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
 {

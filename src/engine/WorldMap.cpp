@@ -575,7 +575,7 @@ bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) con
 	return false;
 }
 
-bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noexcept
+bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolicy policy) const noexcept
 {
 	if (!insideWorld(*this, from) || !insideWorld(*this, to, radius)) {
 		return true;
@@ -583,6 +583,13 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noe
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
+			if (policy == DoorPolicy::PlanRoute) {
+				const auto* block = blockAtCell(row, col);
+				if (block && block->door.enabled && (block->door.requiredKey.empty()
+					|| doorKeyringContains(m_doorKeyring, block->door.requiredKey))) {
+					continue;
+				}
+			}
 			if (cellBlocksMovement(row, col, from, to, radius)) {
 				return true;
 			}

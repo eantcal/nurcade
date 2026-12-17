@@ -54,6 +54,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
 #include "ActorSystem.h"
+#include "GuideRoute.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
 #include "VirtualClock.h"
@@ -355,7 +356,17 @@ struct GameCompletionStats {
 	int destroyedProps = 0;
 };
 
+struct Companion {
+	size_t index = kInvalidSpriteIndex;
+	double cooldown = 0;
+	std::string label;
+	WorldMap::Point2d lastPlayer{}, next{};
+	std::optional<WorldMap::Point2d> turn;
+};
+Companion g_companion;
+
 struct MissionObjectiveState {
+	std::map<std::string, std::string> keyLayers;
 	std::vector<std::string> enemyPersistenceKeys;
 	std::vector<std::string> keyPersistenceKeys;
 	std::vector<std::string> itemPersistenceKeys;
@@ -4811,6 +4822,141 @@ namespace {
 		return "Uncharted destination";
 	}
 
+	struct GuideTarget {
+		WorldMap::Point2d position;
+		std::string label;
+		std::string message;
+		bool waitForPickup = false;
+	};
+
+	std::optional<GuideTarget> guideTarget()
+	{
+		const auto cell = theWorldMap->getCellDx();
+		const auto center = [cell](int col, int row) {
+			return WorldMap::Point2d{ (col + 0.5) * cell, (row + 0.5) * cell };
+		};
+		for (const auto& item : g_runtimeSpriteInfos) {
+			if (item.name == "shuttle_pistol" && !item.consumed) {
+				const auto* pistol = g_sceneSprites.get(item.spriteIndex);
+				if (pistol && pistol->visible) {
+					return GuideTarget{ { pistol->x, pistol->y }, "Pick up the pistol",
+						"I'm your guide. Take the pistol in front of you.", true };
+				}
+			}
+		}
+
+		// In the coastal facility, green unlocks the lab, red the library, blue the vault.
+		std::string destination = g_gameGoal.layerId;
+		std::string key;
+		for (const auto* color : { "green", "red", "blue" }) {
+			const auto found = g_missionObjectives.keyLayers.find(color);
+			if (found != g_missionObjectives.keyLayers.end() && !playerHasKeyId(color)) {
+				key = color;
+				destination = found->second;
+				break;
+			}
+		}
+		if (destination == g_activeLayerId) {
+			if (key.empty()) {
+				return GuideTarget{ center(g_gameGoal.column, g_gameGoal.row), "Reach the vault",
+					"We made it. Follow me to the vault." };
+			}
+			for (const auto& item : g_runtimeSpriteInfos) {
+				if (item.consumed || !isKeyPickup(item) || item.keyId != key) continue;
+				if (const auto* pickup = g_sceneSprites.get(item.spriteIndex)) {
+					return GuideTarget{ { pickup->x, pickup->y }, "Find the " + key + " key",
+						"Follow me. I'll show you where the " + key + " key is." };
+				}
+			}
+		}
+		for (const auto& trip : g_layerTransitions) {
+			if (trip.fromLayer != g_activeLayerId || trip.toLayer != destination || !trip.hasTriggerCell) continue;
+			const auto floor = elevatorLayerDisplayName(destination);
+			std::string message = "Take the lift to " + floor + ".";
+			if (g_activeLayerId == "level_roof"
+				&& theWorldMap->groundHeightAt(g_player->getX(), g_player->getY()) > 0) {
+				message = "Down the ramp. Watch for guards. " + message;
+			}
+			else if (!key.empty()) message += " The " + key + " key is there.";
+			return GuideTarget{ center(trip.triggerColumn, trip.triggerRow), "Lift to " + floor, message };
+		}
+		return std::nullopt;
+	}
+
+	void updateCompanion(double seconds)
+	{
+		auto& guide = g_companion;
+		if (guide.index == kInvalidSpriteIndex || !g_player || !theWorldMap || g_gameCompleted) return;
+		auto* robot = g_sceneSprites.get(guide.index);
+		if (!robot) return;
+		robot->visible = true;
+		const auto player = g_player->getPosition();
+		const WorldMap::Point2d here{ robot->x, robot->y };
+		const auto cell = theWorldMap->getCellDx();
+		const auto distance = [](auto a, auto b) { return std::hypot(a.first - b.first, a.second - b.second); };
+		guide.cooldown -= seconds;
+		if (guide.cooldown <= 0.0) {
+			guide.cooldown = 0.25;
+			const auto goal = guideTarget();
+			if (!goal) {
+				guide.label.clear();
+				guide.next = here;
+				return;
+			}
+			const bool changed = goal->label != guide.label;
+			if (changed) {
+				guide.label = goal->label;
+				pushEventMessage("Guide. " + goal->message, true);
+				g_actorSpeechSecondsRemaining = 4.5;
+			}
+			if (changed || distance(guide.lastPlayer, player) > 0.12 * cell) {
+				guide.lastPlayer = player;
+				const auto path = guideRoute(*theWorldMap, player, goal->position);
+				guide.turn = path.empty() ? std::nullopt : std::optional{ path.front() };
+			}
+			// Lead by at most a few steps. Rejoin the player if they take a detour.
+			auto lead = player;
+			if (guide.turn && distance(here, player) < 2.5 * cell) {
+				const auto d = distance(player, *guide.turn);
+				if (d > 0) {
+					const auto fraction = (std::min)(1.0, 1.4 * cell / d);
+					lead.first += fraction * (guide.turn->first - player.first);
+					lead.second += fraction * (guide.turn->second - player.second);
+				}
+			}
+			if (goal->waitForPickup) {
+				guide.next = here; // Leave the weapon visible on the cabin floor.
+			}
+			else {
+				const auto path = guideRoute(*theWorldMap, here, lead);
+				guide.next = path.empty() ? here : path.front();
+			}
+		}
+		const auto remaining = distance(here, guide.next);
+		const bool walking = remaining > 0.035 * cell;
+		const auto facing = walking ? guide.next : player;
+		robot->facingRadians = std::atan2(facing.second - here.second, facing.first - here.first);
+		robot->setAnimationOrFallback(walking ? "walk" : "idle", "idle");
+		if (walking) {
+			const auto fraction = (std::min)(1.0, seconds * 2.5 * cell / remaining);
+			g_sceneSprites.move(guide.index, (guide.next.first - here.first) * fraction,
+				(guide.next.second - here.second) * fraction, *theWorldMap, SpriteCollection::CollisionMode::BlockSolidWalls);
+		}
+	}
+
+	std::string guideDirection()
+	{
+		if (!g_companion.turn) return "Route blocked";
+		const auto [x, y] = g_player->getPosition();
+		const auto [tx, ty] = *g_companion.turn;
+		if (std::hypot(tx - x, ty - y) < 0.32 * theWorldMap->getCellDx()) return "Here";
+		const auto heading = rayToRadians(*g_player, normalizeRay(g_player->getAlpha() + g_player->degHalfVisual(), *g_player));
+		const auto angle = std::remainder(std::atan2(ty - y, tx - x) - heading, 2 * std::numbers::pi);
+		if (std::abs(angle) > 2.5) return "Turn around";
+		if (std::abs(angle) < 0.35) return "Straight ahead";
+		return angle > 0 ? "Turn right" : "Turn left";
+	}
+
 	const LayerTransition* elevatorTransitionTo(std::string_view layerId)
 	{
 		const LayerTransition* locked = nullptr;
@@ -5066,7 +5212,14 @@ namespace {
 		constexpr COLORREF accentColor = RGB(255, 220, 88);
 
 		LONG diagnosticTop = top;
-		if (g_gameGoal.configured) {
+		if (!g_companion.label.empty()) {
+			drawOverlayLabel(hdc, { left, top, left + panelWidth, top + lineHeight }, g_companion.label, accentColor);
+			diagnosticTop += lineHeight + 4;
+			drawOverlayLabel(hdc, { left, diagnosticTop, left + panelWidth, diagnosticTop + lineHeight },
+				"Guide  |  " + guideDirection(), RGB(119, 231, 248));
+			diagnosticTop += lineHeight + 4;
+		}
+		else if (g_gameGoal.configured) {
 			const auto& key = g_gameGoal.requiredKey;
 			const auto objective = !key.empty() && !playerHasKeyId(key)
 				? "Find the " + key + " key"
@@ -5848,6 +6001,7 @@ namespace {
 					g_missionObjectives.keyPersistenceKeys,
 					persistenceKey)) {
 				g_missionObjectives.keyPersistenceKeys.push_back(persistenceKey);
+				g_missionObjectives.keyLayers[keyIdFromSpriteIdentity(name, spriteSet)] = layerId;
 			}
 
 			RuntimeSpriteInfo runtimeInfo;
@@ -6365,6 +6519,7 @@ bool SetupWorld(const std::string& worldPath,
 	g_spriteActors.clear();
 	g_actorSpeechSecondsRemaining = g_actorGruntSecondsRemaining = 0.0;
 	g_runtimeSpriteInfos.clear();
+	g_companion = {};
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
 		g_minimapUnlocked = false;
@@ -6809,6 +6964,17 @@ bool SetupWorld(const std::string& worldPath,
 				}
 			}
 
+			if (runtimeInfo.name == "mission_guide" && runtimeInfo.spriteSet == "guide_robot" && !isActor) {
+				g_companion.index = spriteIndex;
+				sprite->visible = false; // The crew disembarks after the landing sequence.
+				if (playerStartOverride) {
+					sprite->x = playerStartOverride->xCell * CELL_SIZE;
+					sprite->y = playerStartOverride->yCell * CELL_SIZE;
+				}
+				sprite->followsGround = true;
+				sprite->collisionRadius = CELL_SIZE * 0.1;
+			}
+			if (runtimeInfo.name == "shuttle_pistol") sprite->followsGround = true;
 			const auto actorPersistenceKey = runtimeInfo.persistenceKey;
 			g_runtimeSpriteInfos.push_back(std::move(runtimeInfo));
 
@@ -7955,6 +8121,7 @@ void UpdateActors(double deltaSeconds)
 	UpdateLayerTransition(deltaSeconds);
 	updateSavePointInteraction();
 	updatePlayerPickups();
+	if (g_playerLifeState == PlayerLifeState::Alive) updateCompanion(deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
 	updateDamageFlash(deltaSeconds);
 	if (g_playerLifeState == PlayerLifeState::Alive

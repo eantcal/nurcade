@@ -484,6 +484,32 @@ if ($LandingIntro) {
         scaleCells = $landing.ship.scaleCells
     })
     $roof.playerStart = $landing.playerStart
+    # The companion has its own movement controller, not an enemy patrol.
+    $allSprites = $world.layers | ForEach-Object { $_.spriteInstances }
+    $pistol = ($allSprites | Where-Object spriteSet -eq 'item_weapon_pistol' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
+    $pistol.name = 'shuttle_pistol'
+    $pistol.xCell = 10.73
+    $pistol.yCell = 7.25
+    $roof.spriteInstances = @($roof.spriteInstances | Where-Object { $_ }) + @($pistol)
+    foreach ($spawn in @(@(12.75, 4.75), @(7.5, 11.25))) {
+        $enemy = ($allSprites | Where-Object spriteSet -eq 'sheet_brute' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
+        $enemy.name = "roof_guard_$($roof.spriteInstances.Count)"
+        $enemy.xCell, $enemy.yCell = $spawn
+        $enemy.patrolCircuit = $false
+        $enemy.detectionRadiusCells = 3.5
+        $roof.spriteInstances += $enemy
+    }
+    foreach ($level in $world.layers) {
+        $level.spriteInstances = @($level.spriteInstances | Where-Object { $_ -and $_.spriteSet -ne 'guide_robot' })
+        $entry = $world.layerTransitions | Where-Object toLayer -eq $level.id | Select-Object -First 1
+        $level.spriteInstances += @{
+            name = 'mission_guide'; spriteSet = 'guide_robot'
+            xCell = if ($level.id -eq $roof.id) { 10.65 } else { $entry.targetPlayerStart.xCell }
+            yCell = if ($level.id -eq $roof.id) { 7.51 } else { $entry.targetPlayerStart.yCell }
+            facingDegrees = 180; scaleCells = 0.42; verticalOffsetCells = 0.28
+            visible = $true; chasePlayer = $false; collisionRadiusCells = 0.0
+        }
+    }
     $world.startLayer = $roof.id
     $world.landingIntroModel = $landing.ship.asset
     $world.landingIntroRamp = @{
