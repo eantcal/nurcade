@@ -593,16 +593,16 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius) const noe
 		|| terrainStepBlocksMovement(from, to, radius);
 }
 
-double WorldMap::actorSoundGain(Point2d listener, Point2d source) const noexcept
+double WorldMap::actorSoundGain(Point2d listener, Point2d source, ActorSound kind) const noexcept
 {
-	constexpr double rangeCells = 4.0;
+	const double rangeCells = kind == ActorSound::Shot ? 10.0 : 4.0;
 	const auto distance = std::hypot((source.first - listener.first) / getCellDx(),
 		(source.second - listener.second) / getCellDy());
 	if (distance >= rangeCells || blocksDirectPath(listener, source, true)) {
 		return 0.0;
 	}
 	const auto proximity = 1.0 - distance / rangeCells;
-	return proximity * proximity;
+	return kind == ActorSound::Speech ? proximity : proximity * proximity;
 }
 
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept

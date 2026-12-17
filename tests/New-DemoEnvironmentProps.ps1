@@ -175,10 +175,10 @@ foreach ($monster in @(
         @{ frame = 12; file = "$sounds/step-2.ogg"; volume = $monster.stepVolume }
     )
     $model.sounds = @{
-        voice = @(1..7 | ForEach-Object { @{ file = "$sounds/line-$_.ogg"; volume = 95 } })
-        alert = @(1..3 | ForEach-Object { @{ file = "$sounds/alert-$_.ogg"; volume = 100 } })
         hurt = @(1..2 | ForEach-Object { @{ file = "$sounds/hurt-$_.ogg"; volume = 85 } })
         death = @(, @{ file = "$sounds/death.ogg"; volume = 100 })
+        voice = @(1..7 | ForEach-Object { @{ file = "$sounds/line-$_.ogg"; volume = 100 } })
+        alert = @(1..3 | ForEach-Object { @{ file = "$sounds/alert-$_.ogg"; volume = 100 } })
     }
     if ($monster.attack) {
         $model.sounds.attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })

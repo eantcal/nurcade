@@ -298,7 +298,8 @@ public:
 	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.
 	bool blocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
-	double actorSoundGain(Point2d listener, Point2d source) const noexcept;
+	enum class ActorSound { Local, Speech, Shot };
+	double actorSoundGain(Point2d listener, Point2d source, ActorSound kind = ActorSound::Local) const noexcept;
 
 	// Tests the path in the map plane. A positive radius sweeps the mover's footprint.
 	bool solidWallSegmentBlocks(Point2d from, Point2d to, double radius = 0.0) const noexcept;

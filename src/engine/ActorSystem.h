@@ -59,7 +59,8 @@ struct SpriteActor {
     double voiceSecondsRemaining = 0.0; // Until the next line. The first update picks a random delay.
     double alertSecondsRemaining = 0.0; // Keeps the actor from roaring again soon after losing sight of the player.
     double hurtSoundSecondsRemaining = 0.0;
-    std::stop_source soundStop; // Silences lines and shots that are still playing when the actor dies.
+    std::stop_source soundStop;
+    std::stop_source shotStop; // Gunfire remains audible beyond the local voice and footstep radius.
     std::size_t nextWalkSoundFrame = 0; // Absolute frame within the current walking sequence.
 };
 

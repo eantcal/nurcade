@@ -222,7 +222,8 @@ static constexpr std::string_view kDropshipAsset = "Tevy dropship";
 static constexpr double kInitialFootstepDistance = 0.42;
 static double g_footstepDistance = kInitialFootstepDistance;
 static std::size_t g_footstepVariant = 0;
-static double g_actorSpeechSecondsRemaining = 0.0; // While an actor's line is playing.
+static double g_actorSpeechSecondsRemaining = 0.0;
+static double g_actorGruntSecondsRemaining = 0.0;
 static std::string g_bundledFootstepDir;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
@@ -1516,16 +1517,18 @@ namespace {
 	}
 
 	// Fades with the distance and behind walls.
-	double actorSoundGain(const Sprite& sprite)
+	using ActorSound = WorldMap::ActorSound;
+
+	double actorSoundGain(const Sprite& sprite, ActorSound kind = ActorSound::Local)
 	{
-		return theWorldMap->actorSoundGain(g_player->getPosition(), { sprite.x, sprite.y });
+		return theWorldMap->actorSoundGain(g_player->getPosition(), { sprite.x, sprite.y }, kind);
 	}
 
-	void playActorEffect(const SpriteActor& actor, const Sprite& sprite, const char* path, int volume)
+	void playActorEffect(const SpriteActor& actor, const Sprite& sprite, const char* path, int volume, ActorSound kind)
 	{
-		const auto scaled = static_cast<int>(std::lround(volume * actorSoundGain(sprite)));
+		const auto scaled = static_cast<int>(std::lround(volume * actorSoundGain(sprite, kind)));
 		if (scaled > 0) {
-			playWorldSoundEffect(path, scaled, actor.soundStop.get_token());
+			playWorldSoundEffect(path, scaled, kind == ActorSound::Shot ? actor.shotStop.get_token() : actor.soundStop.get_token());
 		}
 	}
 
@@ -1536,13 +1539,18 @@ namespace {
 	}
 
 	// Returns false when the actor's model has no sound for the event.
-	bool playActorSound(const Sprite& sprite, const std::string& event, std::stop_token stop)
+	bool playActorSound(const Sprite& sprite, const std::string& event, std::stop_token stop,
+		ActorSound kind = ActorSound::Local)
 	{
 		if (!sprite.model || !g_player || !theWorldMap) {
 			return false;
 		}
 		const auto found = sprite.model->sounds.find(event);
 		if (found == sprite.model->sounds.end()) {
+			return false;
+		}
+		const bool grunt = event == "hurt" || (event == "attack" && kind == ActorSound::Local);
+		if (grunt && g_actorSpeechSecondsRemaining > 0.0) {
 			return false;
 		}
 		const auto& variants = found->second;
@@ -1555,9 +1563,14 @@ namespace {
 		}
 		lastPicks[&variants] = pick;
 		const auto& sound = variants[pick];
-		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite)));
+		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite, kind)));
 		if (volume > 0) {
-			playWorldSoundEffect(sound.file.c_str(), volume, std::move(stop));
+			// Leave room for the demo's short combat grunts before starting another line.
+			if (grunt || event == "death") {
+				g_actorGruntSecondsRemaining = (std::max)(g_actorGruntSecondsRemaining, event == "death" ? 1.8 : 1.0);
+			}
+			const bool underSpeech = event == "death" && g_actorSpeechSecondsRemaining > 0.0;
+			playWorldSoundEffect(sound.file.c_str(), underSpeech ? (volume + 1) / 2 : volume, std::move(stop));
 		}
 		return true;
 	}
@@ -1574,8 +1587,8 @@ namespace {
 	bool speakAsActor(const SpriteActor& actor, const Sprite& sprite, const std::string& event)
 	{
 		constexpr double lineSeconds = 3.5;
-		if (g_actorSpeechSecondsRemaining > 0.0 || actorSoundGain(sprite) <= 0.0
-			|| !playActorSound(sprite, event, actor.soundStop.get_token())) {
+		if (g_actorSpeechSecondsRemaining > 0.0 || g_actorGruntSecondsRemaining > 0.0 || actorSoundGain(sprite) <= 0.0
+			|| !playActorSound(sprite, event, actor.soundStop.get_token(), ActorSound::Speech)) {
 			return false;
 		}
 		g_actorSpeechSecondsRemaining = lineSeconds;
@@ -1585,6 +1598,7 @@ namespace {
 	// Talks now and then while roaming, more often while hunting, and once on noticing the player.
 	void updateActorVoices(double deltaSeconds)
 	{
+		g_actorGruntSecondsRemaining = (std::max)(0.0, g_actorGruntSecondsRemaining - deltaSeconds);
 		g_actorSpeechSecondsRemaining = (std::max)(0.0, g_actorSpeechSecondsRemaining - deltaSeconds);
 		for (auto& actor : g_spriteActors) {
 			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
@@ -2185,6 +2199,7 @@ namespace {
 		actor.deathAnimationStarted = state.deathAnimationStarted;
 		actor.nextWalkSoundFrame = 0;
 		actor.soundStop.request_stop();
+		actor.shotStop.request_stop();
 
 		if (!actor.dead) {
 			actor.soundStop = {};
@@ -2211,6 +2226,7 @@ namespace {
 		actor.collidesWithWorld = false;
 		actor.health = 0.0;
 		actor.soundStop.request_stop();
+		actor.shotStop.request_stop();
 
 		if (actor.deathAnimationStarted) {
 			return;
@@ -2941,6 +2957,7 @@ namespace {
 			actor.collidesWithWorld = false;
 			actor.health = 0.0;
 			actor.soundStop.request_stop();
+			actor.shotStop.request_stop();
 			actor.deathAnimationStarted = true;
 			storeRuntimeActorState(actor);
 			break;
@@ -4195,7 +4212,7 @@ namespace {
 
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
-			playActorEffect(actor, *sprite, kEnemyMeleeAttackSoundPath, 75);
+			playActorEffect(actor, *sprite, kEnemyMeleeAttackSoundPath, 75, ActorSound::Local);
 			playActorSound(*sprite, "attack", actor.soundStop.get_token());
 			applyDamageToPlayer(actor.attackDamage);
 			actor.attackCooldownRemaining =
@@ -4259,8 +4276,8 @@ namespace {
 
 			sprite->setAnimationOrFallback("attack", "idle");
 			sprite->restartModelAttack();
-			if (!playActorSound(*sprite, "attack", actor.soundStop.get_token())) {
-				playActorEffect(actor, *sprite, kEnemyRangedAttackSoundPath, 70);
+			if (!playActorSound(*sprite, "attack", actor.shotStop.get_token(), ActorSound::Shot)) {
+				playActorEffect(actor, *sprite, kEnemyRangedAttackSoundPath, 70, ActorSound::Shot);
 			}
 
 			applyEnemyRangedShot(actor, *sprite, playerX, playerY, cellSize);
@@ -6343,8 +6360,10 @@ bool SetupWorld(const std::string& worldPath,
 {
 	for (auto& actor : g_spriteActors) {
 		actor.soundStop.request_stop();
+		actor.shotStop.request_stop();
 	}
 	g_spriteActors.clear();
+	g_actorSpeechSecondsRemaining = g_actorGruntSecondsRemaining = 0.0;
 	g_runtimeSpriteInfos.clear();
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
@@ -7950,11 +7969,17 @@ void UpdateActors(double deltaSeconds)
 		// Interrupt longer clips when a door closes or the listener moves out of range.
 		for (auto& actor : g_spriteActors) {
 			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (!sprite || actorSoundGain(*sprite) <= 0.0) {
-				actor.soundStop.request_stop();
-			}
-			else if (!actor.dead && actor.soundStop.stop_requested()) {
-				actor.soundStop = {};
+			const auto updateChannel = [&](std::stop_source& channel, ActorSound kind) {
+				if (!sprite || actorSoundGain(*sprite, kind) <= 0.0) {
+					channel.request_stop();
+				}
+				else if (!actor.dead && channel.stop_requested()) {
+					channel = {};
+				}
+			};
+			updateChannel(actor.soundStop, ActorSound::Local);
+			if (actor.rangedAttack) {
+				updateChannel(actor.shotStop, ActorSound::Shot);
 			}
 		}
 		updateActorRangedAttacks(deltaSeconds);

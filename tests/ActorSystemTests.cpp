@@ -134,9 +134,14 @@ TEST(ActorSystemTests, SweptMovementStopsAtWallEvenIfTheDestinationIsClear)
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
 {
     WorldMap map;
-    const Cell cells[6]{};
-    ASSERT_TRUE(map.setCells(cells, 1, 6));
+    const Cell cells[12]{};
+    ASSERT_TRUE(map.setCells(cells, 1, 12));
     map.resizeCell(64, 64);
+    using Sound = WorldMap::ActorSound;
+    EXPECT_DOUBLE_EQ(0.75, map.actorSoundGain({ 32, 32 }, { 96, 32 }, Sound::Speech));
+    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 288, 32 }, Sound::Speech));
+    EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 352, 32 }, Sound::Shot));
+    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 672, 32 }, Sound::Shot));
     EXPECT_DOUBLE_EQ(1.0, map.actorSoundGain({ 32, 32 }, { 32, 32 }));
     EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 160, 32 }));
     EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 288, 32 }));
@@ -150,7 +155,9 @@ TEST(ActorSystemTests, BarriersStopHostileActorsAndSoundUntilDoorOpens)
     auto map = makeOpenMap();
     map.setBlockId(1, 2, 1);
     auto check = [&](bool blocked) {
-        EXPECT_EQ(blocked, map.actorSoundGain({ 96, 96 }, { 224, 96 }) == 0.0);
+        for (auto kind : { WorldMap::ActorSound::Local, WorldMap::ActorSound::Speech, WorldMap::ActorSound::Shot }) {
+            EXPECT_EQ(blocked, map.actorSoundGain({ 96, 96 }, { 224, 96 }, kind) == 0.0);
+        }
         EXPECT_EQ(blocked, map.actorSoundGain({ 224, 96 }, { 96, 96 }) == 0.0);
         Player target(224, 96, 60, 60, 40);
         SpriteCollection sprites;
