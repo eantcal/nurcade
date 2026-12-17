@@ -506,8 +506,8 @@ if ($LandingIntro) {
             name = 'mission_guide'; spriteSet = 'guide_robot'
             xCell = if ($level.id -eq $roof.id) { 10.65 } else { $entry.targetPlayerStart.xCell }
             yCell = if ($level.id -eq $roof.id) { 7.55 } else { $entry.targetPlayerStart.yCell }
-            facingDegrees = 180; scaleCells = 0.37; verticalOffsetCells = 0.28
-            visible = $true; chasePlayer = $false; collisionRadiusCells = 0.16
+            facingDegrees = 180; scaleCells = (0.37 * 2 / 3); verticalOffsetCells = 0.34
+            visible = $true; chasePlayer = $false; collisionRadiusCells = (0.16 * 2 / 3)
         }
     }
     $world.startLayer = $roof.id

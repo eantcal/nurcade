@@ -209,6 +209,10 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         for (const auto& item : loaded.scene.spriteInstances) {
             if (item.name == "mission_guide") {
                 ++guides;
+                EXPECT_NEAR(0.37 * 2 / 3, item.scaleCells, 1e-6);
+                EXPECT_NEAR(0.16 * 2 / 3, item.collisionRadiusCells, 1e-6);
+                EXPECT_FALSE(item.chasePlayer);
+                EXPECT_EQ(0, item.attackDamage);
                 if (world.activeLayerId == "level_roof") {
                     const WorldMap::Point2d seat{item.xCell * cell, item.yCell * cell};
                     const double radius = item.collisionRadiusCells * cell;

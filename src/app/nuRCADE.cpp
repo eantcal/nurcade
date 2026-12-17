@@ -4966,7 +4966,27 @@ namespace {
 				guide.next = here; // Leave the weapon visible on the cabin floor.
 			}
 			else {
-				// A player waypoint can graze an edge too closely for the wider robot.
+				// Yield the lane to approaching enemies. The guide is never a combat target.
+				for (const auto& actor : g_spriteActors) {
+					const auto* enemy = g_sceneSprites.get(actor.spriteIndex);
+					if (actor.dead || actor.attackDamage <= 0 || !enemy || !enemy->visible) continue;
+					const WorldMap::Point2d threat{ enemy->x, enemy->y };
+					if (distance(player, threat) > 2.0 * cell || theWorldMap->blocksAttack(player, threat)) continue;
+					const auto heading = std::atan2(enemy->y - player.second, enemy->x - player.first);
+					const auto lateral = (here.second - player.second) * std::cos(heading)
+						- (here.first - player.first) * std::sin(heading);
+					const auto side = lateral < 0 ? -1.0 : 1.0;
+					for (double sign : { side, -side }) {
+						const WorldMap::Point2d perch{ player.first - sign * 0.52 * cell * std::sin(heading),
+							player.second + sign * 0.52 * cell * std::cos(heading) };
+						if (theWorldMap->blocksMovement(player, perch, robot->collisionRadius)
+							|| g_sceneSprites.bodyBlocksPath(here, perch, robot->collisionRadius, robot)) continue;
+						lead = perch;
+						break;
+					}
+					break;
+				}
+				// Keep the route clear for custom robots with larger collision radii.
 				if (theWorldMap->blocksMovement(lead, lead, robot->collisionRadius)) {
 					for (int i = 0; i < 8; ++i) {
 						const auto angle = i * kPi / 4;
