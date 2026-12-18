@@ -51,26 +51,26 @@ TEST(DaylightTests, PresetHoursKeepTheOriginalSun)
 {
     // 08:00, 12:00 and 18:00 match the former morning, noon and sunset presets.
     const auto elevation = [](double hour) {
-        return std::asin(daylight::at(hour).direction[1]) * 180.0 / 3.14159265358979;
+        return std::asin(solar::at(hour).direction[1]) * 180.0 / 3.14159265358979;
     };
     EXPECT_NEAR(elevation(8.0), 23.0, 1e-3);
     EXPECT_NEAR(elevation(12.0), 61.0, 1e-3);
     EXPECT_NEAR(elevation(18.0), 7.0, 1e-3);
-    EXPECT_FLOAT_EQ(daylight::at(18.0).direct[0], 1.1f);
+    EXPECT_FLOAT_EQ(solar::at(18.0).direct[0], 1.1f);
 }
 
 TEST(DaylightTests, SunMovesContinuouslyAndStaysAboveTheHorizon)
 {
-    auto previous = daylight::at(0.0);
+    auto previous = solar::at(0.0);
     for (int minute = 1; minute <= 24 * 60; ++minute) {
-        const auto sun = daylight::at(minute / 60.0);
+        const auto sun = solar::at(minute / 60.0);
         EXPECT_GT(sun.direction[1], 0.0f) << minute;
         const auto dot = sun.direction[0] * previous.direction[0] + sun.direction[1] * previous.direction[1]
             + sun.direction[2] * previous.direction[2];
         EXPECT_GT(dot, 0.999f) << minute;
         previous = sun;
     }
-    EXPECT_EQ(daylight::at(0.0).direct, daylight::Vec3{});
-    EXPECT_EQ(daylight::at(4.0).direct, daylight::Vec3{});
-    EXPECT_LT(daylight::at(0.0).ambient[0], daylight::at(12.0).ambient[0]);
+    EXPECT_EQ(solar::at(0.0).direct, solar::Vec3{});
+    EXPECT_EQ(solar::at(4.0).direct, solar::Vec3{});
+    EXPECT_LT(solar::at(0.0).ambient[0], solar::at(12.0).ambient[0]);
 }

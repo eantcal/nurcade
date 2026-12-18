@@ -2,8 +2,7 @@
 
 #include <gtest/gtest.h>
 
-#include <direct.h>
-
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -110,7 +109,7 @@ std::string validProjectJson()
 
 TEST(SceneLoader, LoadsValidProjectFile)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("valid_project.json");
     writeFile(path, validProjectJson());
 
@@ -194,7 +193,7 @@ TEST(SceneLoader, LoadsValidProjectFile)
 
 TEST(SceneLoader, LoadsPlayerWeaponInventory)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("player_weapon_inventory.json");
     writeFile(path, R"json(
         {
@@ -254,7 +253,7 @@ TEST(SceneLoader, LoadsPlayerWeaponInventory)
 
 TEST(SceneLoader, MergesSelectedLayerSceneData)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("layered_world.json");
     writeFile(path, R"json(
         {
@@ -331,7 +330,7 @@ TEST(SceneLoader, ReportsMissingFile)
 
 TEST(SceneLoader, ReportsInvalidJson)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("broken_project.json");
     writeFile(path, "{ not valid json");
 
@@ -345,7 +344,7 @@ TEST(SceneLoader, ReportsInvalidJson)
 
 TEST(SceneLoader, ReportsLegacyWorldFile)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("legacy_project.json");
     writeFile(path, R"json(
         {
@@ -364,7 +363,7 @@ TEST(SceneLoader, ReportsLegacyWorldFile)
 
 TEST(SceneLoader, AppliesDefaultsForMissingSpriteFields)
 {
-    _mkdir(kFixtureDir);
+    std::filesystem::create_directory(kFixtureDir);
     const auto path = fixturePath("minimal_project.json");
     writeFile(path, R"json(
         {

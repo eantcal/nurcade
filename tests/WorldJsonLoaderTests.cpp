@@ -601,7 +601,7 @@ TEST(WorldJsonLoaderTests, ShippedDemoWorldDeclaresSelfContainedSpriteAssets)
             }
 
             ++toolboxCount;
-            EXPECT_DOUBLE_EQ(0.32, sprite["scaleCells"].get<double>());
+            EXPECT_DOUBLE_EQ(0.32, sprite["scaleCells"].template get<double>());
         }
     };
     expectUniformToolboxScale(document["spriteInstances"]);

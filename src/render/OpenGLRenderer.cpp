@@ -3,6 +3,7 @@
 
 #include "OpenGLRenderer.h"
 #include "OpenGLDaylight.h"
+#include "OpenGLSurface.h"
 #include "FrameBuffer.h"
 #include "Player.h"
 #include "RenderSceneView.h"
@@ -11,6 +12,7 @@
 #include "WallDetail.h"
 #include "WorldMeshBuilder.h"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -18,7 +20,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <gl/GL.h>
+#endif
+#include <GL/gl.h>
 
 #include <algorithm>
 #include <array>
@@ -28,7 +31,9 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -75,209 +80,97 @@ constexpr GLenum kClampToEdge = 0x812F;
 constexpr int kShadowSize = 512;
 constexpr int kSolarShadowSize = 1536;
 
-template<class Proc>
-Proc loadGlProc(const char* name)
-{
-    const auto proc = wglGetProcAddress(name);
-    const auto address = reinterpret_cast<std::uintptr_t>(proc);
-    if (address <= 3 || address == ~std::uintptr_t{0}) {
-        throw std::runtime_error(std::string("OpenGL procedure is unavailable: ") + name);
-    }
-    return reinterpret_cast<Proc>(proc);
-}
-
-class WglContext {
-public:
-    WglContext()
-    {
-        try {
-            create();
-        }
-        catch (...) {
-            release();
-            throw;
-        }
-    }
-    WglContext(const WglContext&) = delete;
-    WglContext& operator=(const WglContext&) = delete;
-
-    ~WglContext() { release(); }
-
-    void activate() const
-    {
-        if (wglGetCurrentContext() != m_context && !wglMakeCurrent(m_dc, m_context)) {
-            throw std::runtime_error("Could not activate the OpenGL context.");
-        }
-    }
-
-    void resize(int width, int height)
-    {
-        if (width == m_width && height == m_height) {
-            return;
-        }
-        if (!SetWindowPos(m_window, nullptr, 0, 0, width, height,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) {
-            throw std::runtime_error("Could not resize the OpenGL surface.");
-        }
-        m_width = width;
-        m_height = height;
-    }
-
-private:
-    void release() noexcept
-    {
-        if (m_context) {
-            wglMakeCurrent(nullptr, nullptr);
-            wglDeleteContext(m_context);
-        }
-        if (m_dc) {
-            ReleaseDC(m_window, m_dc);
-        }
-        if (m_window) {
-            DestroyWindow(m_window);
-        }
-    }
-
-    void create()
-    {
-        constexpr wchar_t className[] = L"NuRcadeOpenGLSurface";
-        const auto instance = GetModuleHandleW(nullptr);
-        WNDCLASSW windowClass{};
-        windowClass.style = CS_OWNDC;
-        windowClass.lpfnWndProc = DefWindowProcW;
-        windowClass.hInstance = instance;
-        windowClass.lpszClassName = className;
-        if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-            throw std::runtime_error("Could not register the hidden OpenGL window.");
-        }
-        m_window = CreateWindowExW(0, className, L"nuRCADE OpenGL surface",
-            WS_POPUP, 0, 0, m_width, m_height, nullptr, nullptr, instance, nullptr);
-        if (!m_window || !(m_dc = GetDC(m_window))) {
-            throw std::runtime_error("Could not create the hidden OpenGL window.");
-        }
-
-        PIXELFORMATDESCRIPTOR format{};
-        format.nSize = sizeof(format);
-        format.nVersion = 1;
-        format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-        format.iPixelType = PFD_TYPE_RGBA;
-        format.cColorBits = 32;
-        format.cDepthBits = 24;
-        const int chosen = ChoosePixelFormat(m_dc, &format);
-        if (!chosen || !SetPixelFormat(m_dc, chosen, &format)) {
-            throw std::runtime_error("Could not set the OpenGL pixel format.");
-        }
-
-        m_context = wglCreateContext(m_dc);
-        if (!m_context || !wglMakeCurrent(m_dc, m_context)) {
-            throw std::runtime_error("Could not start WGL.");
-        }
-
-        using CreateContext = HGLRC (WINAPI*)(HDC, HGLRC, const int*);
-        const auto createContext = loadGlProc<CreateContext>("wglCreateContextAttribsARB");
-        constexpr int majorVersion = 0x2091;
-        constexpr int minorVersion = 0x2092;
-        constexpr int profileMask = 0x9126;
-        constexpr int coreProfile = 0x0001;
-        const int attributes[]{ majorVersion, 3, minorVersion, 3, profileMask, coreProfile, 0 };
-        const auto core = createContext(m_dc, nullptr, attributes);
-        if (!core) {
-            throw std::runtime_error("The driver could not create an OpenGL 3.3 core context.");
-        }
-        if (!wglMakeCurrent(m_dc, core)) {
-            wglDeleteContext(core);
-            throw std::runtime_error("Could not activate the OpenGL core context.");
-        }
-        wglDeleteContext(m_context);
-        m_context = core;
-    }
-
-    int m_width = 1;
-    int m_height = 1;
-    HWND m_window = nullptr;
-    HDC m_dc = nullptr;
-    HGLRC m_context = nullptr;
-};
-
 template<class Result, class... Args>
 using GlProc = Result (APIENTRY*)(Args...);
 
 struct OpenGLFunctions {
-    GlProc<GLuint, GLenum> createShader = loadGlProc<decltype(createShader)>("glCreateShader");
+    const OpenGLSurface& surface;
+
+    template<class Proc>
+    Proc load(const char* name) const
+    {
+        const auto procedure = surface.procedure(name);
+        if (!procedure) {
+            throw std::runtime_error(std::string("OpenGL procedure is unavailable: ") + name);
+        }
+        return reinterpret_cast<Proc>(procedure);
+    }
+
+    GlProc<GLuint, GLenum> createShader = load<decltype(createShader)>("glCreateShader");
     GlProc<void, GLuint, GLsizei, const char* const*, const GLint*> shaderSource =
-        loadGlProc<decltype(shaderSource)>("glShaderSource");
-    GlProc<void, GLuint> compileShader = loadGlProc<decltype(compileShader)>("glCompileShader");
-    GlProc<void, GLuint, GLenum, GLint*> getShaderiv = loadGlProc<decltype(getShaderiv)>("glGetShaderiv");
+        load<decltype(shaderSource)>("glShaderSource");
+    GlProc<void, GLuint> compileShader = load<decltype(compileShader)>("glCompileShader");
+    GlProc<void, GLuint, GLenum, GLint*> getShaderiv = load<decltype(getShaderiv)>("glGetShaderiv");
     GlProc<void, GLuint, GLsizei, GLsizei*, char*> getShaderInfoLog =
-        loadGlProc<decltype(getShaderInfoLog)>("glGetShaderInfoLog");
-    GlProc<void, GLuint> deleteShader = loadGlProc<decltype(deleteShader)>("glDeleteShader");
-    GlProc<GLuint> createProgram = loadGlProc<decltype(createProgram)>("glCreateProgram");
-    GlProc<void, GLuint, GLuint> attachShader = loadGlProc<decltype(attachShader)>("glAttachShader");
-    GlProc<void, GLuint> linkProgram = loadGlProc<decltype(linkProgram)>("glLinkProgram");
-    GlProc<void, GLuint, GLenum, GLint*> getProgramiv = loadGlProc<decltype(getProgramiv)>("glGetProgramiv");
+        load<decltype(getShaderInfoLog)>("glGetShaderInfoLog");
+    GlProc<void, GLuint> deleteShader = load<decltype(deleteShader)>("glDeleteShader");
+    GlProc<GLuint> createProgram = load<decltype(createProgram)>("glCreateProgram");
+    GlProc<void, GLuint, GLuint> attachShader = load<decltype(attachShader)>("glAttachShader");
+    GlProc<void, GLuint> linkProgram = load<decltype(linkProgram)>("glLinkProgram");
+    GlProc<void, GLuint, GLenum, GLint*> getProgramiv = load<decltype(getProgramiv)>("glGetProgramiv");
     GlProc<void, GLuint, GLsizei, GLsizei*, char*> getProgramInfoLog =
-        loadGlProc<decltype(getProgramInfoLog)>("glGetProgramInfoLog");
-    GlProc<void, GLuint> deleteProgram = loadGlProc<decltype(deleteProgram)>("glDeleteProgram");
-    GlProc<void, GLuint> useProgram = loadGlProc<decltype(useProgram)>("glUseProgram");
+        load<decltype(getProgramInfoLog)>("glGetProgramInfoLog");
+    GlProc<void, GLuint> deleteProgram = load<decltype(deleteProgram)>("glDeleteProgram");
+    GlProc<void, GLuint> useProgram = load<decltype(useProgram)>("glUseProgram");
     GlProc<GLint, GLuint, const char*> getUniformLocation =
-        loadGlProc<decltype(getUniformLocation)>("glGetUniformLocation");
-    GlProc<void, GLint, GLint> uniform1i = loadGlProc<decltype(uniform1i)>("glUniform1i");
-    GlProc<void, GLint, GLint, GLint> uniform2i = loadGlProc<decltype(uniform2i)>("glUniform2i");
-    GlProc<void, GLint, GLint, GLint, GLint, GLint> uniform4i = loadGlProc<decltype(uniform4i)>("glUniform4i");
-    GlProc<void, GLint, GLfloat> uniform1f = loadGlProc<decltype(uniform1f)>("glUniform1f");
-    GlProc<void, GLint, GLfloat, GLfloat> uniform2f = loadGlProc<decltype(uniform2f)>("glUniform2f");
-    GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = loadGlProc<decltype(uniform3f)>("glUniform3f");
-    GlProc<void, GLint, GLsizei, const GLfloat*> uniform4fv = loadGlProc<decltype(uniform4fv)>("glUniform4fv");
+        load<decltype(getUniformLocation)>("glGetUniformLocation");
+    GlProc<void, GLint, GLint> uniform1i = load<decltype(uniform1i)>("glUniform1i");
+    GlProc<void, GLint, GLint, GLint> uniform2i = load<decltype(uniform2i)>("glUniform2i");
+    GlProc<void, GLint, GLint, GLint, GLint, GLint> uniform4i = load<decltype(uniform4i)>("glUniform4i");
+    GlProc<void, GLint, GLfloat> uniform1f = load<decltype(uniform1f)>("glUniform1f");
+    GlProc<void, GLint, GLfloat, GLfloat> uniform2f = load<decltype(uniform2f)>("glUniform2f");
+    GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = load<decltype(uniform3f)>("glUniform3f");
+    GlProc<void, GLint, GLsizei, const GLfloat*> uniform4fv = load<decltype(uniform4fv)>("glUniform4fv");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4x3fv =
-        loadGlProc<decltype(uniformMatrix4x3fv)>("glUniformMatrix4x3fv");
+        load<decltype(uniformMatrix4x3fv)>("glUniformMatrix4x3fv");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4fv =
-        loadGlProc<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
-    GlProc<void, GLsizei, GLuint*> genVertexArrays = loadGlProc<decltype(genVertexArrays)>("glGenVertexArrays");
-    GlProc<void, GLuint> bindVertexArray = loadGlProc<decltype(bindVertexArray)>("glBindVertexArray");
+        load<decltype(uniformMatrix4fv)>("glUniformMatrix4fv");
+    GlProc<void, GLsizei, GLuint*> genVertexArrays = load<decltype(genVertexArrays)>("glGenVertexArrays");
+    GlProc<void, GLuint> bindVertexArray = load<decltype(bindVertexArray)>("glBindVertexArray");
     GlProc<void, GLsizei, const GLuint*> deleteVertexArrays =
-        loadGlProc<decltype(deleteVertexArrays)>("glDeleteVertexArrays");
-    GlProc<void, GLsizei, GLuint*> genBuffers = loadGlProc<decltype(genBuffers)>("glGenBuffers");
-    GlProc<void, GLenum, GLuint> bindBuffer = loadGlProc<decltype(bindBuffer)>("glBindBuffer");
+        load<decltype(deleteVertexArrays)>("glDeleteVertexArrays");
+    GlProc<void, GLsizei, GLuint*> genBuffers = load<decltype(genBuffers)>("glGenBuffers");
+    GlProc<void, GLenum, GLuint> bindBuffer = load<decltype(bindBuffer)>("glBindBuffer");
     GlProc<void, GLenum, std::ptrdiff_t, const void*, GLenum> bufferData =
-        loadGlProc<decltype(bufferData)>("glBufferData");
-    GlProc<void, GLsizei, const GLuint*> deleteBuffers = loadGlProc<decltype(deleteBuffers)>("glDeleteBuffers");
+        load<decltype(bufferData)>("glBufferData");
+    GlProc<void, GLsizei, const GLuint*> deleteBuffers = load<decltype(deleteBuffers)>("glDeleteBuffers");
     GlProc<void, GLuint> enableVertexAttribArray =
-        loadGlProc<decltype(enableVertexAttribArray)>("glEnableVertexAttribArray");
+        load<decltype(enableVertexAttribArray)>("glEnableVertexAttribArray");
     GlProc<void, GLuint, GLint, GLenum, GLboolean, GLsizei, const void*> vertexAttribPointer =
-        loadGlProc<decltype(vertexAttribPointer)>("glVertexAttribPointer");
+        load<decltype(vertexAttribPointer)>("glVertexAttribPointer");
     GlProc<void, GLsizei, GLuint*> genFramebuffers =
-        loadGlProc<decltype(genFramebuffers)>("glGenFramebuffers");
+        load<decltype(genFramebuffers)>("glGenFramebuffers");
     GlProc<void, GLenum, GLuint> bindFramebuffer =
-        loadGlProc<decltype(bindFramebuffer)>("glBindFramebuffer");
+        load<decltype(bindFramebuffer)>("glBindFramebuffer");
     GlProc<void, GLenum, GLenum, GLenum, GLuint, GLint> framebufferTexture2D =
-        loadGlProc<decltype(framebufferTexture2D)>("glFramebufferTexture2D");
+        load<decltype(framebufferTexture2D)>("glFramebufferTexture2D");
     GlProc<GLenum, GLenum> checkFramebufferStatus =
-        loadGlProc<decltype(checkFramebufferStatus)>("glCheckFramebufferStatus");
+        load<decltype(checkFramebufferStatus)>("glCheckFramebufferStatus");
     GlProc<void, GLsizei, const GLuint*> deleteFramebuffers =
-        loadGlProc<decltype(deleteFramebuffers)>("glDeleteFramebuffers");
+        load<decltype(deleteFramebuffers)>("glDeleteFramebuffers");
     GlProc<void, GLsizei, GLuint*> genRenderbuffers =
-        loadGlProc<decltype(genRenderbuffers)>("glGenRenderbuffers");
+        load<decltype(genRenderbuffers)>("glGenRenderbuffers");
     GlProc<void, GLenum, GLuint> bindRenderbuffer =
-        loadGlProc<decltype(bindRenderbuffer)>("glBindRenderbuffer");
+        load<decltype(bindRenderbuffer)>("glBindRenderbuffer");
     GlProc<void, GLenum, GLenum, GLsizei, GLsizei> renderbufferStorage =
-        loadGlProc<decltype(renderbufferStorage)>("glRenderbufferStorage");
+        load<decltype(renderbufferStorage)>("glRenderbufferStorage");
     GlProc<void, GLenum, GLenum, GLenum, GLuint> framebufferRenderbuffer =
-        loadGlProc<decltype(framebufferRenderbuffer)>("glFramebufferRenderbuffer");
+        load<decltype(framebufferRenderbuffer)>("glFramebufferRenderbuffer");
     GlProc<void, GLsizei, const GLuint*> deleteRenderbuffers =
-        loadGlProc<decltype(deleteRenderbuffers)>("glDeleteRenderbuffers");
-    GlProc<void, GLenum> activeTexture = loadGlProc<decltype(activeTexture)>("glActiveTexture");
-    GlProc<void, GLenum> generateMipmap = loadGlProc<decltype(generateMipmap)>("glGenerateMipmap");
+        load<decltype(deleteRenderbuffers)>("glDeleteRenderbuffers");
+    GlProc<void, GLenum> activeTexture = load<decltype(activeTexture)>("glActiveTexture");
+    GlProc<void, GLenum> generateMipmap = load<decltype(generateMipmap)>("glGenerateMipmap");
     GlProc<void, GLenum, GLenum, GLenum, GLenum> blendFuncSeparate =
-        loadGlProc<decltype(blendFuncSeparate)>("glBlendFuncSeparate");
+        load<decltype(blendFuncSeparate)>("glBlendFuncSeparate");
     GlProc<void, GLenum, GLsizei, GLenum, GLsizei, GLsizei> renderbufferStorageMultisample =
-        loadGlProc<decltype(renderbufferStorageMultisample)>("glRenderbufferStorageMultisample");
+        load<decltype(renderbufferStorageMultisample)>("glRenderbufferStorageMultisample");
     GlProc<void, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum> blitFramebuffer =
-        loadGlProc<decltype(blitFramebuffer)>("glBlitFramebuffer");
-    GlProc<void, GLsizei, GLuint*> genSamplers = loadGlProc<decltype(genSamplers)>("glGenSamplers");
-    GlProc<void, GLsizei, const GLuint*> deleteSamplers = loadGlProc<decltype(deleteSamplers)>("glDeleteSamplers");
+        load<decltype(blitFramebuffer)>("glBlitFramebuffer");
+    GlProc<void, GLsizei, GLuint*> genSamplers = load<decltype(genSamplers)>("glGenSamplers");
+    GlProc<void, GLsizei, const GLuint*> deleteSamplers = load<decltype(deleteSamplers)>("glDeleteSamplers");
     GlProc<void, GLuint, GLenum, GLint> samplerParameteri =
-        loadGlProc<decltype(samplerParameteri)>("glSamplerParameteri");
-    GlProc<void, GLuint, GLuint> bindSampler = loadGlProc<decltype(bindSampler)>("glBindSampler");
+        load<decltype(samplerParameteri)>("glSamplerParameteri");
+    GlProc<void, GLuint, GLuint> bindSampler = load<decltype(bindSampler)>("glBindSampler");
 };
 
 struct GpuTexture {
@@ -381,6 +274,9 @@ struct DrawResources {
     GLuint worldFramebuffer = 0;
     GLuint worldColor = 0;
     GLuint worldDepth = 0;
+    // The finished frame. A hidden window owns no pixels that could be read back reliably.
+    GLuint frameFramebuffer = 0;
+    GLuint frameColor = 0;
     int targetWidth = 0;
     int targetHeight = 0;
     // The world is drawn here first when antialiasing, then resolved into worldColor.
@@ -434,6 +330,12 @@ struct DrawResources {
         if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
             throw std::runtime_error("Could not allocate the OpenGL world framebuffer.");
         }
+        gl.bindFramebuffer(kFramebuffer, frameFramebuffer);
+        gl.bindRenderbuffer(kRenderbuffer, frameColor);
+        gl.renderbufferStorage(kRenderbuffer, GL_RGBA8, width, height);
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL frame.");
+        }
         targetWidth = width;
         targetHeight = height;
         gl.bindFramebuffer(kFramebuffer, samples > 1 ? multisampleFramebuffer : worldFramebuffer);
@@ -480,6 +382,8 @@ struct DrawResources {
         gl.useProgram(0);
         clearTextures();
         glDeleteTextures(1, &weaponTexture);
+        gl.deleteFramebuffers(1, &frameFramebuffer);
+        gl.deleteRenderbuffers(1, &frameColor);
         gl.deleteFramebuffers(1, &worldFramebuffer);
         gl.deleteFramebuffers(1, &multisampleFramebuffer);
         gl.deleteRenderbuffers(static_cast<GLsizei>(multisampleBuffers.size()), multisampleBuffers.data());
@@ -669,7 +573,7 @@ uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
 uniform sampler2D solarShadowDepth;
 uniform mat4 solarToClip;
 out vec4 color;
-)" + daylight::panoramaShader + R"(
+)" + solar::panoramaShader + R"(
 
 const float pi = 3.14159265359;
 
@@ -995,7 +899,7 @@ uniform float focalX;
 uniform float firstRayAngle;
 uniform float rayAngleStep;
 out vec4 color;
-)") + daylight::panoramaShader + R"(
+)") + solar::panoramaShader + R"(
 void main() {
     ivec2 frameSize = textureSize(worldColor, 0);
     // Compose upside down. The presenters want the top row first and OpenGL reads the bottom row first.
@@ -1110,7 +1014,7 @@ const GpuTexture* loadWorldTexture(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
     }
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
-        kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
+        kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // Texture loaders store BGRA.
     if (!spherical) { // Opaque surfaces sample every image through surfaceSampler.
         resources.gl.generateMipmap(GL_TEXTURE_2D);
     }
@@ -1175,11 +1079,11 @@ struct SolarUniforms {
         gl.uniform1i(gl.getUniformLocation(program, "solarSkyMask"), 7);
     }
 
-    void update(const OpenGLFunctions& gl, const daylight::Sun* sun) const
+    void update(const OpenGLFunctions& gl, const solar::Sun* sun) const
     {
         gl.uniform1i(active, sun != nullptr);
         if (sun) {
-            const auto write = [&gl](GLint location, const daylight::Vec3& values) {
+            const auto write = [&gl](GLint location, const solar::Vec3& values) {
                 gl.uniform3f(location, values[0], values[1], values[2]);
             };
             write(direction, sun->direction);
@@ -1192,8 +1096,8 @@ struct SolarUniforms {
 } // namespace
 
 struct OpenGLRenderer::Impl {
-    WglContext context;
-    OpenGLFunctions gl;
+    std::unique_ptr<OpenGLSurface> surface = makeOpenGLSurface();
+    OpenGLFunctions gl{ *surface };
     DrawResources resources{ gl };
     FrameBuffer frame;
     const WorldMap* world = nullptr;
@@ -1204,8 +1108,8 @@ struct OpenGLRenderer::Impl {
     const double wallProjectionScale;
     SolarUniforms worldSolarUniforms;
     SolarUniforms compositeSolarUniforms;
-    daylight::Vec3 solarBoundsCenter{};
-    daylight::Vec3 solarBoundsHalfExtents{};
+    solar::Vec3 solarBoundsCenter{};
+    solar::Vec3 solarBoundsHalfExtents{};
     std::array<float, 16> solarToClip{};
     std::map<const WorldModelMesh*, WorldMeshSurface> spriteMeshes;
     std::map<const WorldModelMesh*, WorldMeshSurface> riggedMeshes;
@@ -1361,6 +1265,11 @@ struct OpenGLRenderer::Impl {
             gl.bindRenderbuffer(kRenderbuffer, resources.multisampleBuffers[index]);
             gl.framebufferRenderbuffer(kFramebuffer, attachment, kRenderbuffer, resources.multisampleBuffers[index]);
         }
+        gl.genFramebuffers(1, &resources.frameFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.frameFramebuffer);
+        gl.genRenderbuffers(1, &resources.frameColor);
+        gl.bindRenderbuffer(kRenderbuffer, resources.frameColor);
+        gl.framebufferRenderbuffer(kFramebuffer, kColorAttachment, kRenderbuffer, resources.frameColor);
         gl.bindFramebuffer(kFramebuffer, 0);
 
         gl.genSamplers(1, &resources.surfaceSampler);
@@ -1539,7 +1448,7 @@ struct OpenGLRenderer::Impl {
         return pose == scene.modelPoses.end() ? nullptr : &*pose;
     }
 
-    void updateSolarShadow(const RenderSceneView& scene, int minute, const daylight::Sun& sun)
+    void updateSolarShadow(const RenderSceneView& scene, int minute, const solar::Sun& sun)
     {
         const bool posed = !scene.modelPoses.empty();
         if (cachedSolarMinute == minute && !posed && !cachedSolarPosed) return;
@@ -1574,7 +1483,7 @@ struct OpenGLRenderer::Impl {
         glClear(GL_DEPTH_BUFFER_BIT);
         glDisable(GL_CULL_FACE);
         gl.useProgram(resources.solarShadowProgram.name);
-        solarToClip = daylight::shadowMatrix(sun.direction, solarBoundsCenter, solarBoundsHalfExtents);
+        solarToClip = solar::shadowMatrix(sun.direction, solarBoundsCenter, solarBoundsHalfExtents);
         gl.uniformMatrix4fv(solarShadowMatrixLocation, 1, GL_FALSE, solarToClip.data());
         gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, kIdentityModelTransform.data());
         for (const auto& draw : worldDraws) {
@@ -1668,9 +1577,9 @@ struct OpenGLRenderer::Impl {
     }
 
     void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection,
-        int width, int height, bool panoramic, const daylight::Sun* sun)
+        int width, int height, bool panoramic, const solar::Sun* sun)
     {
-        gl.bindFramebuffer(kFramebuffer, 0);
+        gl.bindFramebuffer(kFramebuffer, resources.frameFramebuffer);
         gl.useProgram(resources.compositeProgram.name);
         compositeSolarUniforms.update(gl, sun);
         gl.bindVertexArray(resources.vertexArray);
@@ -1981,8 +1890,7 @@ struct OpenGLRenderer::Impl {
         if (width <= 0 || height <= 0) {
             throw std::invalid_argument("OpenGL frame dimensions must be positive.");
         }
-        context.activate();
-        context.resize(width, height);
+        surface->activate();
         const auto samePoses = std::equal(scene.modelPoses.begin(), scene.modelPoses.end(),
             movingModels.begin(), movingModels.end(), [](const auto& pose, auto index) { return pose.modelIndex == index; });
         const bool changedWorld = world != &scene.map;
@@ -1999,10 +1907,10 @@ struct OpenGLRenderer::Impl {
 
         const auto* skyMask = scene.map.solarSkyMask() && scene.map.getTexture(MapCell::TRANSPARENT_TEXTURE_KEY)
             ? loadWorldTexture(resources, scene.map, scene.map.solarSkyMask()) : nullptr;
-        std::optional<daylight::Sun> sun;
+        std::optional<solar::Sun> sun;
         if (skyMask) {
             const auto minute = lighting.solarMinute;
-            sun = daylight::at(minute / 60.0);
+            sun = solar::at(minute / 60.0);
             if (sun->direct[0] > 0.0f) {
                 updateSolarShadow(scene, minute, *sun);
             }
@@ -2093,7 +2001,7 @@ struct OpenGLRenderer::Impl {
         resources.resolveWorldTarget();
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);
 
-        glReadBuffer(GL_BACK);
+        glReadBuffer(kColorAttachment);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glReadPixels(0, 0, width, height, kBgra, GL_UNSIGNED_BYTE, frame.data());
         const auto error = glGetError();
@@ -2118,7 +2026,7 @@ const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int widt
 
 void OpenGLRenderer::setAntialiasing(int samples)
 {
-    m_impl->context.activate();
+    m_impl->surface->activate();
     GLint maximum = 1;
     glGetIntegerv(kMaxSamples, &maximum);
     m_impl->antialiasing = std::clamp(samples, 1, std::max(1, static_cast<int>(maximum)));
@@ -2131,7 +2039,7 @@ void OpenGLRenderer::invalidateWorld() noexcept
 
 std::string OpenGLRenderer::driverDescription() const
 {
-    m_impl->context.activate();
+    m_impl->surface->activate();
     const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     return std::string(version ? version : "unknown version") + " on "

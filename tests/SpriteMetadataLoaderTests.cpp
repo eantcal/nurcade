@@ -2,8 +2,7 @@
 
 #include <gtest/gtest.h>
 
-#include <direct.h>
-
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -36,7 +35,7 @@ void writeFile(const std::string& path, const std::string& content)
 
 void ensureFixtureFiles()
 {
-    _mkdir(fixtureDir().c_str());
+    std::filesystem::create_directory(fixtureDir());
 
     for (const auto* directionName : kDirectionNames) {
         writeFile(fixtureDir() + "/" + directionName + "_64.bmp", "bmp");

@@ -47,6 +47,20 @@
       "cacheVariables": {
         "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/vs2022-win32"
       }
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Linux x64 Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/linux-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     }
   ],
   "buildPresets": [
@@ -115,6 +129,11 @@
       "displayName": "Build Visual Studio 2022 Win32 Release",
       "configurePreset": "vs2022-win32",
       "configuration": "Release"
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Build Linux x64 Release",
+      "configurePreset": "linux-x64"
     }
   ]
 }

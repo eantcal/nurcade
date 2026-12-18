@@ -159,6 +159,31 @@ You can also pass a world package directly:
 .\out\build\vs2026-x64\Release\nuRCADEPlayer.exe .\res\worlds\demo_embedded\demo.world.json
 ```
 
+### Linux (work in progress)
+
+The engine, its tests and a first Linux player build with GCC. The player opens
+an SDL 3 window and lets you walk through the levels in OpenGL. Combat, HUD,
+sound, pickups, lifts and menus are still available only on Windows.
+
+On Ubuntu 26.04:
+
+```bash
+sudo apt install g++ cmake ninja-build libsdl3-dev libopengl-dev libgl-dev libstb-dev
+cmake --preset linux-x64
+cmake --build --preset linux-x64
+ctest --test-dir out/build/linux-x64
+./out/build/linux-x64/nuRCADEPlayer res/worlds/demo_embedded/demo.world.json
+```
+
+The Linux build does not generate the coastal demo. Pass the path of the
+`coastal.world.json` produced by a Windows build. On WSL, start the player with
+`GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
+
+Arrows move and turn, **Shift** runs and strafes, **Page Up/Down** look up and
+down, **1-9** change level, **H** advances the clock by one hour and **F11** or
+**Esc** toggles fullscreen. Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`,
+`--quality=fast` or `--screenshot=file.bmp` to choose the starting view.
+
 ### OpenGL renderer
 
 The player defaults to the Windows OpenGL 3.3 core renderer. It draws static world geometry,

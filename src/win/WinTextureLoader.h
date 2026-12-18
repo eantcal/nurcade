@@ -7,18 +7,11 @@
 
 #pragma once
 
-#include "Texture.h"
+#include "TextureLoader.h"
 
-#include <memory>
-#include <string>
 #include <windows.h>
 
 std::shared_ptr<Texture> loadTextureFromBitmap(HDC hdc,
     HBITMAP hBitmap,
-    int width,
-    int height);
-
-std::shared_ptr<Texture> loadTextureFromFile(
-    const std::string& path,
     int width,
     int height);

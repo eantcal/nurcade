@@ -7,7 +7,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace daylight {
+namespace solar {
 
 using Vec3 = std::array<float, 3>;
 
@@ -140,4 +140,4 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
 }
 )";
 
-} // namespace daylight
+} // namespace solar
