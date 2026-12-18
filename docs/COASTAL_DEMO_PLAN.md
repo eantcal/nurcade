@@ -2,7 +2,15 @@
 
 **Working title — The Last Clearance**
 
-Visual baseline at `ff35804` on 18 December 2026. Everything below the audit is a proposal. Keep the current demo playable at each step.
+Visual baseline at `ff35804` on 18 December 2026. The prototype records the first completed step. The remaining stages are proposals. Keep the current demo playable at each step.
+
+## Armory prototype · First pass
+
+[OpenGL comparison, original on the left](coastal-review/armory-route.jpg). Each row uses the same panoramic camera before and after the change. The 960 × 540 source frames omit the HUD. From top to bottom the camera positions (x, y, facing in degrees) are (2.5, 14.45, 270), (8.5, 1.5, 0), (11.5, 5.5, 320) and (12.5, 1.5, 0). The lift is open. The third view shows the side passage.
+
+The coastal generator adds ten straight sections, three corners, one T and two ends in the northern wing. Trial thickness is 0.10 cell. Each piece uses editable v3 wall spans. The route retains the green lock and the courtyard detour. The editor brushes below remain future work.
+
+The eight original AI-generated armory textures in `tests/fixtures/environment-props/armory-*.png` are color maps. Worn returns and ochre junctions mark traffic, blue panels distinguish the service passage, and a single olive panel with a white cross marks the pickup. The epoxy uses tile footsteps. The lighting pass adds three ceiling fixtures. No global shader changes were made.
 
 ## Decision
 

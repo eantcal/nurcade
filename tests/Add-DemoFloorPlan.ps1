@@ -1,10 +1,4 @@
-function Add-DemoFloorPlan {
-    param(
-        [Parameter(Mandatory)] $World,
-        [Parameter(Mandatory)] [string] $PlanPath
-    )
-
-    $plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json -AsHashtable
+function Get-FreeDemoBlocks($World) {
     $used = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($matrix in @(@{ cells = $World.cells }) + $World.layers) {
         foreach ($row in $matrix.cells) {
@@ -21,6 +15,18 @@ function Add-DemoFloorPlan {
     foreach ($id in $ids | Where-Object { !$World.blocks.ContainsKey($_) }) { $spares.Enqueue($id) }
     # Keep the existing palette entries until the new walls need more slots.
     foreach ($id in $ids | Where-Object { $World.blocks.ContainsKey($_) }) { $spares.Enqueue($id) }
+    return ,$spares
+}
+
+function Add-DemoFloorPlan {
+    param(
+        [Parameter(Mandatory)] $TextureKeys,
+        [Parameter(Mandatory)] $World,
+        [Parameter(Mandatory)] [string] $PlanPath
+    )
+
+    $plan = Get-Content -LiteralPath $PlanPath -Raw | ConvertFrom-Json -AsHashtable
+    $spares = Get-FreeDemoBlocks $World
     $variants = @{}
 
     foreach ($layerId in $plan.Keys) {
@@ -161,6 +167,167 @@ function Add-DemoFloorPlan {
         if ($removedDoors.Count) { throw "Some paired doors on '$layerId' were not removed." }
     }
 
+    # The strips above have retired some original blocks. Recompute live IDs before reuse.
     $active = $World.layers | Where-Object id -CEQ $World.activeLayer | Select-Object -First 1
     if ($active) { $World.cells = $active.cells }
+    Add-ArmoryRoute $World $TextureKeys (Get-FreeDemoBlocks $World)
+}
+
+# Armory route. Reuse the floor-plan allocator so no live block on another floor changes.
+function Add-ArmoryRoute {
+    param($World, $TextureKeys, $Spares)
+
+    $level = $World.layers | Where-Object id -CEQ 'level_1'
+    $panel = $TextureKeys['armory-panel']
+    $lockers = $TextureKeys['armory-lockers']
+    $worn = $TextureKeys['armory-worn']
+    $blue = $TextureKeys['armory-blue']
+    $ochre = $TextureKeys['armory-ochre']
+    $medical = $TextureKeys['armory-medical']
+    $floor = $TextureKeys['armory-epoxy']
+    $ceiling = $TextureKeys['armory-ceiling']
+    $variants = @{}
+
+    function Set-ArmoryCell($Row, $Column, $Variant, $Block) {
+        if (!$variants.ContainsKey($Variant)) {
+            if (!$Spares.Count) { throw 'No block IDs left for Armory.' }
+            $id = $Spares.Dequeue()
+            $World.blocks[$id] = $Block
+            $variants[$Variant] = $id
+        }
+        $level.cells[$Row][$Column] = $variants[$Variant]
+    }
+
+    # Center square and non-overlapping arms. Crop UVs in cell space on every face.
+    function New-Partition($Arms, $Material) {
+        $segments = [ordered]@{
+            center = @(0.45,0.45,0.55,0.55)
+            north  = @(0.45,0,0.55,0.45)
+            east   = @(0.55,0.45,1,0.55)
+            south  = @(0.45,0.55,0.55,1)
+            west   = @(0,0.45,0.45,0.55)
+        }
+        $opposite = @{ north='south'; south='north'; east='west'; west='east' }
+        foreach ($part in $segments.Keys) {
+            if ($part -ne 'center' -and !$Arms.Contains($part[0])) { continue }
+            $x0,$z0,$x1,$z1 = $segments[$part]
+            $faces = @{}
+            foreach ($face in $opposite.Keys) {
+                $faces[$face] = if ($part -eq 'center') { !$Arms.Contains($face[0]) }
+                    else { $face -ne $opposite[$part] }
+            }
+            @{
+                kind='solid'; texture=$Material; collision=$true; bottom=0; top=512
+                footprint=@{ minX=$x0; minZ=$z0; maxX=$x1; maxZ=$z1 }
+                faceTextures=@{ north=$Material; south=$Material; east=$Material; west=$Material }
+                facesEnabled=$faces
+            }
+        }
+    }
+
+    # Grid coordinates are row,column. The short west arm of the T marks the turn to triage.
+    $partitions = @{
+        '2,11'='esw'; '2,12'='ew'; '2,13'='ew'; '2,14'='ew'
+        '3,9'='sw'; '4,9'='ns'; '5,9'='ns'; '6,9'='ne'
+        '6,10'='ew'; '6,11'='ew'; '6,12'='ew'; '6,13'='nw'
+        '5,13'='ns'; '4,13'='s'; '3,11'='ns'; '4,11'='n'
+    }
+    foreach ($row in 0..15) {
+        foreach ($column in 0..15) {
+            $id = $level.cells[$row][$column]
+            $source = $World.blocks[$id]
+            $arms = $partitions["$row,$column"]
+            if ($arms) {
+                if ($source.door -or $source.walls.Count -ne 1 -or $source.walls[0].kind -ne 'solid') {
+                    throw "Expected an Armory partition at $row,$column."
+                }
+                $shape = if ($arms.Length -eq 3) { 'T' } elseif ($arms -in 'ns','ew') { 'I' }
+                    elseif ($arms.Length -eq 2) { 'L' } else { 'end' }
+                # Paint the service spine blue. Cart traffic leaves scuffs at returns and ends.
+                $paint = if ($row -eq 6 -or ($column -eq 13 -and $row -gt 3)) { $blue }
+                    elseif ($row -eq 2 -and $column -eq 11) { $ochre }
+                    elseif ($shape -ne 'I' -or $column -eq 9) { $worn }
+                    else { $panel }
+                Set-ArmoryCell $row $column "$arms-$paint" @{
+                    name="Armory $shape $arms $paint"; walls=@(New-Partition $arms $paint)
+                    floor=@{height=0;texture=$floor;footstepMaterial='tile'}; ceiling=@{height=512;texture=$ceiling}
+                }
+                continue
+            }
+            $north = $row -le 7 -and $column -ge 8
+            $hall = $row -ge 9 -and $column -le 6
+            $threshold = $row -eq 8 -and $column -in 0..6
+            $divider = $column -eq 7 -and $row -in 9..14
+            $court = $column -eq 7 -and $row -in 3,5,6,7
+            if (!$court -and !$north -and !$hall -and !$threshold -and !$divider -and !($row -eq 8 -and $column -ge 7)) { continue }
+            if ($source.name -like '*cabin*' -or $source.door.enabled -and !$threshold -and !$divider) { continue }
+            $block = $source | ConvertTo-Json -Depth 40 | ConvertFrom-Json -AsHashtable
+            if ($block.floor) {
+                $block.floor.texture = $floor
+                $block.floor.footstepMaterial = 'tile'
+            }
+            if ($block.ceiling) { $block.ceiling.texture = $ceiling }
+            $finish = $panel
+            if (($threshold -and $column -in 1,2,5,6) -or ($row -eq 8 -and $column -in 9,10,13,14)) {
+                $finish = $lockers
+            }
+            # A single medical marker identifies the key bay from down the corridor.
+            if ($row -eq 1 -and $column -eq 15) { $finish = $medical }
+            elseif ($row -eq 8 -and $column -in 4,8,12) { $finish = $ochre }
+            elseif (($hall -and $column -eq 0) -or ($north -and $column -eq 15 -and $row -in 3..6)) { $finish = $blue }
+            elseif (($row -eq 0 -and $column -in 9,12) -or ($column -eq 8 -and $row -in 1,3) -or
+                ($row -eq 15 -and $column -in 4,5) -or ($column -eq 15 -and $row -eq 7)) { $finish = $worn }
+            foreach ($wall in $block.walls) {
+                if ($wall.kind -ne 'solid' -or $wall.bottom -ge 512) { continue }
+                if ($source.name -like 'Coastal window*') {
+                    $inside = if ($north) { 'south' } else { 'east' }
+                    $wall.faceTextures[$inside] = $finish
+                    continue
+                }
+                if ($divider) {
+                    # Retain the monitors and the east-facing equipment in the adjacent room.
+                    if ($row -in 9,13) {
+                        $wall.faceTextures ??= @{}
+                        $wall.faceTextures.west = $lockers
+                    }
+                    continue
+                }
+                $wall.texture = $finish
+                $wall.faceTextures = @{north=$finish; south=$finish; west=$finish; east=$finish}
+                if ($court) {
+                    $wall.faceTextures.west = '9e'
+                } elseif ($threshold) {
+                    $wall.faceTextures.north = '9e'
+                    # Default UVs map the entire locker onto just the lower storey.
+                    $wall.faceTextures.Remove('south')
+                } elseif ($row -eq 8) {
+                    $wall.faceTextures.north = $finish
+                    $wall.faceTextures.south = '9e'
+                }
+                if ($column -eq 15) { $wall.faceTextures.east = '9e' }
+                if ($column -eq 0) { $wall.faceTextures.west = '9e' }
+                if ($row -eq 0) { $wall.faceTextures.north = '9e' }
+                if ($row -eq 15) { $wall.faceTextures.south = '9e' }
+            }
+            $variant = if (!$block.walls.Count) { 'epoxy' } else { "$id-$finish" }
+            if ($court) { $variant += '-court' }
+            if ($column -eq 15) { $variant += '-east' }
+            if ($row -eq 15) { $variant += '-south' }
+            if ($column -eq 0) { $variant += '-west' }
+            $block.name = "Armory $variant"
+            Set-ArmoryCell $row $column $variant $block
+        }
+    }
+
+    foreach ($post in $level.columns) {
+        if ($post.yCell -gt 9) { $post.texture = '9e' }
+    }
+    # Keep fixtures above head height, away from the guide and the pickup radius.
+    foreach ($spot in @(@(3.5,10.5), @(10.4,1.55), @(14.4,1.55))) {
+        $level.models += @{
+            asset='Ceiling strip light'; xCell=$spot[0]; yCell=$spot[1]
+            yawDegrees=0; scaleCells=0.05; elevationCells=0.95; collision=$false
+            light=@{ color='#FFF4DA'; rangeCells=1.85; intensity=0.65; heightFraction=0.0 }
+        }
+    }
 }

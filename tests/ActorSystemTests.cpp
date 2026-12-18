@@ -244,6 +244,41 @@ TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
 }
 
 #ifdef NURCADE_COASTAL_FILE
+TEST(ActorSystemTests, ArmoryPartitionsBlockBothSidesAndLeaveTheirRecessesOpen)
+{
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(NURCADE_COASTAL_FILE, map, "level_1").success);
+    const auto cell = map.getCellDx();
+    const auto at = [cell](double x, double z) { return WorldMap::Point2d{x * cell, z * cell}; };
+    const auto barrier = [&](auto a, auto b) {
+        for (int side : {0, 1}) {
+            SCOPED_TRACE(side);
+            EXPECT_TRUE(map.blocksMovement(a, b, cell / 8.0));
+            EXPECT_TRUE(map.blocksMovement(a, b, cell * 0.2));
+            EXPECT_TRUE(map.blocksLineOfSight(a, b));
+            EXPECT_TRUE(map.blocksAttack(a, b));
+            EXPECT_DOUBLE_EQ(0, map.actorSoundGain(a, b));
+            std::swap(a, b);
+        }
+    };
+    barrier(at(12.5, 2.2), at(12.5, 2.8)); // I
+    barrier(at(9.2, 6.2), at(9.8, 6.8));   // L corner
+    barrier(at(11.25, 2.8), at(11.75, 2.8)); // T stem
+    barrier(at(11.1, 2.2), at(11.1, 2.8));   // T west arm
+    barrier(at(12, 2.2), at(12, 2.8));       // T to I seam
+    EXPECT_FALSE(map.blocksMovement(at(11.2, 2.2), at(14.7, 2.2), cell * 0.2));
+    EXPECT_FALSE(map.blocksMovement(at(9.2, 6.2), at(9.2, 6.8), cell / 8.0));
+    EXPECT_FALSE(map.blocksMovement(at(11.2, 2.8), at(11.2, 4.9), cell / 8.0));
+
+    const auto locked = [&]() {
+        return map.blocksMovement(at(6.8, 11.5), at(8.2, 11.5), cell / 8.0,
+            WorldMap::DoorPolicy::PlanRoute);
+    };
+    EXPECT_TRUE(locked());
+    map.setDoorKeyring({"green"});
+    EXPECT_FALSE(locked());
+}
+
 TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
 {
     for (const auto& layer : { "level_roof", "level_1", "level_0", "level_2", "level_final" }) {

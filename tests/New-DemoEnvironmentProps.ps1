@@ -104,6 +104,9 @@ foreach ($spriteSet in $riggedEnemies.Keys) {
 }
 $modelEntries = @($layout.assets) + @($layout.characterAssets) + @($layout.lightingAssets)
 $entries = @($layout.assets) + @($layout.textures) + @($layout.characterAssets) + @($layout.characterTextures) + @($layout.lightingAssets)
+foreach ($finish in 'panel','lockers','epoxy','ceiling','worn','blue','ochre','medical') {
+    $entries += @{ name = "Armory $finish"; id = "armory-$finish" }
+}
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
 if ($textureIds.Count -ne $entries.Count) {
@@ -526,7 +529,7 @@ if ($LandingIntro) {
     }
 }
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
-Add-DemoFloorPlan -World $world -PlanPath (Join-Path $fixtures 'floor-plan.json')
+Add-DemoFloorPlan -World $world -TextureKeys $textureKeys -PlanPath (Join-Path $fixtures 'floor-plan.json')
 # Without a face texture, the narrow ends of a thin wall squeeze the whole picture into their width.
 # An explicit one is cropped at its natural scale. Furniture and framed pictures get a plain finish instead.
 $endTextures = @{
