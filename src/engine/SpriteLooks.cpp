@@ -31,7 +31,11 @@ SpriteLooks loadSpriteLooks(const std::vector<std::string>& files, const SpriteL
 {
     SpriteLooks looks;
     auto nextKey = source.firstTextureKey;
+    std::size_t finished = 0;
     for (const auto& file : files) {
+        if (source.reportProgress) {
+            source.reportProgress(static_cast<double>(finished++) / static_cast<double>(files.size()));
+        }
         const auto path = joinPath(source.directory, file);
         const auto loaded = SpriteMetadataLoader{}.loadFromFile(path);
         if (!loaded.success) {

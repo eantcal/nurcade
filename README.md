@@ -212,6 +212,7 @@ OpenGL draws the 3D scene at display resolution with 4x antialiasing. On a slowe
 computer, choose **View → Quality → Fast** or launch with `--quality=fast` to cap
 the scene at 1080 lines without antialiasing.
 
+A loading screen with a progress bar covers the window until the world is ready.
 The Windows player starts in borderless fullscreen. Press **Esc** to return
 to a window or launch with `--windowed`. The pointer reappears when moved and
 hides after 2.5 seconds of inactivity over the player.

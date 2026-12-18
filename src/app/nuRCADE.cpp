@@ -27,7 +27,7 @@ using namespace std;
 /* -------------------------------------------------------------------------- */
 
 static void DbgTrace(HWND hWnd, LPCTSTR szError, ...);
-static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
+static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 
 
 /* -------------------------------------------------------------------------- */
@@ -68,6 +68,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "GdiHudCanvas.h"
 #include "JsonFields.h"
 #include "Lifts.h"
+#include "LoadingScreen.h"
 #include "Mission.h"
 #include "Pickups.h"
 #include "BackgroundMusicPlayer.h"
@@ -177,6 +178,7 @@ static void SetProjectionWindowScale(double scale, bool fitToScreen);
 
 static bool g_fullscreen = false;
 static ULONGLONG g_fullscreenHelpUntil = 0;
+static constexpr ULONGLONG kFullscreenHelpMs = 5000;
 static constexpr UINT_PTR kCursorIdleTimer = 1;
 static constexpr UINT kCursorIdleMs = 2500;
 static std::optional<LPARAM> g_lastMousePosition;
@@ -617,6 +619,32 @@ namespace {
 	enum class SceneQuality { High, Fast };
 	SceneQuality g_sceneQuality = SceneQuality::High;
 
+	std::unique_ptr<LoadingScreen> g_loadingScreen;
+
+	// The icons of the window are too small for a whole screen.
+	HICON loadingLogo()
+	{
+		constexpr int size = 512;
+		const auto resource = FindResource(nullptr, MAKEINTRESOURCE(IDR_LOADING_LOGO), RT_RCDATA);
+		const auto data = resource ? LoadResource(nullptr, resource) : nullptr;
+		return data ? CreateIconFromResourceEx(static_cast<BYTE*>(LockResource(data)),
+			SizeofResource(nullptr, resource), TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR) : nullptr;
+	}
+
+	void showLoadingScreen(HWND window)
+	{
+		static const auto logo = loadingLogo();
+		g_loadingScreen = std::make_unique<LoadingScreen>(window, logo);
+	}
+
+	// Does nothing when a level changes during the game.
+	void reportLoading(double fraction, const char* stage)
+	{
+		if (g_loadingScreen) {
+			g_loadingScreen->report(fraction, stage);
+		}
+	}
+
 	std::unique_ptr<OpenGLRenderer> makeOpenGLRenderer()
 	{
 		auto renderer = std::make_unique<OpenGLRenderer>(SCALE);
@@ -1045,7 +1073,7 @@ namespace {
 			return;
 		}
 
-		const auto menu = GetMenu(g_hWnd);
+		const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd);
 		if (!menu) {
 			return;
 		}
@@ -3213,7 +3241,7 @@ static void ToggleFullscreen(HWND window)
 		return;
 	}
 	g_fullscreen = true;
-	g_fullscreenHelpUntil = GetTickCount64() + 5000;
+	g_fullscreenHelpUntil = GetTickCount64() + kFullscreenHelpMs;
 	SetWindowLongPtr(window, GWL_STYLE,
 		(g_windowedStyle & ~(WS_OVERLAPPEDWINDOW | WS_BORDER)) | WS_POPUP);
 	const auto& bounds = info.rcMonitor;
@@ -3406,7 +3434,9 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			return assets.texture(fullPath, dx, dy);
 		};
 
+	std::size_t loadedTextures = 0;
 	for (const auto& item : textureList) {
+		reportLoading(0.4 + 0.4 * loadedTextures++ / textureList.size(), "Loading textures");
 		const auto key = stoi(item.first, 0, 16);
 		const bool nativeSize = (key == MapCell::TRANSPARENT_TEXTURE_KEY && worldMap->panorama360())
 			|| worldMap->usesSurfaceTexture(key) || worldMap->usesModelTexture(key) || (key != 0 && key == worldMap->solarSkyMask());
@@ -3452,6 +3482,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			.directory = projectDir,
 			.firstTextureKey = TEST_SPRITE_TEXTURE_BASE,
 			.loadTexture = loadTextureFromPath,
+			.reportProgress = [](double fraction) { reportLoading(0.8 + 0.12 * fraction, "Loading characters and objects"); },
 			.reportError = [](const std::string& message) {
 				MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 			}
@@ -3477,6 +3508,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			if (guide.collisionRadius <= 0) guide.collisionRadius = guide.scale * 0.43;
 		}
 
+		reportLoading(0.92, "Loading weapons");
 		g_arsenal.load(*scene, {
 			.directory = projectDir,
 			.loadTexture = loadTextureFromFile,
@@ -3539,6 +3571,13 @@ static
 bool LoadProjectIntoEngine(const std::string& projectPath)
 {
 	const auto loadingDifferentProject = g_currentProjectPath != projectPath;
+	// At startup the screen is already there and outlives this function.
+	std::unique_ptr<LoadingScreen, void (*)(LoadingScreen*)> ownScreen(nullptr, [](LoadingScreen*) { g_loadingScreen.reset(); });
+	if (!g_loadingScreen && loadingDifferentProject && g_hWnd) {
+		showLoadingScreen(g_hWnd);
+		ownScreen.reset(g_loadingScreen.get());
+	}
+	reportLoading(0.08, "Reading the world");
 
 	SceneLoader sceneLoader;
 	ProjectAssets assets;
@@ -3599,6 +3638,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_gameCompletedMessageShown = false;
 	}
 
+	reportLoading(0.35, "Building the world");
 	loadWorldRules(worldPath, worldDocument);
 	if (!g_activeLayerId.empty()) {
 		sceneResult = sceneLoader.loadFromDocument(assets.project, g_activeLayerId);
@@ -3964,18 +4004,20 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	}
 	g_developerMode = options.developerMode;
 
-	if (InitInstance(hInstance, nCmdShow) != S_OK) {
+	if (InitInstance(hInstance, nCmdShow, !options.startWindowed) != S_OK) {
 		return FALSE;
 	}
 
 	g_hInstance = hInstance;
 
 	if (options.renderer == RendererBackend::OpenGL) {
+		reportLoading(0.03, "Starting the graphics");
 		try {
 			g_openGLRenderer = makeOpenGLRenderer();
 			updateRendererMenuAndTitle();
 		}
 		catch (const std::exception& error) {
+			g_loadingScreen.reset();
 			MessageBoxA(g_hWnd, error.what(), "nuRCADE OpenGL startup failed", MB_OK | MB_ICONERROR);
 			DestroyWindow(g_hWnd);
 			return 1;
@@ -3991,11 +4033,12 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	const auto loaded = options.projectPath.empty()
 		? LoadDefaultWorldIntoEngine()
 		: LoadProjectOrWorldIntoEngine(options.projectPath);
+	g_loadingScreen.reset();
 	if (!loaded) {
 		return 1;
 	}
-	if (!options.startWindowed) {
-		ToggleFullscreen(g_hWnd);
+	if (g_fullscreen) {
+		g_fullscreenHelpUntil = GetTickCount64() + kFullscreenHelpMs;
 	}
 	SetTimer(g_hWnd, kCursorIdleTimer, kCursorIdleMs, nullptr);
 	if (options.testTextToSpeech) {
@@ -4094,7 +4137,7 @@ ATOM WRCstRegisterClass(HINSTANCE hInstance)
 	wcex.hInstance = hInstance;
 	wcex.hIcon = LoadIcon(hInstance, (LPCTSTR)IDI_NURCADE);
 	wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
-	wcex.hbrBackground = 0; //(HBRUSH)(COLOR_WINDOW+1);
+	wcex.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
 	wcex.lpszMenuName = (LPCSTR)IDC_NURCADE;
 	wcex.lpszClassName = g_szAppWinClass;
 	wcex.hIconSm = LoadIcon(wcex.hInstance, (LPCTSTR)IDI_SMALL);
@@ -5119,7 +5162,7 @@ static void DbgTrace(HWND hWnd, LPCTSTR szError, ...)
 
 /* -------------------------------------------------------------------------- */
 
-static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
+static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen)
 {
 	WRCstRegisterClass(hInstance);
 
@@ -5153,9 +5196,13 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow)
 
 	if (!hWnd) return FALSE;
 
+	if (fullscreen) {
+		ToggleFullscreen(hWnd);
+	}
 	ShowWindow(hWnd, nCmdShow);
 	UpdateWindow(hWnd);
 	SetFocus(hWnd);
+	showLoadingScreen(hWnd);
 	auto err = DdxDevice::getInstance().init(hWnd, false, X_RES, Y_RES);
 
 	if (err != DdxDevice::error_t::Success) {

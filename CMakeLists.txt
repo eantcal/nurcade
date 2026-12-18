@@ -119,6 +119,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
     src/win/GdiHudCanvas.cpp
+    src/win/LoadingScreen.cpp
     src/win/OggVorbisDecoder.cpp
     src/render/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
@@ -132,6 +133,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
     src/win/GdiHudCanvas.h
+    src/win/LoadingScreen.h
     src/win/OggVorbisDecoder.h
     src/render/OpenGLDaylight.h
     src/render/OpenGLRenderer.h

@@ -11,6 +11,7 @@
 #define IDS_HELLO                       106
 #define IDI_NURCADE                  107
 #define IDI_SMALL                       108
+#define IDR_LOADING_LOGO                190
 #define IDC_NURCADE                  109
 #define IDR_MAINFRAME                   128
 #define IDB_BITMAP1                     131

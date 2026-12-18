@@ -29,6 +29,7 @@ struct SpriteLookSource {
     MapCell::TextureResourceKey firstTextureKey = 0x100;
     bool skipModelImages = false; // Sets drawn as 3D models do not need their flat images.
     std::function<std::shared_ptr<Texture>(const std::string& file, int width, int height)> loadTexture;
+    std::function<void(double fraction)> reportProgress; // Optional.
     std::function<void(const std::string& message)> reportError;
 };
 
