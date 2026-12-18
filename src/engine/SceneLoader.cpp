@@ -323,6 +323,13 @@ SceneLoader::Result SceneLoader::loadFromFile(
 		return result;
 	}
 
+	return loadFromDocument(document, layerId);
+}
+
+SceneLoader::Result SceneLoader::loadFromDocument(
+	const nlohmann::json& document, const std::string& layerId) const
+{
+	Result result;
 	if (!document.is_object()) {
 		result.errors.push_back("Project root must be a JSON object.");
 		return result;

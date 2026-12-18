@@ -973,6 +973,13 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromString(
 		return result;
 	}
 
+	return loadFromDocument(document, target, layerId);
+}
+
+WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
+	const nlohmann::json& document, WorldMap& target, const std::string& layerId) const
+{
+	Result result;
 	if (!document.is_object()) {
 		result.errors.push_back("World JSON root must be an object.");
 		return result;

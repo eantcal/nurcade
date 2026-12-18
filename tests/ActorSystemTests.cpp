@@ -199,6 +199,26 @@ TEST(ActorSystemTests, GuideCentersOnTransparentDoorAndWaitsForItToOpen)
     }
 }
 
+TEST(ActorSystemTests, GuideBoardsOnFreeSideAndLeavesCentralExitClear)
+{
+    for (auto direction : { WorldMap::Point2d{0,-1}, {1,0}, {0,1}, {-1,0} }) {
+        GuideLift lift{{160, 160}, direction, 64};
+        for (double sign : { -1.0, 1.0 }) {
+            const auto waiting = lift.outside(1, sign);
+            EXPECT_FALSE(lift.contains(waiting));
+            EXPECT_FALSE(lift.readyToDepart(lift.outside(0, sign)));
+            EXPECT_FALSE(lift.readyToDepart(lift.outside(0.48, 0)));
+            EXPECT_EQ(lift.boardingSide(lift.center, waiting), sign);
+            EXPECT_EQ(lift.boardingSide(lift.outside(0.4, sign * 0.2), waiting), -sign);
+            const auto seat = lift.seat(sign);
+            EXPECT_TRUE(lift.readyToDepart(seat));
+            // Player and guide radii plus clearance for a slightly off-center exit.
+            EXPECT_GT(sign * lift.side(seat), 0.125 + 0.107 + 0.05);
+            EXPECT_LT(std::abs(lift.side(seat)) + 0.107, 0.5);
+        }
+    }
+}
+
 TEST(ActorSystemTests, GuideLeavesLiftAndItsApproachClear)
 {
     for (auto direction : { WorldMap::Point2d{0,-1}, {1,0}, {0,1}, {-1,0} }) {

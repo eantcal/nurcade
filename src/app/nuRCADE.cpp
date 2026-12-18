@@ -51,6 +51,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <stop_token>
 #include <string_view>
 #include <utility>
+#include <tuple>
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
 #include "ActorSystem.h"
@@ -365,6 +366,7 @@ GuideTips g_guideTips;
 struct Companion {
 	std::optional<GuideLift> lift;
 	double speechDelay = 0;
+	double cabinSide = 0;
 	size_t index = kInvalidSpriteIndex;
 	double cooldown = 0;
 	std::string label;
@@ -437,6 +439,7 @@ struct PendingLayerTransition {
 	std::string targetLayer;
 	double elapsedSeconds = 0.0;
 	double waitSeconds = 1.5;
+	double boardingSeconds = 0;
 	SceneLoader::PlayerStart targetPlayerStart;
 	bool hasTargetPlayerStart = false;
 	int triggerRow = -1;
@@ -476,6 +479,24 @@ struct SavePointPanel {
 	std::string stateSignature;
 };
 
+// A project load owns one parsed snapshot. Floor changes reuse its immutable
+// definitions and images, while an explicit reload reads the files again.
+struct ProjectAssets {
+	nlohmann::json project;
+	nlohmann::json externalWorld;
+	std::map<std::tuple<std::string, int, int>, std::weak_ptr<Texture>> images;
+
+	const nlohmann::json& world() const { return externalWorld.is_null() ? project : externalWorld; }
+
+	std::shared_ptr<Texture> texture(const std::string& path, int width, int height) {
+		auto& slot = images[{ path, width, height }];
+		if (auto cached = slot.lock()) return cached;
+		auto loaded = loadTextureFromFile(path, width, height);
+		slot = loaded;
+		return loaded;
+	}
+};
+ProjectAssets g_projectAssets;
 std::string g_currentProjectPath;
 std::string g_currentWorldPath;
 std::string g_currentWorldDir;
@@ -4954,6 +4975,18 @@ namespace {
 			return guidePositionFree(robot, p) && !theWorldMap->blocksMovement(p, p, robot.collisionRadius);
 		};
 		const auto& lift = g_companion.lift;
+		if (lift && lift->contains(player)) {
+			const auto preferred = g_companion.cabinSide != 0 ? g_companion.cabinSide : lift->boardingSide(player, {robot.x, robot.y});
+			for (double sign : { preferred, -preferred }) {
+				const auto seat = lift->seat(sign);
+				if (theWorldMap->blocksMovement(seat, seat, robot.collisionRadius)
+					|| g_sceneSprites.bodyBlocksPath(seat, seat, robot.collisionRadius, &robot)) continue;
+				g_companion.cabinSide = sign;
+				robot.x = seat.first;
+				robot.y = seat.second;
+				return true;
+			}
+		}
 		if (lift && lift->blocks(player, player, 0)) {
 			if (const auto spot = liftWaitingSpot(robot, *lift)) {
 				robot.x = spot->first;
@@ -4998,9 +5031,22 @@ namespace {
 		const WorldMap::Point2d here{ robot->x, robot->y };
 		const auto cell = theWorldMap->getCellDx();
 		const auto distance = [](auto a, auto b) { return std::hypot(a.first - b.first, a.second - b.second); };
+		// Once the player has entered, follow along the side, then wait for
+		// them to leave first. The ordinary route reserves the entire doorway.
+		const auto* cabin = guide.lift ? &*guide.lift : nullptr;
+		const bool aboard = cabin && cabin->contains(player);
+		if (aboard && !guide.cabinSide) {
+			guide.cabinSide = cabin->boardingSide(player, here);
+			guide.cooldown = 0;
+		}
+		if (!aboard && guide.cabinSide && (!cabin || !cabin->blocks(here, here, robot->collisionRadius))) {
+			guide.cabinSide = 0;
+			guide.cooldown = 0;
+		}
 		guide.speechDelay -= seconds;
 		guide.cooldown -= seconds;
-		if (guide.cooldown <= 0.0) {
+		const bool refreshRoute = guide.cooldown <= 0.0;
+		if (refreshRoute) {
 			guide.cooldown = 0.25;
 			const auto goal = guideTarget();
 			if (!goal) {
@@ -5046,7 +5092,10 @@ namespace {
 					break;
 				}
 			}
-			if (goal->waitForPickup) {
+			if (guide.cabinSide) {
+				guide.next = here; // The boarding waypoints below replace ordinary routing.
+			}
+			else if (goal->waitForPickup) {
 				guide.next = here; // Leave the weapon visible on the cabin floor.
 			}
 			else {
@@ -5093,6 +5142,29 @@ namespace {
 				guide.next = path.empty() ? here : path.front();
 			}
 		}
+		if (cabin && guide.cabinSide) {
+			const auto lane = GuideLift::laneOffset * guide.cabinSide;
+			const auto forward = cabin->forward(here);
+			if (aboard) {
+				if (forward > 1.65 || std::abs(cabin->side(here)) > 1.4) {
+					if (refreshRoute) {
+						const auto route = guideRoute(*theWorldMap, here, cabin->outside(1.0, lane));
+						guide.next = route.empty() ? here : route.front();
+					}
+				}
+				else if (forward > 0.85 && std::abs(cabin->side(here) - lane) > 0.05) {
+					guide.next = cabin->outside(0.9, lane);
+				}
+				else guide.next = cabin->seat(guide.cabinSide);
+			}
+			else if (forward < 0.88) {
+				guide.next = cabin->outside(0.95, lane);
+			}
+			else if (const auto spot = liftWaitingSpot(*robot, *cabin)) {
+				guide.next = *spot;
+			}
+			else guide.next = cabin->outside(1.45, lane);
+		}
 		const auto remaining = distance(here, guide.next);
 		const bool walking = remaining > 0.035 * cell;
 		const auto facing = walking ? guide.next : player;
@@ -5104,6 +5176,7 @@ namespace {
 			const auto dy = (guide.next.second - here.second) * fraction;
 			const auto move = [&](double x, double y) {
 				const WorldMap::Point2d to{ here.first + x, here.second + y };
+				if (guide.cabinSide) return g_sceneSprites.move(guide.index, x, y, *theWorldMap);
 				if (guide.lift && guide.lift->blocks(here, to, robot->collisionRadius)) return false;
 				if (theWorldMap->blocksMovement(here, to, robot->collisionRadius, WorldMap::DoorPolicy::GuideStep))
 					return false;
@@ -6677,7 +6750,7 @@ namespace {
 }
 
 static
-bool SetupWorld(const std::string& worldPath,
+bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	const std::string& worldDir,
 	const SceneLoader::Scene* scene,
 	const std::string& projectDir,
@@ -6723,7 +6796,7 @@ bool SetupWorld(const std::string& worldPath,
 	}
 
 	WorldJsonLoader jsonLoader;
-	const auto loadResult = jsonLoader.loadFromFile(worldPath, *worldMap, layerId);
+	const auto loadResult = jsonLoader.loadFromDocument(assets.world(), *worldMap, layerId);
 	if (!loadResult.success) {
 		std::string message = "Failed to load world JSON: " + worldPath;
 		for (const auto& error : loadResult.errors) {
@@ -6804,7 +6877,7 @@ bool SetupWorld(const std::string& worldPath,
 		return extension == ".bmp" || extension == ".png";
 		};
 
-	auto loadTextureRelative = [&worldDir, &hasImageExtension](const std::string& image,
+	auto loadTextureRelative = [&assets, &worldDir, &hasImageExtension](const std::string& image,
 		const int dx = CELL_SIZE,
 		const int dy = CELL_SIZE,
 		const char* ext = ".bmp")
@@ -6815,13 +6888,13 @@ bool SetupWorld(const std::string& worldPath,
 				image_name += ext;
 			}
 
-			return loadTextureFromFile(image_name, dx, dy);
+			return assets.texture(image_name, dx, dy);
 		};
 
-	auto loadTextureFromPath = [](const std::string& fullPath,
+	auto loadTextureFromPath = [&assets](const std::string& fullPath,
 		const int dx, const int dy)
 		{
-			return loadTextureFromFile(fullPath, dx, dy);
+			return assets.texture(fullPath, dx, dy);
 		};
 
 	for (const auto& item : textureList) {
@@ -7259,8 +7332,15 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	const auto loadingDifferentProject = g_currentProjectPath != projectPath;
 
 	SceneLoader sceneLoader;
-	auto sceneResult = sceneLoader.loadFromFile(
-		projectPath, loadingDifferentProject ? std::string{} : g_activeLayerId);
+	ProjectAssets assets;
+	std::ifstream projectInput(projectPath, std::ios::binary);
+	assets.project = nlohmann::json::parse(projectInput, nullptr, false);
+	if (assets.project.is_discarded()) {
+		MessageBoxA(g_hWnd, ("Cannot read project JSON: " + projectPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		return false;
+	}
+	auto sceneResult = sceneLoader.loadFromDocument(
+		assets.project, loadingDifferentProject ? std::string{} : g_activeLayerId);
 	if (!sceneResult.success) {
 		std::string message = "Failed to load project file:\n" + projectPath;
 		for (const auto& error : sceneResult.errors) {
@@ -7285,8 +7365,15 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		worldDir = directoryOf(worldPath);
 	}
 
-	std::ifstream worldInput(worldPath);
-	const auto worldDocument = nlohmann::json::parse(worldInput, nullptr, false);
+	if (worldPath != projectPath) {
+		std::ifstream worldInput(worldPath, std::ios::binary);
+		assets.externalWorld = nlohmann::json::parse(worldInput, nullptr, false);
+		if (!assets.externalWorld.is_object()) {
+			MessageBoxA(g_hWnd, ("Cannot read world JSON: " + worldPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+			return false;
+		}
+	}
+	const auto& worldDocument = assets.world();
 	if (!g_openGLRenderer && worldDocument.contains("version") && worldDocument["version"] == 3) {
 		MessageBoxA(g_hWnd, "Version 3 worlds require OpenGL. Select OpenGL and open the world again.",
 			g_szAppTitle, MB_OK | MB_ICONERROR);
@@ -7310,7 +7397,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 	loadLayerTransitionsFromWorldDocument(worldPath, worldDocument);
 	if (!g_activeLayerId.empty()) {
-		sceneResult = sceneLoader.loadFromFile(projectPath, g_activeLayerId);
+		sceneResult = sceneLoader.loadFromDocument(assets.project, g_activeLayerId);
 		if (!sceneResult.success) {
 			std::string message = "Failed to load project layer '"
 				+ g_activeLayerId + "':\n" + projectPath;
@@ -7333,7 +7420,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
-	if (!SetupWorld(
+	if (!SetupWorld(assets,
 		worldPath,
 		worldDir,
 		&sceneResult.scene,
@@ -7396,6 +7483,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		}
 	}
 
+	g_projectAssets = std::move(assets);
 	g_currentProjectPath = projectPath;
 	g_currentWorldPath = worldPath;
 	g_currentWorldDir = worldDir;
@@ -7858,7 +7946,7 @@ bool SwitchToActiveLayer(
 
 	SceneLoader sceneLoader;
 	const auto sceneResult =
-		sceneLoader.loadFromFile(g_currentProjectPath, g_activeLayerId);
+		sceneLoader.loadFromDocument(g_projectAssets.project, g_activeLayerId);
 	if (!sceneResult.success) {
 		std::string message = "Failed to switch to layer '"
 			+ g_activeLayerId + "'.";
@@ -7901,7 +7989,7 @@ bool SwitchToActiveLayer(
 	auto previousPlayer = std::move(g_player);
 	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
-	if (!SetupWorld(
+	if (!SetupWorld(g_projectAssets,
 		g_currentWorldPath,
 		g_currentWorldDir,
 		&sceneResult.scene,
@@ -8178,6 +8266,15 @@ void UpdateLayerTransition(double deltaSeconds)
 	}
 
 	if (g_pendingLayerTransition.active) {
+		// Give the guide time to clear the threshold even on immediate floor selection.
+		// Bound the wait in case an enemy is blocking its approach.
+		if (g_companion.lift && g_pendingLayerTransition.boardingSeconds < 1.0) {
+			const auto* robot = g_sceneSprites.get(g_companion.index);
+			if (robot && robot->visible && !g_companion.lift->readyToDepart({ robot->x, robot->y })) {
+				g_pendingLayerTransition.boardingSeconds += deltaSeconds;
+				return;
+			}
+		}
 		if (g_pendingLayerTransition.triggerRow >= 0
 			&& g_pendingLayerTransition.triggerColumn >= 0) {
 			theWorldMap->forceDoorClosingAt(
@@ -8200,10 +8297,12 @@ void UpdateLayerTransition(double deltaSeconds)
 		g_activeLayerId = targetLayer;
 		g_pendingLayerTransition = {};
 		g_layerTransitionArmed = false;
+		const auto cabinSide = g_companion.cabinSide;
 		const auto switched = SwitchToActiveLayer(
 			hasTargetPlayerStart ? &targetPlayerStart : nullptr,
 			true);
 		if (switched && hasTargetPlayerStart && theWorldMap != nullptr) {
+			g_companion.cabinSide = cabinSide;
 			const auto targetColumn =
 				static_cast<int>(std::floor(targetPlayerStart.xCell));
 			const auto targetRow =
@@ -8271,12 +8370,9 @@ void UpdateActors(double deltaSeconds)
 		return;
 	}
 
-	std::vector<size_t> actorSpriteIndices;
 	std::vector<WorldMap::Point2d> actorPositions;
-	actorSpriteIndices.reserve(g_spriteActors.size());
 	actorPositions.reserve(g_spriteActors.size());
 	for (const auto& actor : g_spriteActors) {
-		actorSpriteIndices.push_back(actor.spriteIndex);
 		const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
 		if (!actor.dead && sprite != nullptr && sprite->visible) {
 			actorPositions.emplace_back(sprite->x, sprite->y);
@@ -8343,6 +8439,10 @@ void UpdateActors(double deltaSeconds)
 		syncRuntimeActorStates();
 	}
 
+	// A lift or checkpoint may have replaced the entire sprite collection this tick.
+	std::vector<size_t> actorSpriteIndices;
+	actorSpriteIndices.reserve(g_spriteActors.size());
+	for (const auto& actor : g_spriteActors) actorSpriteIndices.push_back(actor.spriteIndex);
 	g_sceneSprites.advanceAnimations(deltaSeconds, actorSpriteIndices);
 	updateRuntimeExplosions(deltaSeconds);
 	if (g_activeViewWeapon) {

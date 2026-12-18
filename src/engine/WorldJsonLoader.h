@@ -9,6 +9,7 @@
 
 #include "WorldMap.h"
 
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@ public:
         std::vector<std::string> errors;
     };
 
+    Result loadFromDocument(const nlohmann::json& document, WorldMap& target, const std::string& layerId) const;
     Result loadFromFile(
         const std::string& path,
         WorldMap& target,

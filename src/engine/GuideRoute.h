@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-// A lift only carries the player. Reserve the cabin and its approach for them.
+// Reserve the approach until the player steps into the cabin.
 // Coordinates here are in cells relative to the center of the cabin.
 struct GuideLift {
     using Point = WorldMap::Point2d;
@@ -21,13 +21,36 @@ struct GuideLift {
                  center.second + cell * (forward * outward.second + side * outward.first) };
     }
 
+    bool contains(Point p) const {
+        return std::abs(p.first - center.first) <= cell * 0.5
+            && std::abs(p.second - center.second) <= cell * 0.5;
+    }
+
+    double side(Point p) const {
+        return ((p.second - center.second) * outward.first
+            - (p.first - center.first) * outward.second) / cell;
+    }
+
+    double forward(Point p) const {
+        return ((p.first - center.first) * outward.first
+            + (p.second - center.second) * outward.second) / cell;
+    }
+
+    // Board along the free edge of the cabin, keeping the center aisle clear.
+    double boardingSide(Point player, Point guide) const {
+        if (std::abs(side(player)) > 0.05) return side(player) > 0 ? -1 : 1;
+        return side(guide) < 0 ? -1 : 1;
+    }
+
+    static constexpr double laneOffset = 0.32;
+    Point seat(double sign) const { return outside(0.28, laneOffset * sign); }
+    bool readyToDepart(Point guide) const {
+        return contains(guide) && forward(guide) <= 0.38;
+    }
+
     bool blocks(Point a, Point b, double radius) const {
-        const auto local = [&](Point p) {
-            const double x = (p.first - center.first) / cell, y = (p.second - center.second) / cell;
-            return Point{ x * outward.first + y * outward.second, y * outward.first - x * outward.second };
-        };
-        auto [x, y] = local(a);
-        auto [u, v] = local(b);
+        const auto x = forward(a), y = side(a);
+        const auto u = forward(b), v = side(b);
         const double r = radius / cell;
         double enter = 0, leave = 1;
         const auto clip = [&](double start, double end, double low, double high) {
