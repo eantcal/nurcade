@@ -41,6 +41,7 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `Home` / `End` | Shift the projection center (look far up / down) |
 | `1`–`9` | Select weapon by slot |
 | `Space` | Fire the active weapon |
+| `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F6` | Toggle performance diagnostics |
@@ -53,7 +54,7 @@ What started as a single-frame rendering demo has grown into a small but complet
 
 The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
 
-Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor.
+Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor. With the guide robot beside you and the OpenGL renderer, press **M** to make the robot project this map as a hologram, and again to hide it. The hologram also marks your position, the way ahead and the destination. The corner map returns when you hide the hologram, fight or look away from the robot. The robot steps back or aside when you walk toward it and never blocks your way.
 
 ## nuRCADE in Action: Screenshots
 

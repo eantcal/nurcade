@@ -1,5 +1,6 @@
 #include "ActorSystem.h"
 #include "GuideRoute.h"
+#include "GuideYield.h"
 #include "Player.h"
 #include "SceneLoader.h"
 #include "SimulationClock.h"
@@ -298,8 +299,8 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         for (const auto& item : loaded.scene.spriteInstances) {
             if (item.name == "mission_guide") {
                 ++guides;
-                EXPECT_NEAR(0.37 * 2 / 3, item.scaleCells, 1e-6);
-                EXPECT_NEAR(0.16 * 2 / 3, item.collisionRadiusCells, 1e-6);
+                EXPECT_NEAR(0.16, item.scaleCells, 1e-6);
+                EXPECT_NEAR(0.07, item.collisionRadiusCells, 1e-6);
                 EXPECT_FALSE(item.chasePlayer);
                 EXPECT_EQ(0, item.attackDamage);
                 if (world.activeLayerId == "level_roof") {
@@ -328,7 +329,7 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         EXPECT_FALSE(guideRoute(map, lift, goal).empty());
         EXPECT_FALSE(guideRoute(map, goal, lift).empty());
         const GuideLift entrance{lift, {0, -1}, static_cast<double>(cell)};
-        const auto radius = cell * 0.16 * 2 / 3;
+        const auto radius = cell * 0.07;
         // The library has a wall to the right of the entrance.
         const auto vault = world.activeLayerId == "level_final";
         const auto waiting = entrance.outside(vault ? 1.0 : 1.45, world.activeLayerId == "level_2" ? -0.85 : 0.85);
@@ -348,6 +349,32 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
     }
 }
 #endif
+
+TEST(ActorSystemTests, GuideStepsAwayFromAnApproachingPlayer)
+{
+    GuideYield yield(64.0);
+    const auto anywhere = [](auto, auto) { return true; };
+    EXPECT_FALSE(yield.retreat({ 0, 0 }, anywhere)) << "There is no player to avoid yet.";
+
+    // The player walks east, straight at the guide.
+    for (int i = 0; i <= 60; ++i) yield.observe({ i * 2.0, 100 }, 1.0 / 60);
+    const GuideYield::Point guide{ 160, 100 };
+    EXPECT_TRUE(yield.inTheWay(guide, 4.5));
+    EXPECT_FALSE(yield.inTheWay({ 160, 130 }, 4.5)) << "It is already beside the way.";
+    const auto aside = yield.retreat(guide, anywhere);
+    ASSERT_TRUE(aside);
+    EXPECT_FALSE(yield.inTheWay(*aside, 4.5));
+
+    // A corridor leaves only the way back, a dead end nothing at all.
+    const auto corridor = yield.retreat(guide, [](auto, auto to) { return std::abs(to.second - 100) < 1; });
+    ASSERT_TRUE(corridor);
+    EXPECT_GT(corridor->first, guide.first);
+    EXPECT_FALSE(yield.retreat(guide, [](auto, auto) { return false; }));
+
+    // A lift moves the player. That is not a speed.
+    yield.observe({ 2000, 100 }, 1.0 / 60);
+    EXPECT_DOUBLE_EQ(0, yield.playerSpeed());
+}
 
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
 {

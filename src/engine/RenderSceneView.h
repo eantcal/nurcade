@@ -25,6 +25,19 @@ struct ModelPose {
     std::array<float, 16> transform = kIdentityModelTransform;
 };
 
+class Texture;
+
+// A translucent picture that shines in the air and always faces the camera.
+struct Hologram {
+    const Texture* image = nullptr; // Straight alpha, BGRA in memory. The renderer uploads it at every frame.
+    double x = 0;
+    double y = 0;
+    double bottom = 0; // Height in world units, ground included.
+    double width = 0;
+    double height = 0;
+    double opacity = 0;
+};
+
 // Borrowed, read-only scene data. The caller keeps it alive for the frame.
 struct RenderSceneView {
     const Player& camera;
@@ -32,4 +45,5 @@ struct RenderSceneView {
     std::span<const Sprite> sprites{};
     const ViewWeapon* viewWeapon = nullptr;
     std::span<const ModelPose> modelPoses{};
+    const Hologram* hologram = nullptr; // Only the OpenGL renderer draws it.
 };

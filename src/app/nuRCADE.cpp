@@ -61,7 +61,9 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "Combat.h"
 #include "EventText.h"
 #include "GuideRoute.h"
+#include "GuideYield.h"
 #include "Hud.h"
+#include "MapHologram.h"
 #include "GdiHudCanvas.h"
 #include "JsonFields.h"
 #include "Lifts.h"
@@ -261,7 +263,7 @@ HudImages g_hudImages;
 
 
 struct GuideTips {
-	bool map = false, radar = false, supplies = false, health = false, weapons = false;
+	bool map = false, hologram = false, radar = false, supplies = false, health = false, weapons = false;
 };
 GuideTips g_guideTips;
 
@@ -274,8 +276,29 @@ struct Companion {
 	std::string label;
 	WorldMap::Point2d lastPlayer{}, next{};
 	std::optional<WorldMap::Point2d> turn;
+	std::vector<WorldMap::Point2d> route; // From the player to the destination.
+	GuideYield yield;
+	std::optional<WorldMap::Point2d> aside; // Where it steps to let the player pass.
+	double behind = 0; // How far it is from the place where it should lead.
+	double hold = 0; // Stays aside for a moment instead of squeezing past the player.
+	double detour = 1; // The side it takes around the player and other bodies.
+	double stuckSeconds = 0;
+	double cabinDepth = GuideLift::seatDepth;
 };
 Companion g_companion;
+
+// The floor map in the air above the guide.
+struct GuideProjection {
+	bool wanted = false; // The player switches it with M.
+	Texture image;
+	Hologram picture;
+	double clock = 0;
+	double repaint = 0;
+	double steadySeconds = 0;
+	double shift = 0;
+	double lookedAway = 0;
+};
+GuideProjection g_guideProjection;
 
 struct LeaderboardEntry {
 	std::string name;
@@ -1465,7 +1488,9 @@ namespace {
 		const auto playerRadius = maxDouble(
 			4.0,
 			(std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0);
-		return g_sceneSprites.bodyBlocksPath({ previousX, previousY }, { destinationX, destinationY }, playerRadius);
+		// The guide moves out of the way. It never stops the player, not even in a corner.
+		return g_sceneSprites.bodyBlocksPath({ previousX, previousY }, { destinationX, destinationY }, playerRadius,
+			g_sceneSprites.get(g_companion.index), false);
 	}
 
 	Player::Cell movePlayerRespectingDestructibleProps(int offset, int degrees = 0)
@@ -2182,13 +2207,17 @@ namespace {
 			g_guideTips.map = true;
 			guideSays("Walk up to a computer to unlock the floor map. It appears automatically.");
 		}
+		else if (g_playerKit.mapUnlocked && g_openGLRenderer && !g_guideProjection.wanted && !g_guideTips.hologram) {
+			g_guideTips.hologram = true;
+			guideSays("Press M and I will project the map for you.");
+		}
 		else if (g_playerKit.mapUnlocked && !g_playerKit.mapShowsActors && !g_guideTips.radar) {
 			g_guideTips.radar = true;
-			guideSays("Find a second computer to show enemies and keys on your map.");
+			guideSays("Find a second computer to show enemies and keys on the map.");
 		}
 		else if (g_playerKit.mapShowsActors && !g_playerKit.mapShowsSupplies && !g_guideTips.supplies) {
 			g_guideTips.supplies = true;
-			guideSays("A third computer will show first aid kits and weapons on your map.");
+			guideSays("A third computer will show first aid kits and weapons on the map.");
 		}
 	}
 
@@ -2278,6 +2307,20 @@ namespace {
 		return true;
 	}
 
+	// An enemy that can reach the player from close by.
+	std::optional<WorldMap::Point2d> nearbyThreat(WorldMap::Point2d player)
+	{
+		for (const auto& actor : g_combat.actors) {
+			const auto* enemy = g_sceneSprites.get(actor.spriteIndex);
+			if (actor.dead || actor.attackDamage <= 0 || !enemy || !enemy->visible) continue;
+			const WorldMap::Point2d threat{ enemy->x, enemy->y };
+			if (std::hypot(threat.first - player.first, threat.second - player.second) > 2.0 * theWorldMap->getCellDx()
+				|| theWorldMap->blocksAttack(player, threat)) continue;
+			return threat;
+		}
+		return std::nullopt;
+	}
+
 	void updateCompanion(double seconds)
 	{
 		auto& guide = g_companion;
@@ -2291,7 +2334,9 @@ namespace {
 			robot->visible = true;
 			guide.cooldown = 0;
 			guide.label.clear();
+			guide.yield = GuideYield(theWorldMap->getCellDx());
 		}
+		guide.yield.observe(player, seconds);
 		const WorldMap::Point2d here{ robot->x, robot->y };
 		const auto cell = theWorldMap->getCellDx();
 		const auto distance = [](auto a, auto b) { return std::hypot(a.first - b.first, a.second - b.second); };
@@ -2315,6 +2360,7 @@ namespace {
 			const auto goal = guideTarget();
 			if (!goal) {
 				guide.label.clear();
+				guide.route.clear();
 				guide.next = here;
 				return;
 			}
@@ -2328,17 +2374,37 @@ namespace {
 			}
 			if (changed || distance(guide.lastPlayer, player) > 0.12 * cell) {
 				guide.lastPlayer = player;
-				const auto path = guideRoute(*theWorldMap, player, goal->position);
-				guide.turn = path.empty() ? std::nullopt : std::optional{ path.front() };
+				guide.route = guideRoute(*theWorldMap, player, goal->position);
+				guide.turn = guide.route.empty() ? std::nullopt : std::optional{ guide.route.front() };
 			}
 			// Lead by at most a few steps. Rejoin the player if they take a detour.
 			auto lead = player;
 			if (guide.turn && distance(here, player) < 2.5 * cell) {
-				const auto d = distance(player, *guide.turn);
-				if (d > 0) {
-					const auto fraction = (std::min)(1.0, 1.4 * cell / d);
-					lead.first += fraction * (guide.turn->first - player.first);
-					lead.second += fraction * (guide.turn->second - player.second);
+				// Go past the next turn when the player can still see the guide there.
+				auto from = player;
+				auto left = 1.4 * cell;
+				WorldMap::Point2d across{};
+				for (const auto& corner : guide.route) {
+					const auto length = distance(from, corner);
+					if (length <= 0) continue;
+					const auto fraction = (std::min)(1.0, left / length);
+					const WorldMap::Point2d ahead{ from.first + fraction * (corner.first - from.first),
+						from.second + fraction * (corner.second - from.second) };
+					if (from != player && theWorldMap->blocksLineOfSight(player, ahead)) break;
+					lead = ahead;
+					across = { -(corner.second - from.second) / length, (corner.first - from.first) / length };
+					from = corner;
+					left -= length;
+					if (left <= 0) break;
+				}
+				// Walk along one side, so the way ahead stays free.
+				const auto side = (here.first - lead.first) * across.first + (here.second - lead.second) * across.second < 0 ? -1.0 : 1.0;
+				for (const double sign : { side, -side }) {
+					const WorldMap::Point2d lane{ lead.first + sign * 0.22 * cell * across.first, lead.second + sign * 0.22 * cell * across.second };
+					if (!guidePositionFree(*robot, lane) || theWorldMap->blocksMovement(lead, lane,
+						robot->collisionRadius, WorldMap::DoorPolicy::GuidePlan)) continue;
+					lead = lane;
+					break;
 				}
 			}
 			// The HUD still points into the cabin. Only the robot waits outside.
@@ -2364,12 +2430,8 @@ namespace {
 			}
 			else {
 				// Yield the lane to approaching enemies. The guide is never a combat target.
-				for (const auto& actor : g_combat.actors) {
-					const auto* enemy = g_sceneSprites.get(actor.spriteIndex);
-					if (actor.dead || actor.attackDamage <= 0 || !enemy || !enemy->visible) continue;
-					const WorldMap::Point2d threat{ enemy->x, enemy->y };
-					if (distance(player, threat) > 2.0 * cell || theWorldMap->blocksAttack(player, threat)) continue;
-					const auto heading = std::atan2(enemy->y - player.second, enemy->x - player.first);
+				if (const auto threat = nearbyThreat(player)) {
+					const auto heading = std::atan2(threat->second - player.second, threat->first - player.first);
 					const auto lateral = (here.second - player.second) * std::cos(heading)
 						- (here.first - player.first) * std::sin(heading);
 					const auto side = lateral < 0 ? -1.0 : 1.0;
@@ -2381,7 +2443,6 @@ namespace {
 						lead = perch;
 						break;
 					}
-					break;
 				}
 				if (lift && (approachingLift || lift->blocks(lead, lead, robot->collisionRadius))) {
 					lead = liftWaitingSpot(*robot, *lift).value_or(here);
@@ -2402,6 +2463,10 @@ namespace {
 						if (lead != here) break;
 					}
 				}
+				// Do not squeeze in beside a player who stands at the destination.
+				if (guide.yield.inTheWay(lead, robot->collisionRadius) && distance(here, player) < 1.3 * cell
+					&& !guide.yield.inTheWay(here, robot->collisionRadius)) lead = here;
+				guide.behind = distance(here, lead);
 				const auto path = guideRoute(*theWorldMap, here, lead, robot->collisionRadius, lift);
 				guide.next = path.empty() ? here : path.front();
 			}
@@ -2419,7 +2484,21 @@ namespace {
 				else if (forward > 0.85 && std::abs(cabin->side(here) - lane) > 0.05) {
 					guide.next = cabin->outside(0.9, lane);
 				}
-				else guide.next = cabin->seat(guide.cabinSide);
+				else {
+					// Any corner will do. Change it when the player needs the space.
+					auto best = guide.yield.clearance(cabin->seat(guide.cabinSide, guide.cabinDepth)) + 0.05 * cell;
+					for (const double side : { guide.cabinSide, -guide.cabinSide }) {
+						for (const double depth : { GuideLift::seatDepth, -GuideLift::seatDepth }) {
+							const auto corner = cabin->seat(side, depth);
+							const auto room = guide.yield.clearance(corner);
+							if (room <= best || theWorldMap->blocksMovement(corner, corner, robot->collisionRadius)) continue;
+							best = room;
+							guide.cabinSide = side;
+							guide.cabinDepth = depth;
+						}
+					}
+					guide.next = cabin->seat(guide.cabinSide, guide.cabinDepth);
+				}
 			}
 			else if (forward < 0.88) {
 				guide.next = cabin->outside(0.95, lane);
@@ -2429,29 +2508,166 @@ namespace {
 			}
 			else guide.next = cabin->outside(1.45, lane);
 		}
-		const auto remaining = distance(here, guide.next);
+		const auto radius = robot->collisionRadius;
+		const bool inLiftLane = guide.lift && guide.lift->blocks(here, here, radius);
+		const auto bodyBetween = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
+			return g_sceneSprites.bodyBlocksPath(from, to, radius, robot, false);
+		};
+		const auto wallBetween = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
+			if (theWorldMap->blocksMovement(from, to, radius)) return true;
+			return !guide.cabinSide && ((guide.lift && !inLiftLane && guide.lift->blocks(from, to, radius))
+				|| theWorldMap->blocksMovement(from, to, radius, WorldMap::DoorPolicy::GuideStep));
+		};
+		const auto open = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
+			return !wallBetween(from, to) && !bodyBetween(from, to);
+		};
+
+		// Step back or aside when the player walks up to the guide.
+		auto next = guide.next;
+		guide.hold -= seconds;
+		if (guide.cabinSide) guide.aside.reset();
+		else {
+			const auto arrived = [&] { return distance(here, *guide.aside) < 0.035 * cell; };
+			if (guide.yield.inTheWay(here, radius)) {
+				// Finish a step that still helps, instead of hesitating in front of a player who turns.
+				if (!guide.aside || arrived() || !open(here, *guide.aside)
+					|| guide.yield.clearance(*guide.aside) < guide.yield.clearance(here) + 0.1 * cell) {
+					guide.aside = guide.yield.retreat(here, open);
+				}
+				// Wait for a player who stands still. Overtake one who walks on.
+				guide.hold = guide.yield.playerSpeed() > 0.8 * cell ? 0.2 : 0.8;
+			}
+			else if (guide.aside && (arrived() || !open(here, *guide.aside))) guide.aside.reset();
+			if (guide.aside) next = *guide.aside;
+			else if (guide.hold > 0 && distance(here, player) < 0.9 * cell) next = here;
+		}
+
+		const auto remaining = distance(here, next);
 		const bool walking = remaining > 0.035 * cell;
-		const auto facing = walking ? guide.next : player;
+		// The next turn of a longer way. Do not stop there until the regular refresh.
+		if (!walking && !guide.aside && guide.hold <= 0 && guide.behind > 0.1 * cell && guide.cooldown < 0.17) guide.cooldown = 0;
+		const auto facing = walking && !guide.aside ? next : player;
 		robot->facingRadians = std::atan2(facing.second - here.second, facing.first - here.first);
 		robot->setAnimationOrFallback(walking ? "walk" : "idle", "idle");
-		if (walking) {
-			const auto fraction = (std::min)(1.0, seconds * 2.5 * cell / remaining);
-			const auto dx = (guide.next.first - here.first) * fraction;
-			const auto dy = (guide.next.second - here.second) * fraction;
-			const auto move = [&](double x, double y) {
-				const WorldMap::Point2d to{ here.first + x, here.second + y };
-				if (guide.cabinSide) return g_sceneSprites.move(guide.index, x, y, *theWorldMap);
-				if (guide.lift && guide.lift->blocks(here, to, robot->collisionRadius)) return false;
-				if (theWorldMap->blocksMovement(here, to, robot->collisionRadius, WorldMap::DoorPolicy::GuideStep))
-					return false;
-				return g_sceneSprites.move(guide.index, x, y, *theWorldMap);
-			};
-			// Wait at a closed door. Only sidestep moving bodies.
-			if (g_sceneSprites.bodyBlocksPath(here, { here.first + dx, here.second + dy }, robot->collisionRadius, robot)) {
-				if (!move(-dy, dx)) move(dy, -dx);
-			}
-			else move(dx, dy);
+		if (!walking) return;
+
+		// Faster than the player, also when they run.
+		const auto speed = std::clamp((std::max)(3.0 * guide.behind,
+			1.3 * guide.yield.playerSpeed() + (guide.aside ? 1.5 * cell : 0.0)), 2.5 * cell, 7.0 * cell);
+		const auto length = (std::min)(remaining, seconds * speed);
+		const auto heading = std::atan2(next.second - here.second, next.first - here.first);
+		const auto toward = [&](double turn) {
+			return WorldMap::Point2d{ here.first + length * std::cos(heading + turn), here.second + length * std::sin(heading + turn) };
+		};
+		const auto crowds = [&](WorldMap::Point2d to) {
+			return !guide.aside && !guide.cabinSide && guide.yield.inTheWay(to, radius)
+				&& guide.yield.clearance(to) < guide.yield.clearance(here);
+		};
+		const auto step = [&](double turn) {
+			const auto to = toward(turn);
+			if (!open(here, to) || crowds(to)) return false;
+			robot->x = to.first;
+			robot->y = to.second;
+			return true;
+		};
+		if (step(0)) {
+			guide.stuckSeconds = 0;
+			return;
 		}
+		// Wait at a closed door. Only go around the player and moving bodies.
+		if (!bodyBetween(here, toward(0)) && !crowds(toward(0))) return;
+		for (const double turn : { kPi / 6, kPi / 3, kPi / 2 }) {
+			if (step(guide.detour * turn)) return;
+		}
+		guide.stuckSeconds += seconds;
+		if (guide.stuckSeconds > 0.5) {
+			guide.stuckSeconds = 0;
+			guide.detour = -guide.detour;
+		}
+	}
+
+	// The map opens above the guide once a computer has unlocked it.
+	void updateGuideProjection(double seconds)
+	{
+		auto& projection = g_guideProjection;
+		auto& picture = projection.picture;
+		const auto* robot = g_sceneSprites.get(g_companion.index);
+		if (!robot || !g_player || !theWorldMap) {
+			picture = {};
+			return;
+		}
+		const auto cell = static_cast<double>(theWorldMap->getCellDx());
+		const auto player = g_player->getPosition();
+		const WorldMap::Point2d here{ robot->x, robot->y };
+		const auto dx = here.first - player.first, dy = here.second - player.second;
+		const auto away = std::hypot(dx, dy) / cell;
+		const bool shows = projection.wanted && g_openGLRenderer && g_playerKit.mapUnlocked && robot->visible && g_playerLife.alive()
+			&& !g_gameCompleted && !g_lifts.ride() && away > 0.25 && away < 3.5
+			&& !theWorldMap->blocksLineOfSight(player, here) && !nearbyThreat(player);
+		// A corner or a step aside does not make it flicker.
+		projection.steadySeconds = std::clamp(projection.steadySeconds + (shows ? seconds : -seconds), 0.0, 0.5);
+		const bool opening = shows ? projection.steadySeconds > 0.2 : projection.wanted && projection.steadySeconds > 0;
+		picture.opacity = std::clamp(picture.opacity + (opening ? 3.0 : -5.0) * seconds, 0.0, 1.0);
+		if (picture.opacity <= 0) {
+			picture.image = nullptr;
+			projection.repaint = 0;
+			return;
+		}
+
+		const auto heading = rayToRadians(*g_player, g_player->getAlpha() + g_player->degHalfVisual());
+		const WorldMap::Point2d right{ -std::sin(heading), std::cos(heading) };
+		// Smaller when it is close. It opens upward from the lens.
+		const auto width = std::clamp(0.4 * away, 0.2, 0.5) * cell * (0.3 + 0.7 * picture.opacity);
+		// Beside a wall, the picture moves toward the middle of the room.
+		const auto fits = [&](double shift) {
+			for (const double edge : { -0.5, 0.5 }) {
+				const auto offset = shift * cell + edge * width;
+				if (theWorldMap->blocksMovement(here, { here.first + offset * right.first, here.second + offset * right.second }, 0.02 * cell))
+					return false;
+			}
+			return true;
+		};
+		double shift = 0;
+		for (const double candidate : { 0.0, 0.07, -0.07, 0.14, -0.14, 0.2, -0.2 }) {
+			if (!fits(candidate)) continue;
+			shift = candidate;
+			break;
+		}
+		projection.shift += (shift - projection.shift) * (std::min)(1.0, 8 * seconds);
+		picture.x = here.first + projection.shift * cell * right.first;
+		picture.y = here.second + projection.shift * cell * right.second;
+		picture.width = width;
+		picture.height = width * kHologramHeight / kHologramWidth;
+		picture.bottom = theWorldMap->groundHeightAt(here.first, here.second) + robot->verticalOffset + 0.8 * robot->scale;
+
+		const auto angle = std::remainder(std::atan2(dy, dx) - heading, 2 * kPi);
+		projection.lookedAway = std::abs(angle) < 0.5 ? 0 : projection.lookedAway + seconds;
+
+		projection.clock += seconds;
+		projection.repaint -= seconds;
+		if (projection.repaint <= 0) {
+			projection.repaint = 1.0 / 20;
+			paintMapHologram(projection.image, currentMinimapView(), g_companion.route, projection.clock);
+		}
+		picture.image = &projection.image;
+	}
+
+	void toggleGuideProjection()
+	{
+		if (!g_openGLRenderer || g_companion.index == kInvalidSpriteIndex || !g_playerLife.alive() || g_gameCompleted) return;
+		if (!g_playerKit.mapUnlocked) {
+			pushEventMessage("Find a computer to unlock the map");
+			return;
+		}
+		g_guideProjection.wanted = !g_guideProjection.wanted;
+		g_guideTips.hologram = true;
+	}
+
+	// The corner map returns while the player fights or looks elsewhere.
+	bool mapIsProjected()
+	{
+		const auto& picture = g_guideProjection.picture;
+		return picture.image && picture.opacity > 0.5 && g_guideProjection.lookedAway < 0.25;
 	}
 
 	std::string guideDirection()
@@ -2570,6 +2786,7 @@ namespace {
 		const bool guided = !g_companion.label.empty();
 		return {
 			.minimap = currentMinimapView(),
+			.mapProjected = mapIsProjected(),
 			.life = g_playerLife,
 			.arsenal = g_arsenal,
 			.events = g_eventLog,
@@ -3113,6 +3330,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 {
 	g_combat.clear();
 	g_companion = {};
+	g_guideProjection.picture = {};
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
 		g_guideTips = {};
@@ -4122,6 +4340,7 @@ void UpdateActors(double deltaSeconds)
 		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));
 	updatePlayerPickups();
 	if (g_playerLife.alive()) updateCompanion(deltaSeconds);
+	updateGuideProjection(deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
 	g_playerLife.updateDamageFlash(deltaSeconds);
 	if (g_playerLife.alive()
@@ -4418,7 +4637,8 @@ void Render3DEnvironment() {
 			*theWorldMap,
 			g_sceneSprites.all(),
 			g_landingIntro ? nullptr : g_arsenal.active(),
-			std::span(poses).first(poseCount)
+			std::span(poses).first(poseCount),
+			!g_landingIntro && g_guideProjection.picture.image ? &g_guideProjection.picture : nullptr
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.
@@ -4813,6 +5033,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 		switch (wParam) {
+		case 'M':
+			if ((HIWORD(lParam) & KF_REPEAT) == 0 && !g_completionSummary.enteringName) {
+				toggleGuideProjection();
+			}
+			return 0L;
+
 		case VK_F4:
 			if (g_openGLRenderer && theWorldMap && theWorldMap->solarSkyMask()
 				&& (HIWORD(lParam) & KF_REPEAT) == 0) {

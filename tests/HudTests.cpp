@@ -2,6 +2,7 @@
 #include "Combat.h"
 #include "Hud.h"
 #include "Lifts.h"
+#include "MapHologram.h"
 #include "Pickups.h"
 #include "Player.h"
 #include "PlayerLife.h"
@@ -69,6 +70,7 @@ struct HudTests : ::testing::Test {
         canvas = {};
         drawHud(canvas, canvas.viewport, {
             .minimap = { map, player, sprites, combat, kit, lifts, layer },
+            .mapProjected = mapProjected,
             .life = life,
             .arsenal = arsenal,
             .events = events,
@@ -90,6 +92,7 @@ struct HudTests : ::testing::Test {
     Lifts lifts;
     EventLog events;
     std::string layer = "a";
+    bool mapProjected = false;
     RecordingCanvas canvas;
 };
 
@@ -106,6 +109,48 @@ TEST_F(HudTests, ShowsTheStateOfThePlayer)
     kit.mapUnlocked = true;
     draw();
     EXPECT_TRUE(canvas.shows("N"));
+}
+
+TEST_F(HudTests, TheCornerMapGivesWayToTheHologram)
+{
+    kit.mapUnlocked = true;
+    mapProjected = true;
+    draw();
+    EXPECT_FALSE(canvas.shows("N"));
+    EXPECT_TRUE(canvas.shows("TIME 08:30"));
+}
+
+TEST_F(HudTests, TheHologramShowsTheWayAndOnlyWhatTheComputersUnlocked)
+{
+    const auto paint = [this](const std::vector<std::pair<double, double>>& route) {
+        Texture image;
+        paintMapHologram(image, { map, player, sprites, combat, kit, lifts, layer }, route, 0.5);
+        return image;
+    };
+    const auto differs = [](const Texture& a, const Texture& b, double x, double y) {
+        // Cells are 64 units and the map has four of them.
+        const auto column = static_cast<std::uint32_t>(14 + x / 256 * (kHologramWidth - 28));
+        const auto row = static_cast<std::uint32_t>(14 + y / 256 * (kHologramWidth - 28));
+        return a.getPixel(column, row) != b.getPixel(column, row);
+    };
+    const auto plain = paint({});
+    EXPECT_EQ(kHologramWidth, static_cast<int>(plain.width()));
+    EXPECT_EQ(kHologramHeight, static_cast<int>(plain.height()));
+    EXPECT_TRUE(plain.hasAlpha());
+    EXPECT_EQ(0u, plain.getPixel(0, kHologramHeight - 1) >> 24) << "Only the beam below the map.";
+
+    const auto guided = paint({ { 224, 96 }, { 224, 224 } });
+    EXPECT_TRUE(differs(plain, guided, 224, 224));
+    EXPECT_FALSE(differs(plain, guided, 32, 224));
+
+    Sprite sprite;
+    sprite.x = sprite.y = 160.0;
+    SpriteActor enemy;
+    enemy.spriteIndex = sprites.add(sprite);
+    combat.actors.push_back(enemy);
+    EXPECT_FALSE(differs(plain, paint({}), 160, 160));
+    kit.mapShowsActors = true;
+    EXPECT_TRUE(differs(plain, paint({}), 160, 160));
 }
 
 TEST_F(HudTests, TheMapShowsEnemiesOnlyWithTheRadar)

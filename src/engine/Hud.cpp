@@ -357,7 +357,7 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
 
     const auto& kit = view.minimap.kit;
     auto clockTop = top;
-    if (kit.mapUnlocked) {
+    if (kit.mapUnlocked && !view.mapProjected) {
         const auto size = std::min(panelWidth, std::clamp(height / 6, 90, 180));
         canvas.beginClip({ right - size, top, right, top + size });
         drawMinimap(canvas, right - size, top, size, view.minimap);

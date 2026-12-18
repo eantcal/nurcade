@@ -290,6 +290,7 @@ struct DrawResources {
     GLuint spriteBuffer = 0;
     GLuint riggedVertexArray = 0;
     std::array<GLuint, 2> riggedBuffers{};
+    GLuint hologramTexture = 0;
     GLuint weaponTexture = 0;
     std::shared_ptr<const Texture> weaponFrame;
     std::unordered_map<MapCell::TextureResourceKey, GpuTexture> textures;
@@ -382,6 +383,7 @@ struct DrawResources {
         gl.useProgram(0);
         clearTextures();
         glDeleteTextures(1, &weaponTexture);
+        glDeleteTextures(1, &hologramTexture);
         gl.deleteFramebuffers(1, &frameFramebuffer);
         gl.deleteRenderbuffers(1, &frameColor);
         gl.deleteFramebuffers(1, &worldFramebuffer);
@@ -559,6 +561,7 @@ uniform float cameraHeight;
 uniform int alphaMode;
 uniform int overlayMode;
 uniform bool translucentPass;
+uniform float hologram; // Opacity of a picture made of light. Zero for everything else.
 uniform vec3 colorKey;
 uniform int shadingDistance;
 uniform float brightness;
@@ -752,6 +755,11 @@ float distanceLight() {
 }
 
 void main() {
+    if (hologram > 0.0) {
+        color = texture(albedo, texcoord);
+        color.a *= hologram;
+        return;
+    }
     surfaceUv = modelMaterial.w > 2.5 ? texcoord * modelMaterial.z : texcoord;
     vec4 texel = texture(albedo, surfaceUv);
     if (alphaMode == 0) {
@@ -1124,6 +1132,7 @@ struct OpenGLRenderer::Impl {
     GLint colorKeyLocation = -1;
     GLint overlayModeLocation = -1;
     GLint translucentPassLocation = -1;
+    GLint hologramLocation = -1;
     GLint cameraXZLocation = -1;
     GLint cameraHeightLocation = -1;
     GLint modelMaterialLocation = -1;
@@ -1169,6 +1178,7 @@ struct OpenGLRenderer::Impl {
         colorKeyLocation = gl.getUniformLocation(worldProgram, "colorKey");
         overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
         translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
+        hologramLocation = gl.getUniformLocation(worldProgram, "hologram");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
         cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
@@ -1192,7 +1202,7 @@ struct OpenGLRenderer::Impl {
         const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMap");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
-            || overlayModeLocation < 0 || translucentPassLocation < 0 || overlayLocation < 0
+            || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
             || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
@@ -1884,6 +1894,49 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
+    void drawHologram(const RenderSceneView& scene, std::pair<float, float> heading)
+    {
+        const auto* hologram = scene.hologram;
+        if (!hologram || !hologram->image || hologram->image->empty() || hologram->opacity <= 0.0) {
+            return;
+        }
+        if (!resources.hologramTexture) {
+            glGenTextures(1, &resources.hologramTexture);
+        }
+        const auto& image = *hologram->image;
+        glBindTexture(GL_TEXTURE_2D, resources.hologramTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, kClampToEdge);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width(), image.height(), 0,
+            kBgra, GL_UNSIGNED_BYTE, image.pixels());
+        gl.bindSampler(0, 0);
+
+        const auto [forwardX, forwardZ] = heading;
+        const auto x = static_cast<float>(hologram->x);
+        const auto z = static_cast<float>(hologram->y);
+        const auto bottom = static_cast<float>(hologram->bottom);
+        const auto top = bottom + static_cast<float>(hologram->height);
+        const auto rightX = -forwardZ * static_cast<float>(hologram->width) * 0.5f;
+        const auto rightZ = forwardX * static_cast<float>(hologram->width) * 0.5f;
+        const Billboard corners{{
+            { x - rightX, bottom, z - rightZ, 0, 1 },
+            { x + rightX, bottom, z + rightZ, 1, 1 },
+            { x - rightX, top,    z - rightZ, 0, 0 },
+            { x + rightX, top,    z + rightZ, 1, 0 },
+        }};
+        gl.uniform1f(hologramLocation, static_cast<float>(std::min(hologram->opacity, 1.0)));
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        bindSpriteBuffers();
+        drawBillboard(corners);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        gl.uniform1f(hologramLocation, 0.0f);
+    }
+
     const FrameBuffer& render(const RenderSceneView& scene, int width, int height,
         OpenGLLighting lighting, OpenGLProjection mode)
     {
@@ -1997,6 +2050,7 @@ struct OpenGLRenderer::Impl {
         drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        drawHologram(scene, heading);
         gl.bindSampler(0, 0);
         resources.resolveWorldTarget();
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);

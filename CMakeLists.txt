@@ -52,6 +52,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Combat.cpp
     src/engine/Hud.cpp
     src/engine/Lifts.cpp
+    src/engine/MapHologram.cpp
     src/engine/Mission.cpp
     src/engine/Pickups.cpp
     src/engine/Player.cpp
@@ -80,9 +81,12 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/EventText.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
+    src/engine/GuideRoute.h
+    src/engine/GuideYield.h
     src/engine/HudCanvas.h
     src/engine/JsonFields.h
     src/engine/Lifts.h
+    src/engine/MapHologram.h
     src/engine/Mission.h
     src/engine/Pickups.h
     src/engine/Player.h

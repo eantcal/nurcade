@@ -43,7 +43,8 @@ struct GuideLift {
     }
 
     static constexpr double laneOffset = 0.32;
-    Point seat(double sign) const { return outside(0.28, laneOffset * sign); }
+    static constexpr double seatDepth = 0.28; // Negative at the back.
+    Point seat(double sign, double depth = seatDepth) const { return outside(depth, laneOffset * sign); }
     bool readyToDepart(Point guide) const {
         return contains(guide) && forward(guide) <= 0.38;
     }

@@ -63,6 +63,7 @@ struct MinimapView {
 
 struct HudView {
     MinimapView minimap; // Drawn when the player has found the map.
+    bool mapProjected = false; // The guide shows it instead.
     const PlayerLife& life;
     const Arsenal& arsenal;
     const EventLog& events;
