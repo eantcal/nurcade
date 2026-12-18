@@ -115,6 +115,15 @@ public static class WorldJsonDocumentService
         }
 
         foreach (var (id, texture) in document.Textures) {
+            if (texture.SurfaceMaterial is { } surface && (document.Version != 3 || texture.WallMaterial != null || surface.Repeat is < 1 or > 8
+                || !IsOptionalMaterialTexture(document, id) || surface.NormalTexture is null || surface.ArmTexture is null
+                || !IsOptionalMaterialTexture(document, surface.NormalTexture)
+                || !IsOptionalMaterialTexture(document, surface.ArmTexture)
+                || string.Equals(surface.NormalTexture, surface.ArmTexture, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, surface.NormalTexture, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, surface.ArmTexture, StringComparison.OrdinalIgnoreCase))) {
+                errors.Add($"Invalid v3 surface material for texture {id}.");
+            }
             if (texture.WallMaterial is { } finish && (document.Version != 3
                 || finish.Roughness is < 0.07 or > 1 || finish.Relief is < 0 or > 2
                 || finish.Panels is < 0 or > 32)) {

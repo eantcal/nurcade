@@ -133,6 +133,16 @@ static Color alphaBlendOver(Color base, Color overlay, uint8_t alpha) noexcept
 		255);
 }
 
+// Images larger than a cell still cover exactly one cell.
+static Color panelPixel(const Texture& texture, int x, int y, int cellDx, int cellDy) noexcept
+{
+	const auto fit = [](int position, int cell, uint32_t size) {
+		const auto offset = static_cast<uint32_t>(position % cell);
+		return size > static_cast<uint32_t>(cell) ? offset * size / static_cast<uint32_t>(cell) : offset;
+	};
+	return texture.getPixel(fit(x, cellDx, texture.width()), fit(y, cellDy, texture.height()));
+}
+
 static Color overlayWallPixel(
 	Color base,
 	const Texture* overlayTexture,
@@ -530,7 +540,7 @@ shadingStretchBtl(
 	}
 
 	while (yd < max_yd && ys < height_source) {
-		Color c = texture->getPixel(xSrc % widthSrc, int(ys) % height_source);
+		Color c = panelPixel(*texture, xSrc, int(ys), widthSrc, height_source);
 		c = overlayWallPixel(
 			c,
 			overlayTexture,
@@ -594,7 +604,7 @@ transpShadingStretchBtl(
 	}
 
 	while (yd < max_yd && ys < height_source) {
-		Color c = texture->getPixel(xSrc % widthSrc, int(ys) /*% height_source*/);
+		Color c = panelPixel(*texture, xSrc, int(ys), widthSrc, height_source);
 		bool becameOpaque = false;
 		const auto baseIsTransparent = isTransparentTexturePixel(
 			*texture,
@@ -1297,7 +1307,7 @@ renderToFrameBuffer(
 
 				const double shadingAttr = m_ceilFloorShadingPar / double(distToPtOnCeiling);
 
-				const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
+				const Color c = panelPixel(*texture, xPicture, yPicture, cellDx, cellDy);
 				const auto depthIndex = static_cast<size_t>(ceilRay)
 					* static_cast<size_t>(camera.getXProjRes())
 					+ static_cast<size_t>(ray);
@@ -1353,7 +1363,7 @@ renderToFrameBuffer(
 				}
 
 				const double shadingAttr = m_ceilFloorShadingPar / double(distToPtOnCeiling);
-				const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
+				const Color c = panelPixel(*texture, xPicture, yPicture, cellDx, cellDy);
 
 				const int y = camera.getSlope() + camera.getYProjRes() - floorRay;
 				const auto depthIndex = static_cast<size_t>(y)
@@ -1473,7 +1483,7 @@ renderToFrameBuffer(
 								}
 
 								const double shadingC = m_ceilFloorShadingPar / double(distToPtOnCeiling);
-								const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
+								const Color c = panelPixel(*texture, xPicture, yPicture, cellDx, cellDy);
 								const auto depthIndex = static_cast<size_t>(ceilRay)
 									* static_cast<size_t>(camera.getXProjRes())
 									+ static_cast<size_t>(ray);
@@ -1538,7 +1548,7 @@ renderToFrameBuffer(
 							if (!texture) continue;
 
 							const double shadingC = m_ceilFloorShadingPar / double(distToPtOnCeiling);
-							const Color c = texture->getPixel(xPicture % cellDx, yPicture % cellDy);
+							const Color c = panelPixel(*texture, xPicture, yPicture, cellDx, cellDy);
 							const auto depthIndex = static_cast<size_t>(ceilRay)
 								* static_cast<size_t>(camera.getXProjRes())
 								+ static_cast<size_t>(ray);

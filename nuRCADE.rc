@@ -70,6 +70,11 @@ BEGIN
             MENUITEM "&Ray caster",              ID_VIEW_RENDERER_SOFTWARE, CHECKED
             MENUITEM "&OpenGL",                  ID_VIEW_RENDERER_OPENGL
         END
+        POPUP "&Quality"
+        BEGIN
+            MENUITEM "&High (display resolution)",  ID_VIEW_QUALITY_HIGH, CHECKED
+            MENUITEM "&Fast (up to 1080p)",         ID_VIEW_QUALITY_FAST
+        END
         POPUP "&Projection window"
         BEGIN
             MENUITEM "&75%",                     ID_VIEW_PROJECTION_75

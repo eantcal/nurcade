@@ -104,8 +104,18 @@ foreach ($spriteSet in $riggedEnemies.Keys) {
 }
 $modelEntries = @($layout.assets) + @($layout.characterAssets) + @($layout.lightingAssets)
 $entries = @($layout.assets) + @($layout.textures) + @($layout.characterAssets) + @($layout.characterTextures) + @($layout.lightingAssets)
-foreach ($finish in 'panel','lockers','epoxy','ceiling','worn','blue','ochre','medical') {
+foreach ($finish in 'lockers','blue','ochre','medical') {
     $entries += @{ name = "Armory $finish"; id = "armory-$finish" }
+}
+# Poly Haven scans and how many times each repeats across a 3 m cell.
+$scans = [ordered]@{
+    concrete_wall_001 = 1; worn_tile_floor = 1
+    factory_brick = 2; rusty_metal_grid = 1; rusty_metal_04 = 1; corrugated_iron_02 = 1
+}
+foreach ($scan in $scans.Keys) {
+    foreach ($channel in 'diff','nor_gl','arm') {
+        $entries += @{ name = "$scan $channel"; id = "${scan}_${channel}_1k" }
+    }
 }
 $textureIds = @(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
     Where-Object { !$world.textures.ContainsKey($_) } | Select-Object -First $entries.Count)
@@ -119,17 +129,24 @@ for ($index = 0; $index -lt $entries.Count; ++$index) {
     $entry = $entries[$index]
     $textureId = $textureIds[$index]
     $textureFile = "$($entry.id).png"
+    if (!(Test-Path -LiteralPath (Join-Path $fixtures $textureFile))) { $textureFile = "$($entry.id).jpg" }
     $textureKeys[$entry.id] = $textureId
     Copy-Item -LiteralPath (Join-Path $fixtures $textureFile) -Destination (Join-Path $textureDirectory.FullName $textureFile)
     $world.textures[$textureId] = @{ name = $entry.name; file = "props/$textureFile" }
 }
 
+foreach ($scan in $scans.Keys) {
+    $world.textures[$textureKeys["${scan}_diff_1k"]].surfaceMaterial = @{
+        normalTexture = $textureKeys["${scan}_nor_gl_1k"]
+        armTexture = $textureKeys["${scan}_arm_1k"]
+        repeat = $scans[$scan]
+    }
+}
+
 # Painted surfaces are dielectric. Roughness, relief strength and panel count
 # drive the renderer's packed tangent-normal and roughness texture.
 $finishes = @{
-    panel   = @(0.48, 0.65, 4)
     lockers = @(0.32, 1.35, 3)
-    worn    = @(0.72, 0.95, 4)
     blue    = @(0.55, 1.10, 4)
     ochre   = @(0.59, 1.20, 4)
     medical = @(0.62, 1.00, 4)

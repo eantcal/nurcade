@@ -256,10 +256,13 @@ public sealed class WorldBackgroundMusic
     public int VolumePercent { get; set; } = 80;
 }
 
+public sealed record WorldSurfaceMaterial(string NormalTexture, string ArmTexture, int Repeat = 1);
+
 public sealed record WorldWallMaterial(double Roughness, double Relief, int Panels);
 
 public sealed class WorldTextureDefinition
 {
+    public WorldSurfaceMaterial? SurfaceMaterial { get; set; }
     public WorldWallMaterial? WallMaterial { get; set; }
     public string Name { get; set; } = string.Empty;
     public string File { get; set; } = string.Empty;

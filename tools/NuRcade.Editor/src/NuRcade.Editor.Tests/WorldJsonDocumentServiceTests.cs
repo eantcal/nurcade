@@ -424,6 +424,26 @@ public sealed class WorldJsonDocumentServiceTests
             out var parsed, out var issues), string.Join(Environment.NewLine, issues));
         Assert.AreEqual(finish, LegacyWorldConverter.ToEditorMap(parsed!).WallMaterials[1]);
         Assert.IsNull(LegacyWorldConverter.FromEditorMap(map, exportVersion2: true).Textures["01"].WallMaterial);
+
+        map.WallMaterials.Clear();
+        map.TextureMap[2] = "normal.png";
+        map.TextureMap[3] = "arm.jpg";
+        var scan = new WorldSurfaceMaterial("02", "03", 2);
+        map.SurfaceMaterials[1] = scan;
+        var scanned = LegacyWorldConverter.FromEditorMap(map);
+        Assert.AreEqual(3, scanned.Version);
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(WorldJsonDocumentService.Serialize(scanned),
+            out var roundTrip, out var diagnostics), string.Join(Environment.NewLine, diagnostics));
+        Assert.AreEqual(scan, LegacyWorldConverter.ToEditorMap(roundTrip!).SurfaceMaterials[1]);
+        Assert.IsNull(LegacyWorldConverter.FromEditorMap(map, exportVersion2: true).Textures["01"].SurfaceMaterial);
+        Assert.AreEqual("arm.jpg", roundTrip!.Textures["03"].File);
+        scanned.Textures["01"].SurfaceMaterial = scan with { Repeat = 9 };
+        Assert.IsFalse(WorldJsonDocumentService.TryParseAndValidate(WorldJsonDocumentService.Serialize(scanned),
+            out _, out _));
+        scanned.Textures["01"].SurfaceMaterial = scan;
+        scanned.Textures.Remove("03");
+        Assert.IsFalse(WorldJsonDocumentService.TryParseAndValidate(WorldJsonDocumentService.Serialize(scanned),
+            out _, out _));
     }
 
     [TestMethod]

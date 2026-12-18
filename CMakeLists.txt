@@ -377,6 +377,7 @@ if(NURCADE_PWSH)
     set(NURCADE_COASTAL_WORLD "${NURCADE_COASTAL_DIR}/coastal.world.json")
     file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.jpg"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
     add_custom_command(
         OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/demo.world.json"
@@ -536,6 +537,7 @@ install(DIRECTORY res/
         PATTERN "*.json"
         PATTERN "*.md"
         PATTERN "*.bmp"
+        PATTERN "*.jpg"
         PATTERN "*.png"
         PATTERN "*.mp3"
         PATTERN "*.ogg"

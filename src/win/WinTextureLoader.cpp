@@ -172,7 +172,7 @@ std::shared_ptr<Texture> loadTextureFromFile(
         widePath.c_str(),
         nullptr,
         GENERIC_READ,
-        WICDecodeMetadataCacheOnLoad,
+        WICDecodeMetadataCacheOnDemand, // Unused metadata must not reject a readable image.
         &decoder.ptr);
     if (FAILED(hr) || !decoder) {
         return {};

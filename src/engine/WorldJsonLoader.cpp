@@ -1074,6 +1074,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 	// Texture mapping (textureKey hex -> file name without .bmp)
 	auto& textureList = target.getTextureList();
 	textureList.clear();
+	std::map<MapCell::TextureResourceKey, SurfaceMaterial> surfaceMaterials;
 	std::map<MapCell::TextureResourceKey, WallMaterial> wallMaterials;
 	std::array<FootstepMaterial, 256> footstepMaterials;
 	footstepMaterials.fill(FootstepMaterial::Stone);
@@ -1104,6 +1105,19 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 					wallMaterials[textureKey] = { static_cast<float>(roughness), static_cast<float>(relief), static_cast<int>(panels) };
 				}
 			}
+			if (const auto it = entry.value().find("surfaceMaterial"); it != entry.value().end() && !it->is_null()) {
+				SurfaceMaterial finish{};
+				const auto repeat = it->is_object() && it->contains("repeat") && !(*it)["repeat"].is_number_integer()
+					? 0.0 : readDouble(*it, "repeat", 1.0);
+				if (repeat < 1.0 || repeat > 8.0 || result.version != 3 || !it->is_object() || wallMaterials.contains(textureKey)
+					|| !tryParseHexByte(readString(*it, "normalTexture", {}), finish.normalTexture)
+					|| !tryParseHexByte(readString(*it, "armTexture", {}), finish.armTexture)) {
+					result.errors.push_back("Invalid v3 surface material for texture " + key + ".");
+					return result;
+				}
+				finish.repeat = static_cast<int>(repeat);
+				surfaceMaterials[textureKey] = finish;
+			}
 			textureList[key] = normalizeTextureResource(std::move(resolved));
 		}
 	}
@@ -1128,6 +1142,16 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				return !item.second.empty() && tryParseHexByte(item.first, key) && key == texture;
 			});
 	};
+
+	// Resolve references only after all texture entries have been loaded.
+	for (const auto& [key, finish] : surfaceMaterials) {
+		if (!isMappedOpaqueTexture(key) || !isMappedOpaqueTexture(finish.normalTexture)
+			|| !isMappedOpaqueTexture(finish.armTexture) || finish.normalTexture == finish.armTexture
+			|| key == finish.normalTexture || key == finish.armTexture) {
+			result.errors.push_back("Surface material needs distinct diffuse, normal and ARM textures.");
+			return result;
+		}
+	}
 
 	const bool panorama360 = readBool(worldNode, "panorama360", false);
 	MapCell::TextureKey solarSkyMask{};
@@ -1618,6 +1642,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			target.setBlockId(row, column, blockIds[row][column]);
 		}
 	}
+	target.setSurfaceMaterials(std::move(surfaceMaterials));
 	target.setWallMaterials(std::move(wallMaterials));
 	target.setModels(std::move(models));
 	target.setSpriteModels(std::move(spriteModels));

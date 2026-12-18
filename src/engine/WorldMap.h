@@ -43,6 +43,12 @@ struct WorldModelVertex {
 	std::array<float, 2> uv;
 };
 
+struct SurfaceMaterial {
+	MapCell::TextureKey normalTexture;
+	MapCell::TextureKey armTexture;
+	int repeat = 1; // Images per cell. Keeps bricks and panels at their natural size.
+};
+
 struct WallMaterial {
 	float roughness;
 	float relief;
@@ -389,6 +395,22 @@ public:
 		return m_playerInteriorOverride;
 	}
 
+	const SurfaceMaterial* surfaceMaterial(MapCell::TextureResourceKey key) const noexcept {
+		const auto it = m_surfaceMaterials.find(key);
+		return it == m_surfaceMaterials.end() ? nullptr : &it->second;
+	}
+
+	bool usesSurfaceTexture(MapCell::TextureResourceKey key) const noexcept {
+		return surfaceMaterial(key) || std::any_of(m_surfaceMaterials.begin(), m_surfaceMaterials.end(),
+			[key](const auto& entry) {
+				return entry.second.normalTexture == key || entry.second.armTexture == key;
+			});
+	}
+
+	void setSurfaceMaterials(std::map<MapCell::TextureResourceKey, SurfaceMaterial> materials) {
+		m_surfaceMaterials = std::move(materials);
+	}
+
 	const WallMaterial* wallMaterial(MapCell::TextureResourceKey key) const noexcept {
 		const auto it = m_wallMaterials.find(key);
 		return it == m_wallMaterials.end() ? nullptr : &it->second;
@@ -556,6 +578,7 @@ private:
 		std::vector<std::shared_ptr<Texture>>(256);
 
 	TextureList m_textureList;
+	std::map<MapCell::TextureResourceKey, SurfaceMaterial> m_surfaceMaterials;
 	std::map<MapCell::TextureResourceKey, WallMaterial> m_wallMaterials;
 
 	nu::rcade::BlockDefinition m_blocks[256]{};

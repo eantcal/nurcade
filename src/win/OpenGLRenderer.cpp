@@ -49,6 +49,11 @@ constexpr GLenum kStreamDraw = 0x88E0;
 constexpr GLenum kBgra = 0x80E1;
 constexpr GLenum kFramebuffer = 0x8D40;
 constexpr GLenum kRenderbuffer = 0x8D41;
+constexpr GLenum kReadFramebuffer = 0x8CA8;
+constexpr GLenum kDrawFramebuffer = 0x8CA9;
+constexpr GLenum kMaxSamples = 0x8D57;
+constexpr GLenum kTextureMaxAnisotropy = 0x84FE;
+constexpr GLenum kMaxTextureMaxAnisotropy = 0x84FF;
 constexpr GLenum kColorAttachment = 0x8CE0;
 constexpr GLenum kDepthAttachment = 0x8D00;
 constexpr GLenum kDepthComponent24 = 0x81A6;
@@ -264,6 +269,15 @@ struct OpenGLFunctions {
     GlProc<void, GLenum> generateMipmap = loadGlProc<decltype(generateMipmap)>("glGenerateMipmap");
     GlProc<void, GLenum, GLenum, GLenum, GLenum> blendFuncSeparate =
         loadGlProc<decltype(blendFuncSeparate)>("glBlendFuncSeparate");
+    GlProc<void, GLenum, GLsizei, GLenum, GLsizei, GLsizei> renderbufferStorageMultisample =
+        loadGlProc<decltype(renderbufferStorageMultisample)>("glRenderbufferStorageMultisample");
+    GlProc<void, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum> blitFramebuffer =
+        loadGlProc<decltype(blitFramebuffer)>("glBlitFramebuffer");
+    GlProc<void, GLsizei, GLuint*> genSamplers = loadGlProc<decltype(genSamplers)>("glGenSamplers");
+    GlProc<void, GLsizei, const GLuint*> deleteSamplers = loadGlProc<decltype(deleteSamplers)>("glDeleteSamplers");
+    GlProc<void, GLuint, GLenum, GLint> samplerParameteri =
+        loadGlProc<decltype(samplerParameteri)>("glSamplerParameteri");
+    GlProc<void, GLuint, GLuint> bindSampler = loadGlProc<decltype(bindSampler)>("glBindSampler");
 };
 
 struct GpuTexture {
@@ -369,6 +383,11 @@ struct DrawResources {
     GLuint worldDepth = 0;
     int targetWidth = 0;
     int targetHeight = 0;
+    // The world is drawn here first when antialiasing, then resolved into worldColor.
+    GLuint multisampleFramebuffer = 0;
+    std::array<GLuint, 2> multisampleBuffers{}; // Color and depth.
+    int targetSamples = 0;
+    GLuint surfaceSampler = 0;
     GLuint vertexArray = 0;
     std::array<GLuint, 2> buffers{};
     GLuint spriteVertexArray = 0;
@@ -388,12 +407,26 @@ struct DrawResources {
         textures.clear();
     }
 
-    void bindWorldTarget(int width, int height)
+    void bindWorldTarget(int width, int height, int samples)
     {
-        gl.bindFramebuffer(kFramebuffer, worldFramebuffer);
-        if (width == targetWidth && height == targetHeight) {
+        const bool resized = width != targetWidth || height != targetHeight;
+        if (samples > 1 && (resized || samples != targetSamples)) {
+            const std::array<GLenum, 2> formats{ GL_RGBA8, kDepthComponent24 };
+            for (std::size_t index = 0; index < formats.size(); ++index) {
+                gl.bindRenderbuffer(kRenderbuffer, multisampleBuffers[index]);
+                gl.renderbufferStorageMultisample(kRenderbuffer, samples, formats[index], width, height);
+            }
+            gl.bindFramebuffer(kFramebuffer, multisampleFramebuffer);
+            if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+                throw std::runtime_error("Could not allocate the OpenGL antialiasing framebuffer.");
+            }
+        }
+        targetSamples = samples;
+        if (!resized) {
+            gl.bindFramebuffer(kFramebuffer, samples > 1 ? multisampleFramebuffer : worldFramebuffer);
             return;
         }
+        gl.bindFramebuffer(kFramebuffer, worldFramebuffer);
         glBindTexture(GL_TEXTURE_2D, worldColor);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         gl.bindRenderbuffer(kRenderbuffer, worldDepth);
@@ -403,6 +436,17 @@ struct DrawResources {
         }
         targetWidth = width;
         targetHeight = height;
+        gl.bindFramebuffer(kFramebuffer, samples > 1 ? multisampleFramebuffer : worldFramebuffer);
+    }
+
+    void resolveWorldTarget() const
+    {
+        if (targetSamples > 1) {
+            gl.bindFramebuffer(kReadFramebuffer, multisampleFramebuffer);
+            gl.bindFramebuffer(kDrawFramebuffer, worldFramebuffer);
+            gl.blitFramebuffer(0, 0, targetWidth, targetHeight, 0, 0, targetWidth, targetHeight,
+                GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
     }
 
     void bindWeaponTexture(const std::shared_ptr<const Texture>& texture)
@@ -437,6 +481,9 @@ struct DrawResources {
         clearTextures();
         glDeleteTextures(1, &weaponTexture);
         gl.deleteFramebuffers(1, &worldFramebuffer);
+        gl.deleteFramebuffers(1, &multisampleFramebuffer);
+        gl.deleteRenderbuffers(static_cast<GLsizei>(multisampleBuffers.size()), multisampleBuffers.data());
+        gl.deleteSamplers(1, &surfaceSampler);
         gl.deleteRenderbuffers(1, &worldDepth);
         glDeleteTextures(1, &worldColor);
         gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
@@ -680,7 +727,10 @@ float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
     return lit / 9.0;
 }
 
-// modelMaterial.w selects no normals (0), glTF normals (1) or packed wall detail (2).
+vec2 surfaceUv; // Scanned surfaces can repeat inside a cell.
+
+// modelMaterial.w selects no normals (0), glTF normals (1), packed wall detail (2) or scanned OpenGL normals (3).
+// For scanned surfaces z also holds the number of repeats per cell.
 vec3 materialLight(vec3 base, out float cavity) {
     cavity = 1.0;
     if (modelMaterial.w < 1.5 && pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
@@ -703,26 +753,35 @@ vec3 materialLight(vec3 base, out float cavity) {
     if (pbr) {
         view = normalize(vec3(-cameraOffset.x, cameraHeight - worldPosition.y, -cameraOffset.y));
         if (modelMaterial.z > 0.0) {
-            vec3 packedProperties = texture(metallicRoughnessMap, texcoord).rgb;
+            vec3 packedProperties = texture(metallicRoughnessMap, surfaceUv).rgb;
             parameters *= packedProperties.bg;
             reflectionOcclusion = packedProperties.r;
+            if (modelMaterial.w > 2.5) cavity = packedProperties.r;
         }
         parameters.y = clamp(parameters.y, 0.07, 1.0);
         if (modelMaterial.w > 0.0) {
-            vec2 uvDx = dFdx(texcoord);
-            vec2 uvDy = dFdy(texcoord);
+            vec2 uvDx = dFdx(surfaceUv);
+            vec2 uvDy = dFdy(surfaceUv);
             float det = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
             if (abs(det) > 1.0e-9) {
                 vec3 tangent = normalize((dx * uvDy.y - dy * uvDx.y) * sign(det));
                 vec3 bitangent = cross(normal, tangent) * sign(det);
-                vec4 detail = textureGrad(normalMap, texcoord, uvDx, uvDy);
+                vec4 detail = textureGrad(normalMap, surfaceUv, uvDx, uvDy);
                 vec3 mapped = detail.rgb * 2.0 - 1.0;
-                if (modelMaterial.w > 1.5) {
+                if (modelMaterial.w > 2.5) {
+                    // Architectural UVs increase downward. OpenGL normal maps use +Y up.
+                    mapped.y = -mapped.y;
+                } else if (modelMaterial.w > 1.5) {
                     mapped.z = sqrt(max(0.0, 1.0 - dot(mapped.xy, mapped.xy)));
                     cavity = detail.b;
                     parameters.y = max(detail.a, 0.07);
                 }
+                vec3 geometric = normal;
                 normal = normalize(mat3(tangent, bitangent, normal) * mapped);
+                if (modelMaterial.w > 1.5) {
+                    // Ambient light arrives mostly from above, so relief shows away from lamps too.
+                    cavity *= clamp(1.0 + 0.9 * dot(normal - geometric, vec3(0.33, 0.84, 0.43)), 0.35, 1.6);
+                }
             }
         }
     }
@@ -789,7 +848,8 @@ float distanceLight() {
 }
 
 void main() {
-    vec4 texel = texture(albedo, texcoord);
+    surfaceUv = modelMaterial.w > 2.5 ? texcoord * modelMaterial.z : texcoord;
+    vec4 texel = texture(albedo, surfaceUv);
     if (alphaMode == 0) {
         texel.a = 1.0;
     } else if (alphaMode == 1) {
@@ -937,8 +997,10 @@ uniform float rayAngleStep;
 out vec4 color;
 )") + daylight::panoramaShader + R"(
 void main() {
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 frameSize = textureSize(worldColor, 0);
+    // Compose upside down. The presenters want the top row first and OpenGL reads the bottom row first.
+    vec2 point = vec2(gl_FragCoord.x, float(frameSize.y) - gl_FragCoord.y);
+    ivec2 pixel = ivec2(point);
     ivec2 screenPixel = ivec2(pixel.x, frameSize.y - 1 - pixel.y);
 
     int column = pixel.x;
@@ -952,8 +1014,8 @@ void main() {
 
     vec3 background = vec3(0.06, 0.08, 0.1);
     if (world.a < 1.0 && hasPanorama != 0 && panorama360) {
-        float screenX = 2.0 * gl_FragCoord.x / float(frameSize.x) - 1.0;
-        float screenY = 2.0 * gl_FragCoord.y / float(frameSize.y) - 1.0;
+        float screenX = 2.0 * point.x / float(frameSize.x) - 1.0;
+        float screenY = 2.0 * point.y / float(frameSize.y) - 1.0;
         float angle = panoramic ? atan(screenX / focalX)
             : firstRayAngle + rayAngleStep * float(pixel.x);
         float heading = float(rayOffset) * radiansPerRay - (panoramic ? 0.0 : firstRayAngle);
@@ -967,7 +1029,7 @@ void main() {
         int ray = pixel.x;
         int row = screenPixel.y;
         if (panoramic) {
-            float screenX = 2.0 * gl_FragCoord.x / float(frameSize.x) - 1.0;
+            float screenX = 2.0 * point.x / float(frameSize.x) - 1.0;
             ray = int(floor(atan(screenX / focalX) / radiansPerRay));
             row = screenPixel.y * projectionHeight / frameSize.y;
         }
@@ -1039,16 +1101,17 @@ const GpuTexture* loadWorldTexture(
     glGenTextures(1, &cached.name);
     glBindTexture(GL_TEXTURE_2D, cached.name);
     const bool spherical = (MapCell::isTransparentTexture(key) && map.panorama360()) || key == map.solarSkyMask();
-    const bool detailedModel = map.usesModelTexture(key) && std::max(texture->width(), texture->height()) > 512;
+    const bool mipmapped = map.usesSurfaceTexture(key)
+        || (map.usesModelTexture(key) && std::max(texture->width(), texture->height()) > 512);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-        detailedModel ? GL_LINEAR_MIPMAP_LINEAR : (spherical ? GL_LINEAR : GL_NEAREST));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, spherical || detailedModel ? GL_LINEAR : GL_NEAREST);
+        mipmapped ? GL_LINEAR_MIPMAP_LINEAR : (spherical ? GL_LINEAR : GL_NEAREST));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, spherical || mipmapped ? GL_LINEAR : GL_NEAREST);
     if (spherical) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
     }
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
         kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
-    if (detailedModel) {
+    if (!spherical) { // Opaque surfaces sample every image through surfaceSampler.
         resources.gl.generateMipmap(GL_TEXTURE_2D);
     }
     if (const auto* finish = map.wallMaterial(key)) {
@@ -1165,6 +1228,8 @@ struct OpenGLRenderer::Impl {
     GLint riggedLocation = -1;
     GLint bonesLocation = -1;
     bool pbrBound = false;
+    bool smoothSurfaces = false;
+    int antialiasing = 1;
     GLint shadingDistanceLocation = -1;
     GLint brightnessLocation = -1;
     GLint inverseDepthShadingLocation = -1;
@@ -1288,7 +1353,24 @@ struct OpenGLRenderer::Impl {
         gl.genRenderbuffers(1, &resources.worldDepth);
         gl.bindRenderbuffer(kRenderbuffer, resources.worldDepth);
         gl.framebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, resources.worldDepth);
+
+        gl.genFramebuffers(1, &resources.multisampleFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.multisampleFramebuffer);
+        gl.genRenderbuffers(static_cast<GLsizei>(resources.multisampleBuffers.size()), resources.multisampleBuffers.data());
+        for (const auto [attachment, index] : { std::pair{ kColorAttachment, 0 }, { kDepthAttachment, 1 } }) {
+            gl.bindRenderbuffer(kRenderbuffer, resources.multisampleBuffers[index]);
+            gl.framebufferRenderbuffer(kFramebuffer, attachment, kRenderbuffer, resources.multisampleBuffers[index]);
+        }
         gl.bindFramebuffer(kFramebuffer, 0);
+
+        gl.genSamplers(1, &resources.surfaceSampler);
+        gl.samplerParameteri(resources.surfaceSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        gl.samplerParameteri(resources.surfaceSampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        GLint anisotropy = 0; // Keeps floors sharp at grazing angles. Stays zero when unsupported.
+        glGetIntegerv(kMaxTextureMaxAnisotropy, &anisotropy);
+        if (glGetError() == GL_NO_ERROR && anisotropy > 1) {
+            gl.samplerParameteri(resources.surfaceSampler, kTextureMaxAnisotropy, std::min(anisotropy, 8));
+        }
 
         gl.genVertexArrays(1, &resources.vertexArray);
         gl.bindVertexArray(resources.vertexArray);
@@ -1681,6 +1763,8 @@ struct OpenGLRenderer::Impl {
             gl.activeTexture(kTexture0);
         }
         glBindTexture(GL_TEXTURE_2D, material.albedo);
+        // Color keys need exact texels, and cutouts and billboards stay crisp.
+        gl.bindSampler(0, smoothSurfaces && material.alphaMode == AlphaMode::Opaque ? resources.surfaceSampler : 0);
         gl.uniform1i(alphaModeLocation, static_cast<GLint>(material.alphaMode));
         gl.uniform1i(shadingDistanceLocation, static_cast<GLint>(material.shadingDistance));
         if (material.alphaMode == AlphaMode::ColorKey) {
@@ -1929,7 +2013,8 @@ struct OpenGLRenderer::Impl {
             gl.activeTexture(kTexture0);
         }
         const auto* activeSun = sun ? &*sun : nullptr;
-        resources.bindWorldTarget(width, height);
+        smoothSurfaces = mode == OpenGLProjection::Panoramic;
+        resources.bindWorldTarget(width, height, smoothSurfaces ? antialiasing : 1);
         gl.bindVertexArray(resources.vertexArray);
         glViewport(0, 0, width, height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1973,9 +2058,19 @@ struct OpenGLRenderer::Impl {
             auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             if (quad.modelIndex) {
                 applyModelMaterial(scene.map, *scene.map.getModels()[*quad.modelIndex].mesh, material, reflectionPanorama);
-            } else if (base->wallDetail && shadingDistance == ShadingDistance::Wall && !quad.cutout && !overlay) {
-                material.pbr = { 0.0f, 1.0f, 0.0f, 2.0f };
-                material.normal = base->wallDetail;
+            } else if (!quad.cutout && !overlay) {
+                if (const auto* finish = scene.map.surfaceMaterial(baseKey)) {
+                    const auto* normal = loadWorldTexture(resources, scene.map, finish->normalTexture);
+                    const auto* arm = loadWorldTexture(resources, scene.map, finish->armTexture);
+                    if (normal && arm) {
+                        material.pbr = { 1.0f, 1.0f, static_cast<GLfloat>(finish->repeat), 3.0f };
+                        material.normal = normal->name;
+                        material.metallicRoughness = arm->name;
+                    }
+                } else if (base->wallDetail && shadingDistance == ShadingDistance::Wall) {
+                    material.pbr = { 0.0f, 1.0f, 0.0f, 2.0f };
+                    material.normal = base->wallDetail;
+                }
             }
             bindMaterial(material);
             const auto* pose = findPose(scene, quad);
@@ -1994,6 +2089,8 @@ struct OpenGLRenderer::Impl {
         drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        gl.bindSampler(0, 0);
+        resources.resolveWorldTarget();
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);
 
         glReadBuffer(GL_BACK);
@@ -2002,15 +2099,6 @@ struct OpenGLRenderer::Impl {
         const auto error = glGetError();
         if (error != GL_NO_ERROR) {
             throw std::runtime_error("OpenGL drawing or readback failed (error " + std::to_string(error) + ").");
-        }
-
-        // OpenGL reads bottom-up. Both Windows presenters consume top-down frames.
-        auto* const pixels = frame.pixels();
-        const auto stride = static_cast<std::size_t>(width);
-        for (int y = 0; y < height / 2; ++y) {
-            auto* const top = pixels + y * stride;
-            auto* const bottom = pixels + (height - 1 - y) * stride;
-            std::swap_ranges(top, top + stride, bottom);
         }
         return frame;
     }
@@ -2026,6 +2114,14 @@ const FrameBuffer& OpenGLRenderer::render(const RenderSceneView& scene, int widt
     OpenGLLighting lighting, OpenGLProjection projection)
 {
     return m_impl->render(scene, width, height, lighting, projection);
+}
+
+void OpenGLRenderer::setAntialiasing(int samples)
+{
+    m_impl->context.activate();
+    GLint maximum = 1;
+    glGetIntegerv(kMaxSamples, &maximum);
+    m_impl->antialiasing = std::clamp(samples, 1, std::max(1, static_cast<int>(maximum)));
 }
 
 void OpenGLRenderer::invalidateWorld() noexcept

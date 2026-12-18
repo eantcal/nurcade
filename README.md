@@ -176,6 +176,10 @@ Use `--renderer=software` to select the classic renderer explicitly.
 During play, use **View → Renderer** to switch between the ray caster and
 OpenGL in the current session.
 
+OpenGL draws the 3D scene at display resolution with 4x antialiasing. On a slower
+computer, choose **View → Quality → Fast** or launch with `--quality=fast` to cap
+the scene at 1080 lines without antialiasing.
+
 The Windows player starts in borderless fullscreen. Press **Esc** to return
 to a window or launch with `--windowed`. The pointer reappears when moved and
 hides after 2.5 seconds of inactivity over the player.

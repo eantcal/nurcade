@@ -62,6 +62,7 @@ public static class TextureImporter
     public static bool IsSupportedTextureFile(string path)
     {
         return path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase);
     }
 

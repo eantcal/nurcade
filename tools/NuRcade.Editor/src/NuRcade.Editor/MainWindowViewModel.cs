@@ -2673,7 +2673,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         var worldDirectory = CurrentWorldDirectory();
         var dialog = new OpenFileDialog {
             Title = "Select default horizon image",
-            Filter = "Image files (*.png;*.bmp)|*.png;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
+            Filter = "Image files (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
             CheckFileExists = true,
             InitialDirectory = Directory.Exists(worldDirectory)
                 ? worldDirectory
@@ -2814,7 +2814,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
     private static bool HasSupportedImageExtension(string path)
     {
         return path.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ResolveImageRelativePath(string worldDirectory, string name)
@@ -5739,7 +5740,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
         var dialog = new OpenFileDialog {
             Title = "Add textures to the library",
-            Filter = "Image files (*.png;*.bmp)|*.png;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
+            Filter = "Image files (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = true
         };

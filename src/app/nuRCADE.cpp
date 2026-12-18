@@ -866,9 +866,14 @@ namespace {
 		return g_openGLRenderer ? RendererBackend::OpenGL : RendererBackend::Software;
 	}
 
+	// High draws the scene at display resolution with antialiasing. Fast caps it at 1080 lines.
+	enum class SceneQuality { High, Fast };
+	SceneQuality g_sceneQuality = SceneQuality::High;
+
 	std::unique_ptr<OpenGLRenderer> makeOpenGLRenderer()
 	{
 		auto renderer = std::make_unique<OpenGLRenderer>(SCALE);
+		renderer->setAntialiasing(g_sceneQuality == SceneQuality::High ? 4 : 1);
 		const auto driver = "nuRCADE OpenGL " + renderer->driverDescription() + "\n";
 		OutputDebugStringA(driver.c_str());
 		return renderer;
@@ -882,6 +887,11 @@ namespace {
 		if (const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd)) {
 			CheckMenuItem(menu, ID_VIEW_RENDERER_SOFTWARE, MF_BYCOMMAND | (openGL ? MF_UNCHECKED : MF_CHECKED));
 			CheckMenuItem(menu, ID_VIEW_RENDERER_OPENGL, MF_BYCOMMAND | (openGL ? MF_CHECKED : MF_UNCHECKED));
+			CheckMenuRadioItem(menu, ID_VIEW_QUALITY_HIGH, ID_VIEW_QUALITY_FAST,
+				g_sceneQuality == SceneQuality::High ? ID_VIEW_QUALITY_HIGH : ID_VIEW_QUALITY_FAST, MF_BYCOMMAND);
+			for (const UINT item : { ID_VIEW_QUALITY_HIGH, ID_VIEW_QUALITY_FAST }) {
+				EnableMenuItem(menu, item, MF_BYCOMMAND | (openGL ? MF_ENABLED : MF_GRAYED));
+			}
 			DrawMenuBar(g_hWnd);
 		}
 	}
@@ -917,6 +927,11 @@ namespace {
 			}
 			if (trimmed == "--renderer" || trimmed.starts_with("--renderer=")) {
 				options.rendererError = "Use --renderer=software or --renderer=opengl.";
+				continue;
+			}
+
+			if (trimmed == "--quality=high" || trimmed == "--quality=fast") {
+				g_sceneQuality = trimmed == "--quality=high" ? SceneQuality::High : SceneQuality::Fast;
 				continue;
 			}
 
@@ -6874,7 +6889,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		auto extension = image.substr(dot);
 		std::transform(extension.begin(), extension.end(), extension.begin(),
 			[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-		return extension == ".bmp" || extension == ".png";
+		return extension == ".bmp" || extension == ".png" || extension == ".jpg";
 		};
 
 	auto loadTextureRelative = [&assets, &worldDir, &hasImageExtension](const std::string& image,
@@ -6900,7 +6915,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	for (const auto& item : textureList) {
 		const auto key = stoi(item.first, 0, 16);
 		const bool nativeSize = (key == MapCell::TRANSPARENT_TEXTURE_KEY && worldMap->panorama360())
-			|| worldMap->usesModelTexture(key) || (key != 0 && key == worldMap->solarSkyMask());
+			|| worldMap->usesSurfaceTexture(key) || worldMap->usesModelTexture(key) || (key != 0 && key == worldMap->solarSkyMask());
 		const auto size = nativeSize ? 0 : CELL_SIZE;
 		worldMap->applyTextureToPanel(key, loadTextureRelative(item.second, size, size));
 	}
@@ -8768,8 +8783,9 @@ void Render3DEnvironment() {
 			std::span(poses).first(poseCount)
 		};
 		const auto renderBegin = Clock::now();
-		// Cap rasterization cost on high-resolution monitors. The HUD stays at client resolution.
-		const auto scale = panoramic ? (std::min)({ 1.0, 2560.0 / innerWidth, 1080.0 / innerHeight }) : 1.0;
+		// The HUD stays at client resolution.
+		const auto scale = panoramic && g_sceneQuality == SceneQuality::Fast
+			? (std::min)({ 1.0, 2560.0 / innerWidth, 1080.0 / innerHeight }) : 1.0;
 		const auto internalWidth = (std::max)(1, static_cast<int>(std::lround(innerWidth * scale)));
 		const auto internalHeight = (std::max)(1, static_cast<int>(std::lround(innerHeight * scale)));
 		const auto projection = panoramic ? OpenGLProjection::Panoramic : OpenGLProjection::Legacy;
@@ -8931,6 +8947,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case ID_VIEW_RENDERER_SOFTWARE:
 		case ID_VIEW_RENDERER_OPENGL:
 			g_requestedRenderer = wmId == ID_VIEW_RENDERER_OPENGL ? RendererBackend::OpenGL : RendererBackend::Software;
+			return 0L;
+
+		case ID_VIEW_QUALITY_HIGH:
+		case ID_VIEW_QUALITY_FAST:
+			g_sceneQuality = wmId == ID_VIEW_QUALITY_HIGH ? SceneQuality::High : SceneQuality::Fast;
+			if (g_openGLRenderer) {
+				g_openGLRenderer->setAntialiasing(g_sceneQuality == SceneQuality::High ? 4 : 1);
+			}
+			updateRendererMenuAndTitle();
 			return 0L;
 
 		case ID_VIEW_PROJECTION_75:

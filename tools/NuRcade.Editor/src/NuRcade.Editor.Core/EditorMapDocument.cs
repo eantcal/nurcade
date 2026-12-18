@@ -8,6 +8,7 @@ public sealed class EditorMapDocument
     public int CellHeight { get; set; } = 512;
     public int? DefaultWallHeight { get; set; }
     public List<List<EditorMapCell>> Rows { get; } = [];
+    public Dictionary<byte, WorldSurfaceMaterial> SurfaceMaterials { get; } = [];
     public Dictionary<byte, WorldWallMaterial> WallMaterials { get; } = [];
     public Dictionary<byte, string> TextureMap { get; } = [];
     public List<string> SpriteSetFiles { get; } = [];

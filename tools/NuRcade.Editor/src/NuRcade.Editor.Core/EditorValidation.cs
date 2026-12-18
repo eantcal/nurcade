@@ -149,7 +149,8 @@ public static class EditorValidation
     private static bool HasSupportedImageExtension(string path)
     {
         return path.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ResolveImageRelativePath(string worldDirectory, string name)

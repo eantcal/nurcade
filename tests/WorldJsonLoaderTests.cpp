@@ -819,3 +819,45 @@ TEST(WallDetailTests, JointHasOpposingNormalsAndRougherRecess)
     EXPECT_EQ(255, flat[8][2]);
     EXPECT_EQ(102, flat[8][3]);
 }
+
+TEST(WorldJsonLoaderTests, ScannedSurfacesRequireSeparateMappedChannels)
+{
+    auto doc = nlohmann::json::parse(R"({
+        "format":"nurcade.world", "version":3,
+        "grid":{"columns":1,"rows":1,"cellWidth":512,"cellDepth":512,"defaultWallHeight":512},
+        "textures":{
+            "01":{"file":"color.png","surfaceMaterial":{"normalTexture":"02","armTexture":"03"}},
+            "02":{"file":"normal.png"},"03":{"file":"arm.png"}
+        },
+        "blocks":{"00":{"name":"empty"}},"cells":[["00"]]
+    })");
+    WorldJsonLoader loader;
+    WorldMap map;
+    ASSERT_TRUE(loader.loadFromDocument(doc, map, {}).success);
+    ASSERT_NE(nullptr, map.surfaceMaterial(1));
+    EXPECT_EQ(2, map.surfaceMaterial(1)->normalTexture);
+    EXPECT_EQ(3, map.surfaceMaterial(1)->armTexture);
+    EXPECT_EQ(1, map.surfaceMaterial(1)->repeat);
+    for (auto key : {1, 2, 3}) EXPECT_TRUE(map.usesSurfaceTexture(key));
+    EXPECT_FALSE(map.usesSurfaceTexture(4));
+    EXPECT_EQ(nullptr, map.surfaceMaterial(2));
+    auto& texture = doc["textures"]["01"];
+    for (auto bad : {"01", "02", "04", "ff"}) {
+        texture["surfaceMaterial"]["armTexture"] = bad;
+        EXPECT_FALSE(loader.loadFromDocument(doc, map, {}).success) << bad;
+    }
+    texture["surfaceMaterial"]["armTexture"] = "03";
+    for (const nlohmann::json& bad : nlohmann::json::array({ 0, 9, 1.5, "2" })) {
+        texture["surfaceMaterial"]["repeat"] = bad;
+        EXPECT_FALSE(loader.loadFromDocument(doc, map, {}).success) << bad;
+    }
+    texture["surfaceMaterial"]["repeat"] = 2;
+    ASSERT_TRUE(loader.loadFromDocument(doc, map, {}).success);
+    EXPECT_EQ(2, map.surfaceMaterial(1)->repeat);
+    doc["version"] = 2;
+    EXPECT_FALSE(loader.loadFromDocument(doc, map, {}).success);
+    texture.erase("surfaceMaterial");
+    ASSERT_TRUE(loader.loadFromDocument(doc, map, {}).success);
+    EXPECT_FALSE(map.usesSurfaceTexture(1));
+    EXPECT_FALSE(map.usesSurfaceTexture(2));
+}

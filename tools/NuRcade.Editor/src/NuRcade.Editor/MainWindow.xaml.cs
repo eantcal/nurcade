@@ -158,7 +158,7 @@ public partial class MainWindow : Window
 
         var dialog = new Microsoft.Win32.OpenFileDialog {
             Title = "Add textures to the library",
-            Filter = "Image files (*.png;*.bmp)|*.png;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
+            Filter = "Image files (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|PNG files (*.png)|*.png|BMP files (*.bmp)|*.bmp|All files (*.*)|*.*",
             CheckFileExists = true,
             Multiselect = true
         };

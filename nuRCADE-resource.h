@@ -39,6 +39,8 @@
 #define ID_VIEW_RENDERER_OPENGL         32819
 #define ID_VIEW_FULLSCREEN              32820
 #define ID_AUDIO_GUIDE_SPEECH           32821
+#define ID_VIEW_QUALITY_HIGH            32822
+#define ID_VIEW_QUALITY_FAST            32823
 #define ID_DEV_LEVEL_FIRST              32900
 #define ID_DEV_LEVEL_LAST               32999
 #define IDC_ABOUT_TEXT                  1000
@@ -49,7 +51,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        133
-#define _APS_NEXT_COMMAND_VALUE         32822
+#define _APS_NEXT_COMMAND_VALUE         32824
 #define _APS_NEXT_CONTROL_VALUE         1001
 #define _APS_NEXT_SYMED_VALUE           110
 #endif

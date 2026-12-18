@@ -26,6 +26,22 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Hazard barrel | Jorge Camacho, [Barrel 01](https://polyhaven.com/a/Barrel_01) |
 | Map computer | Arrangemonk, [Classic Laptop](https://polyhaven.com/a/classic_laptop) |
 
+The Armory's walls, floor and ceiling use scanned Poly Haven materials, also
+[CC0](https://polyhaven.com/license). Each has a base color (`diff`), an OpenGL
+normal map (`nor_gl`) and packed AO/roughness/metal (`arm`), all at 1024 x 1024.
+
+| Material | Source | Used for | Files |
+|---|---|---|---|
+| `factory_brick` | Rob Tuytel, [Factory Brick](https://polyhaven.com/a/factory_brick) | Building shell | Original 1K JPEG |
+| `rusty_metal_grid` | Amal Kumar, [Rusty Metal Grid](https://polyhaven.com/a/rusty_metal_grid) | Side passage partitions | Original 1K JPEG |
+| `rusty_metal_04` | Amal Kumar, [Rusty Metal 04](https://polyhaven.com/a/rusty_metal_04) | Window frames | Original 1K JPEG |
+| `corrugated_iron_02` | Jenelle van Heerden and Sergej Majboroda, [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02) | Ceiling | Original 1K JPEG |
+| `concrete_wall_001` | Dimitrios Savva and Rico Cilliers, [Concrete Wall 001](https://polyhaven.com/a/concrete_wall_001) | Other partitions | 8-bit PNG |
+| `worn_tile_floor` | Dimitrios Savva, [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Floor | Original 1K JPEG |
+
+The `armory-*.png` lockers, blue and ochre panels and medical marker were generated for
+nuRCADE.
+
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
 base-color atlas per model. The editor imported the prepared GLBs and

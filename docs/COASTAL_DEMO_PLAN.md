@@ -10,7 +10,7 @@ Visual baseline at `ff35804` on 18 December 2026. The prototype records the firs
 
 The coastal generator adds ten straight sections, three corners, one T and two ends in the northern wing. Trial thickness is 0.10 cell. Each piece uses editable v3 wall spans. The route retains the green lock and the courtyard detour. The editor brushes below remain future work.
 
-The eight original AI-generated armory textures in `tests/fixtures/environment-props/armory-*.png` are color maps. Worn returns and ochre junctions mark traffic, blue panels distinguish the service passage, and a single olive panel with a white cross marks the pickup. The epoxy uses tile footsteps. The lighting pass adds three ceiling fixtures. No global shader changes were made.
+The eight original AI-generated armory textures are color maps. Four were replaced by the scans described below. Worn returns and ochre junctions mark traffic, blue panels distinguish the service passage, and a single olive panel with a white cross marks the pickup. The epoxy uses tile footsteps. The lighting pass adds three ceiling fixtures. No global shader changes were made.
 
 ## Armory prototype · Surface detail
 
@@ -19,6 +19,16 @@ The eight original AI-generated armory textures in `tests/fixtures/environment-p
 Version 3 textures may specify `"wallMaterial": {"roughness": 0.48, "relief": 0.65, "panels": 4}`. Roughness ranges from 0.07 to 1, relief strength from 0 to 2, and the number of vertical panels from 0 to 32. Zero panels disables the regular seams. The editor preserves these settings and strips them on v2 export. Change the coastal presets in `tests/New-DemoEnvironmentProps.ps1`.
 
 OpenGL builds one mipmapped detail texture at first upload per configured finish. RG stores the tangent normal XY, B the cavity factor and A roughness. The reference relief comes from panel spacing and local color contrast. Painted graphics can therefore pick up shallow relief. Treat this as an approximation until measured material maps are available. Painted steel behaves as a dielectric. No panorama reflection is applied to interior panels. Floor, ceiling, cutouts, animated overlays and unconfigured surfaces keep their previous shading.
+
+## Armory prototype · Scanned materials and display resolution
+
+[OpenGL comparison, `e264b99` at the former 1080-line cap on the left](coastal-review/armory-rustic.jpg). Both columns show the player's 2880 × 1800 output. From top to bottom the positions (x, y, facing in degrees) are (8.5, 1.5, 0), (10.5, 7.5, 0), (13.48, 1.75, 344) and (3.3, 9.5, 228).
+
+**Direction.** The Armory should look old and used, not clinical. The white ceiling grid and clean plaster are gone. Brick forms the shell, worn blue panels mark the service spine, rusted plates line the side passage, flaking rusted steel frames the windows corrugated iron covers the ceiling and worn tiles the floor. Blue and ochre panels, lockers and the medical cross keep their role as landmarks. The three fixtures are warmer and reach further.
+
+Version 3 textures may specify `"surfaceMaterial": {"normalTexture": "ca", "armTexture": "cb", "repeat": 2}`. The texture itself is the base color. The normal map uses the OpenGL orientation. The ARM map packs occlusion, roughness and metallic in RGB. All three need distinct, opaque, mapped textures and load at their native size. `repeat` (1 to 8, default 1) tiles the images inside a cell to keep bricks at a natural scale. A texture cannot also have `wallMaterial`. The editor preserves these settings and strips them on v2 export. The classic renderer draws the base color once per cell. Sources, authors and licenses are listed in the [asset credits](../tests/fixtures/environment-props/README.md).
+
+OpenGL now draws at display resolution with 4× multisampling. Opaque surfaces use trilinear filtering with up to 8× anisotropy. Sprites, cutouts and color-keyed textures keep exact texels. Ambient light gives normal maps some relief away from lamps. **View → Quality → Fast** restores the 1080-line cap without multisampling. On a Radeon 8060S the render call, including readback, takes about 4 ms median at 2880 × 1800. This is a spot measurement of 20 frames per camera without presentation, not the 60-second test below.
 
 ## Decision
 
@@ -105,15 +115,19 @@ For thickness *t*, center edges are *(1−t)/2* and *(1+t)/2*. Rotate the rectan
 
 ### 3 · Image quality experiments
 
-- [ ] Add independent controls for scene resolution and surface filtering. Keep current behavior as the initial default. Offer a 1440p cap and native output where supported, preserving aspect ratio and HUD size. Check 16:9 and ultrawide. Compare at the same camera pose.
-- [ ] Generate mipmaps for opaque walls and floors. Try trilinear filtering and optional anisotropy on receding floors. Keep pixel sprites crisp. Preserve exact color-key sampling until masks are converted to alpha before filtering. Check grates, double glass, door overlays and monitors.
-- [ ] Allow selected opaque surfaces to load at native size. Start with one seamless 1024² wall and one floor. Verify texel scale across I/L/T joins. Keep collision dimensions and footstep material independent from image size.
+- [x] Draw at display resolution by default, with a Fast setting that keeps the 1080-line cap.
+- [ ] Check 16:9 and ultrawide. Compare at the same camera pose.
+- [x] Filter opaque walls and floors with mipmaps and anisotropy. Keep sprites and color keys exact.
+- [ ] Check grates, double glass, door overlays and monitors.
+- [x] Load selected opaque surfaces at native size.
+- [ ] Verify texel scale across I/L/T joins. Keep collision dimensions and footstep material independent from image size.
 - [ ] Measure 60 seconds per setting after warm-up on the same GPU. Log median and p95 frame time, GPU readback, presentation, memory and first frame after a lift. A provisional 60 fps target gives 16.7 ms per frame. If transfers dominate, investigate direct GPU presentation before making native resolution the default.
 
 ### 4 · Shared material library and lighting
 
 - [ ] Build a sample room with concrete, painted steel, glass, timber and vinyl beside a known model under sun, shadow and a moving lamp. Compare at equal exposure. Fix baked glare, scale and seams before adding detail.
 - [ ] Give opaque architectural surfaces optional base color, roughness, metallic and normal maps using the existing shader where practical. Define color space, UV scale, normal orientation and footstep category in the catalog. Keep a plain color fallback. Concrete and painted surfaces should stay mostly matte. Limit strong reflections to exposed metal and glass. Check that sealed interiors do not reflect the sea.
+- [x] Credit the scans used in the Armory.
 - [ ] Record source, author, license, attribution, allowed redistribution, dimensions and conversion for every imported set. Prefer seamless scans with neutral lighting. Budget texture IDs and GPU memory before bulk import.
 - [ ] Match fixtures to light pools, test contact shadows under props and retain enough contrast to spot enemies and pickups. Recheck the guide against both pale and dark walls. Review a moving sequence with sprites and models together.
 

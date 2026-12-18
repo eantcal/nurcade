@@ -178,14 +178,16 @@ function Add-ArmoryRoute {
     param($World, $TextureKeys, $Spares)
 
     $level = $World.layers | Where-Object id -CEQ 'level_1'
-    $panel = $TextureKeys['armory-panel']
+    $panel = $TextureKeys['concrete_wall_001_diff_1k']
     $lockers = $TextureKeys['armory-lockers']
-    $worn = $TextureKeys['armory-worn']
+    $brick = $TextureKeys['factory_brick_diff_1k']
+    $rusted = $TextureKeys['rusty_metal_grid_diff_1k']
+    $frame = $TextureKeys['rusty_metal_04_diff_1k']
     $blue = $TextureKeys['armory-blue']
     $ochre = $TextureKeys['armory-ochre']
     $medical = $TextureKeys['armory-medical']
-    $floor = $TextureKeys['armory-epoxy']
-    $ceiling = $TextureKeys['armory-ceiling']
+    $floor = $TextureKeys['worn_tile_floor_diff_1k']
+    $ceiling = $TextureKeys['corrugated_iron_02_diff_1k']
     $variants = @{}
 
     function Set-ArmoryCell($Row, $Column, $Variant, $Block) {
@@ -243,10 +245,10 @@ function Add-ArmoryRoute {
                 }
                 $shape = if ($arms.Length -eq 3) { 'T' } elseif ($arms -in 'ns','ew') { 'I' }
                     elseif ($arms.Length -eq 2) { 'L' } else { 'end' }
-                # Paint the service spine blue. Cart traffic leaves scuffs at returns and ends.
+                # Worn blue panels mark the service spine, rusted plates its side passage.
                 $paint = if ($row -eq 6 -or ($column -eq 13 -and $row -gt 3)) { $blue }
+                    elseif ($column -in 9,11 -and $row -in 3..5) { $rusted }
                     elseif ($row -eq 2 -and $column -eq 11) { $ochre }
-                    elseif ($shape -ne 'I' -or $column -eq 9) { $worn }
                     else { $panel }
                 Set-ArmoryCell $row $column "$arms-$paint" @{
                     name="Armory $shape $arms $paint"; walls=@(New-Partition $arms $paint)
@@ -267,7 +269,8 @@ function Add-ArmoryRoute {
                 $block.floor.footstepMaterial = 'tile'
             }
             if ($block.ceiling) { $block.ceiling.texture = $ceiling }
-            $finish = $panel
+            # The shell is old brick. Later partitions are concrete, steel or painted.
+            $finish = $brick
             if (($threshold -and $column -in 1,2,5,6) -or ($row -eq 8 -and $column -in 9,10,13,14)) {
                 $finish = $lockers
             }
@@ -275,13 +278,15 @@ function Add-ArmoryRoute {
             if ($row -eq 1 -and $column -eq 15) { $finish = $medical }
             elseif ($row -eq 8 -and $column -in 4,8,12) { $finish = $ochre }
             elseif (($hall -and $column -eq 0) -or ($north -and $column -eq 15 -and $row -in 3..6)) { $finish = $blue }
-            elseif (($row -eq 0 -and $column -in 9,12) -or ($column -eq 8 -and $row -in 1,3) -or
-                ($row -eq 15 -and $column -in 4,5) -or ($column -eq 15 -and $row -eq 7)) { $finish = $worn }
             foreach ($wall in $block.walls) {
                 if ($wall.kind -ne 'solid' -or $wall.bottom -ge 512) { continue }
                 if ($source.name -like 'Coastal window*') {
                     $inside = if ($north) { 'south' } else { 'east' }
                     $wall.faceTextures[$inside] = $finish
+                    $wall.texture = $frame
+                    foreach ($face in @($wall.faceTextures.Keys)) {
+                        if ($wall.faceTextures[$face] -eq $TextureKeys['facility-window-trim']) { $wall.faceTextures[$face] = $frame }
+                    }
                     continue
                 }
                 if ($divider) {
@@ -309,7 +314,7 @@ function Add-ArmoryRoute {
                 if ($row -eq 0) { $wall.faceTextures.north = '9e' }
                 if ($row -eq 15) { $wall.faceTextures.south = '9e' }
             }
-            $variant = if (!$block.walls.Count) { 'epoxy' } else { "$id-$finish" }
+            $variant = if (!$block.walls.Count) { 'tile floor' } else { "$id-$finish" }
             if ($court) { $variant += '-court' }
             if ($column -eq 15) { $variant += '-east' }
             if ($row -eq 15) { $variant += '-south' }
@@ -327,7 +332,7 @@ function Add-ArmoryRoute {
         $level.models += @{
             asset='Ceiling strip light'; xCell=$spot[0]; yCell=$spot[1]
             yawDegrees=0; scaleCells=0.05; elevationCells=0.95; collision=$false
-            light=@{ color='#FFF4DA'; rangeCells=1.85; intensity=0.65; heightFraction=0.0 }
+            light=@{ color='#FFDDA6'; rangeCells=2.4; intensity=0.95; heightFraction=0.0 }
         }
     }
 }

@@ -29,6 +29,8 @@ public:
     // Draws world surfaces and billboard sprites with cutouts and returns a top-down BGRA frame for the Windows presenter.
     const FrameBuffer& render(const RenderSceneView& scene, int width, int height,
         OpenGLLighting lighting = {}, OpenGLProjection projection = OpenGLProjection::Legacy);
+    // Samples per pixel for the panoramic projection. One disables antialiasing.
+    void setAntialiasing(int samples);
     void invalidateWorld() noexcept;
     std::string driverDescription() const;
 

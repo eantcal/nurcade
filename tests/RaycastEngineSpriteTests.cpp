@@ -565,6 +565,45 @@ TEST(RaycastEngineSpriteTests, FloorAndCeilingProjectionFollowPlayerHeight)
     EXPECT_EQ(80, colorRed(engine.frameBuffer().pixel(40, 22)));
 }
 
+// A native-size image must cover one cell, not show only its first 64 pixels.
+TEST(RaycastEngineSpriteTests, LargeTexturesCoverOneCellOnWallsFloorsAndCeilings)
+{
+    constexpr Cell open = (static_cast<Cell>(1) << 8) | (static_cast<Cell>(1) << 16);
+    const Cell cells[] = {
+        open, open, open, 1,
+        open, open, open, 1,
+        open, open, open, 1,
+        open, open, open, 1,
+    };
+    const auto render = [&cells](int pixelsPerUnit) {
+        const auto size = static_cast<uint32_t>(64 * pixelsPerUnit);
+        auto texture = std::make_shared<Texture>(size, size);
+        for (uint32_t y = 0; y < size; ++y) {
+            for (uint32_t x = 0; x < size; ++x) {
+                texture->setPixel(x, y, makeColor(
+                    static_cast<int>(x / pixelsPerUnit) * 4, static_cast<int>(y / pixelsPerUnit) * 4, 90));
+            }
+        }
+        WorldMap map;
+        EXPECT_TRUE(map.setCells(cells, 4, 4));
+        map.resizeCell(64, 64);
+        map.applyTexture(1, texture);
+        Player player(0, 0, 60, 80, 50);
+        player.setPos({ 96.0, 96.0 });
+        player.setAlpha(player.deg360() - player.degHalfVisual());
+        RaycastEngine engine(1600);
+        engine.renderToFrameBuffer({ player, map }, 80, 50);
+        std::vector<Color> pixels;
+        for (uint32_t y = 0; y < 50; ++y) {
+            for (uint32_t x = 0; x < 80; ++x) {
+                pixels.push_back(engine.frameBuffer().pixel(x, y));
+            }
+        }
+        return pixels;
+    };
+    EXPECT_EQ(render(1), render(2));
+}
+
 TEST(RaycastEngineSpriteTests, ViewWeaponUsesProjectionViewportForPlacement)
 {
     const Cell cells[] = {
