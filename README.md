@@ -162,8 +162,10 @@ You can also pass a world package directly:
 ### Linux (work in progress)
 
 The engine, its tests and a first Linux player build with GCC. The player opens
-an SDL 3 window and lets you walk through the levels in OpenGL. Combat, HUD,
-sound, pickups, lifts and menus are still available only on Windows.
+an SDL 3 window and lets you walk through the levels in OpenGL, where enemies
+chase and attack you. Weapons, pickups, HUD, sound, lifts and menus are still
+available only on Windows. The window title shows health and lives; after dying
+you restart the level, and after the last life the whole world.
 
 On Ubuntu 26.04:
 
@@ -182,7 +184,7 @@ The Linux build does not generate the coastal demo. Pass the path of the
 Arrows move and turn, **Shift** runs and strafes, **Page Up/Down** look up and
 down, **1-9** change level, **H** advances the clock by one hour and **F11** or
 **Esc** toggles fullscreen. Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`,
-`--quality=fast` or `--screenshot=file.bmp` to choose the starting view.
+`--immortal`, `--quality=fast` or `--screenshot=file.bmp` to choose the starting view.
 
 ### OpenGL renderer
 

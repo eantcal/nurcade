@@ -1,0 +1,195 @@
+#include "Combat.h"
+#include "Player.h"
+#include "SpriteCollection.h"
+#include "WorldMap.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr double kCell = 64.0;
+constexpr double kStep = 1.0 / 30.0;
+
+// An empty room with the player in the west.
+class CombatTests : public ::testing::Test {
+protected:
+    CombatTests()
+    {
+        const std::vector<Cell> cells(3 * 12, 0);
+        EXPECT_TRUE(map.setCells(cells.data(), 3, 12));
+        map.resizeCell(static_cast<uint32_t>(kCell), static_cast<uint32_t>(kCell));
+        player.setPos({ 1.5 * kCell, 1.5 * kCell });
+
+        SpriteLook look;
+        for (const auto* name : { "idle", "walk", "attack", "death", "explode" }) {
+            SpriteAnimationClip clip;
+            clip.name = name;
+            clip.frameDurationMs = 100.0;
+            clip.frameSets.resize(2);
+            look.animations.push_back(clip);
+        }
+        looks = { { "enemy", look }, { "barrel", look }, { "blast", look }, { "debris", look } };
+    }
+
+    static SceneLoader::SpriteInstance enemy(const std::string& name, double column)
+    {
+        SceneLoader::SpriteInstance instance;
+        instance.name = name;
+        instance.spriteSet = "enemy";
+        instance.xCell = column;
+        instance.yCell = 1.5;
+        instance.facingDegrees = 180.0;
+        instance.chasePlayer = true;
+        instance.detectionRadiusCells = 10.0;
+        instance.maxHealth = instance.health = 30.0;
+        instance.attackDamage = 20.0;
+        return instance;
+    }
+
+    static SceneLoader::SpriteInstance gunner(const std::string& name, double column)
+    {
+        auto instance = enemy(name, column);
+        instance.rangedAttack = true;
+        instance.attackRangeCells = 10.0;
+        return instance;
+    }
+
+    static SceneLoader::SpriteInstance barrel(const std::string& name, double column)
+    {
+        SceneLoader::SpriteInstance instance;
+        instance.name = name;
+        instance.spriteSet = "barrel";
+        instance.xCell = column;
+        instance.yCell = 1.5;
+        instance.explosive = true;
+        instance.explosiveHitPoints = 1.0;
+        instance.explosionDamage = 50.0;
+        instance.explosionRadiusCells = 2.0;
+        instance.explosionSpriteSet = "blast";
+        instance.destroyedSpriteSet = "debris";
+        return instance;
+    }
+
+    std::size_t spawn(const SceneLoader::SpriteInstance& instance)
+    {
+        return combat.spawn(instance, looks, map, sprites, kCell, "world", "level").value();
+    }
+
+    void update() { combat.update({ player, map, sprites }, kStep); }
+
+    std::vector<std::string> played;
+    WorldMap map;
+    Player player{ 0, 0, 60, 320, 200 };
+    SpriteCollection sprites;
+    SpriteLooks looks;
+    PlayerLife life;
+    ActorSounds sounds{ [this](const std::string& file, int, std::stop_token) { played.push_back(file); } };
+    Combat combat{ life, sounds };
+};
+
+TEST_F(CombatTests, RangedDamageFallsWithTheSquareOfTheDistance)
+{
+    spawn(gunner("gunner", 3.5));
+    update();
+    EXPECT_NEAR(life.stats.health, 100.0 - 20.0 / 4.0, 1e-9);
+    EXPECT_GT(life.damageFlashOpacity(), 0.0);
+    EXPECT_EQ(played, std::vector<std::string>{ Combat::rangedAttackSound });
+}
+
+TEST_F(CombatTests, MeleeNeedsToBeCloseAndWaitsForItsCooldown)
+{
+    auto far = enemy("far", 3.5);
+    far.speedCellsPerSecond = 0.0;
+    spawn(far);
+    update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+
+    spawn(enemy("near", 1.8));
+    update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
+    update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
+}
+
+TEST_F(CombatTests, ABarrelStopsTheShotAndHurtsWhoeverIsNear)
+{
+    const auto gunnerSprite = spawn(gunner("gunner", 8.5));
+    spawn(barrel("barrel", 8.0));
+    update();
+
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0); // Too far from the blast.
+    EXPECT_TRUE(combat.actors.front().dead);
+    EXPECT_EQ(sprites.get(gunnerSprite)->activeAnimation, "death");
+    const auto& info = combat.props.back();
+    EXPECT_TRUE(info.consumed);
+    EXPECT_TRUE(info.explosionActive);
+    EXPECT_FALSE(sprites.get(info.destroyedSpriteIndex)->visible);
+
+    for (int step = 0; step < 10; ++step) {
+        combat.advanceAnimations(sprites, kStep);
+    }
+    EXPECT_FALSE(info.explosionActive);
+    EXPECT_TRUE(sprites.get(info.destroyedSpriteIndex)->visible);
+}
+
+TEST_F(CombatTests, TheLedgerRemembersTheDeadAndTheDestroyed)
+{
+    spawn(gunner("gunner", 8.5));
+    spawn(barrel("barrel", 8.0));
+    update();
+    combat.syncPropStates();
+
+    combat.clear();
+    sprites.clear();
+    spawn(gunner("gunner", 8.5));
+    spawn(barrel("barrel", 8.0));
+    EXPECT_TRUE(combat.actors.front().dead);
+    EXPECT_FALSE(sprites.get(combat.actors.front().spriteIndex)->solidBody);
+    EXPECT_FALSE(sprites.get(combat.props.back().spriteIndex)->visible);
+    EXPECT_TRUE(sprites.get(combat.props.back().destroyedSpriteIndex)->visible);
+    EXPECT_TRUE(combat.actorPositions(sprites).empty()); // The dead do not hold doors open.
+}
+
+TEST(PlayerLifeTests, DyingCostsOneLifeUntilTheGameIsOver)
+{
+    int deaths = 0;
+    PlayerLife life;
+    life.onDeath = [&deaths] { ++deaths; };
+    const auto dieAndWait = [&life] {
+        life.stats.health = 10.0;
+        life.takeDamage(25.0);
+        life.takeDamage(25.0);
+        EXPECT_FALSE(life.alive());
+        EXPECT_EQ(life.update(PlayerLife::deathFadeSeconds, 0.0), PlayerLife::Event::None);
+        return life.update(PlayerLife::deathHoldSeconds, 0.0);
+    };
+
+    for (int remaining = PlayerLife::initialLives - 1; remaining > 0; --remaining) {
+        EXPECT_EQ(dieAndWait(), PlayerLife::Event::RespawnDue);
+        EXPECT_EQ(life.livesRemaining, remaining);
+        EXPECT_DOUBLE_EQ(life.deathOverlayOpacity(), 220.0 / 255.0);
+        life.revive();
+    }
+    EXPECT_EQ(dieAndWait(), PlayerLife::Event::GameOver);
+    EXPECT_TRUE(life.gameOver);
+    EXPECT_EQ(deaths, PlayerLife::initialLives);
+
+    life.restart();
+    EXPECT_TRUE(life.alive());
+    EXPECT_EQ(life.livesRemaining, PlayerLife::initialLives);
+}
+
+TEST(PlayerLifeTests, ImmortalPlayersNeitherDrainNorDie)
+{
+    PlayerLife life;
+    life.immortal = true;
+    life.takeDamage(500.0);
+    EXPECT_EQ(life.update(1000.0, 1.0), PlayerLife::Event::None);
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+    EXPECT_GT(life.damageFlashOpacity(), 0.0);
+}
+
+} // namespace

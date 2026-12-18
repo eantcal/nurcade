@@ -1,0 +1,153 @@
+// This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
+// Licensed under the MIT License. See COPYING file in the project root.
+
+#pragma once
+
+#include "ActorSounds.h"
+#include "ActorSystem.h"
+#include "PlayerLife.h"
+#include "SceneLoader.h"
+#include "Sprite.h"
+#include "SpriteLooks.h"
+
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+class ViewWeapon;
+
+inline constexpr std::size_t kInvalidSpriteIndex = static_cast<std::size_t>(-1);
+
+// Gameplay data of one placed sprite: a pickup, a breakable prop or an actor.
+struct RuntimeSpriteInfo {
+    std::size_t spriteIndex = 0;
+    std::string name;
+    std::string spriteSet;
+    std::string layerId;
+    std::string persistenceKey;
+    std::string keyId;
+    std::string pickupWeapon;
+    double pickupHealth = 0.0;
+    bool unlocksMap = false;
+    bool savePoint = false;
+    bool explosive = false;
+    double explosiveHitPoints = 45.0;
+    double explosiveHealth = 45.0;
+    double explosionRadiusCells = 0.0;
+    double explosionDamage = 0.0;
+    double explosionScaleCells = 1.5;
+    std::string explosionSpriteSet;
+    std::string destroyedSpriteSet;
+    double destroyedScaleCells = 0.55;
+    std::string damageResponseType;
+    std::string damageEffectAnimation;
+    std::string damageEffectSound;
+    std::size_t explosionSpriteIndex = kInvalidSpriteIndex;
+    std::size_t destroyedSpriteIndex = kInvalidSpriteIndex;
+    bool explosionActive = false;
+    double explosionElapsedSeconds = 0.0;
+    double explosionDurationSeconds = 0.0;
+    bool consumed = false;
+    bool blocksPlayer = false;
+
+    bool breakable() const noexcept { return explosive || !damageResponseType.empty(); }
+    bool explodes() const;
+};
+
+struct RuntimeActorState {
+    double x = 0.0;
+    double y = 0.0;
+    double facingRadians = 0.0;
+    double health = 0.0;
+    bool dead = false;
+    bool visible = true;
+    bool deathAnimationStarted = false;
+};
+
+// What happened to the sprites of every level visited so far, by persistence key.
+struct SpriteLedger {
+    std::map<std::string, bool> consumed;
+    std::map<std::string, bool> exploded;
+    std::map<std::string, double> propHealth;
+    std::map<std::string, RuntimeActorState> actors;
+};
+
+// Actors move or fight. Everything else stays where it was placed.
+bool isActorInstance(const SceneLoader::SpriteInstance& instance) noexcept;
+
+std::string runtimeSpritePersistenceKey(
+    const std::string& worldPath,
+    const std::string& layerId,
+    const SceneLoader::SpriteInstance& instance);
+
+// "green", "blue", "red", "yellow" or empty.
+std::string keyIdFromSpriteIdentity(const std::string& name, const std::string& spriteSet);
+
+// Enemies, breakable props and the damage they exchange with the player.
+class Combat {
+public:
+    static constexpr const char* rangedAttackSound =
+        "weapons/submachine_gun/sounds/machine_gun_burst_dry_close.wav";
+
+    Combat(PlayerLife& player, ActorSounds& sounds) noexcept
+        : m_player(player)
+        , m_sounds(sounds)
+    {
+    }
+    Combat(const Combat&) = delete;
+    Combat& operator=(const Combat&) = delete;
+
+    std::vector<SpriteActor> actors;
+    std::vector<RuntimeSpriteInfo> props;
+    SpriteLedger ledger;
+
+    // Leaves the current level. The ledger is kept.
+    void clear();
+
+    // Adds a placed sprite, its explosion and debris, and its actor if it moves or fights.
+    // Applies what the ledger remembers about it. Returns nothing when its sprite set is unknown.
+    std::optional<std::size_t> spawn(
+        const SceneLoader::SpriteInstance& instance,
+        const SpriteLooks& looks,
+        const WorldMap& map,
+        SpriteCollection& sprites,
+        double cellSize,
+        const std::string& worldPath,
+        const std::string& activeLayerId);
+
+    // Positions of live actors, which keep doors open.
+    std::vector<std::pair<double, double>> actorPositions(const SpriteCollection& sprites) const;
+
+    // Moves the enemies and lets them attack. Call it only while the player is alive.
+    void update(const ActorScene& scene, double deltaSeconds);
+
+    // Animates every sprite that update() does not animate itself.
+    void advanceAnimations(SpriteCollection& sprites, double deltaSeconds);
+
+    void alertActors(const ActorScene& scene, const ViewWeapon& weapon);
+    void firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon);
+
+    void damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage);
+
+    void applyActorState(SpriteActor& actor, Sprite& sprite, const RuntimeActorState& state) const;
+    void syncActorStates(const SpriteCollection& sprites);
+    void syncPropStates();
+    void markConsumed(const RuntimeSpriteInfo& info);
+
+private:
+    void storeActorState(const SpriteCollection& sprites, const SpriteActor& actor);
+    void damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage);
+    void killActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite);
+    void explode(const ActorScene& scene, RuntimeSpriteInfo& info);
+    void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y);
+    void shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const Sprite& shooterSprite);
+    void updateMeleeAttacks(const ActorScene& scene);
+    void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
+
+    ActorSystem m_actorSystem;
+    PlayerLife& m_player;
+    ActorSounds& m_sounds;
+};

@@ -64,6 +64,13 @@ struct SpriteActor {
     std::size_t nextWalkSoundFrame = 0; // Absolute frame within the current walking sequence.
 };
 
+// The level that actors live in.
+struct ActorScene {
+    const Player& player;
+    const WorldMap& map;
+    SpriteCollection& sprites;
+};
+
 class ActorSystem {
 public:
     void update(

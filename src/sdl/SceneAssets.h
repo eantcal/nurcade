@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include "Combat.h"
 #include "OpenGLRenderer.h"
 #include "Player.h"
+#include "SceneLoader.h"
 #include "SpriteCollection.h"
 #include "Texture.h"
 #include "WorldMap.h"
@@ -23,6 +25,7 @@ struct LoadedScene {
     std::unique_ptr<Player> camera;
     SpriteCollection sprites;
     OpenGLLighting lighting;
+    SceneLoader::CombatStats playerStats;
     std::string layer;
 };
 
@@ -37,18 +40,14 @@ public:
     const std::vector<std::string>& layers() const noexcept { return m_layers; }
     const std::string& startLayer() const noexcept { return m_startLayer; }
 
+    // Also fills the combat with the level's actors and props, as its ledger remembers them.
     // Throws when the level cannot be loaded.
-    LoadedScene load(const std::string& layerId);
+    LoadedScene load(const std::string& layerId, Combat& combat);
 
 private:
-    struct SpriteLook {
-        DirectionalSpriteFrames frames;
-        Color transparentColor = 0;
-    };
-
     std::shared_ptr<Texture> texture(const std::filesystem::path& file, int width, int height);
-    std::map<std::string, SpriteLook> spriteLooks(const std::vector<std::string>& metadataFiles, WorldMap& map);
 
+    std::string m_worldFile;
     std::filesystem::path m_directory;
     nlohmann::json m_document;
     std::vector<std::string> m_layers;

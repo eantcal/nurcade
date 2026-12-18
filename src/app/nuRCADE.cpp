@@ -47,26 +47,28 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include <map>
 #include <numbers>
 #include <optional>
-#include <random>
 #include <stop_token>
 #include <string_view>
 #include <utility>
 #include <tuple>
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
+#include "ActorSounds.h"
 #include "ActorSystem.h"
+#include "Combat.h"
 #include "GuideRoute.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
 #include "VirtualClock.h"
 #include "Player.h"
+#include "PlayerLife.h"
 #include "RaycastEngine.h"
 #include "RenderSceneView.h"
 #include "SceneLoader.h"
 #include "SoundEffectPlayer.h"
 #include "SpriteCollection.h"
-#include "SpriteMetadataLoader.h"
-#include "SpriteSet.h"
+#include "SpriteLooks.h"
+#include "TextCompare.h"
 #include "TextToSpeechPlayer.h"
 #include "D2dPresenter.h"
 #include "OpenGLRenderer.h"
@@ -224,24 +226,26 @@ static constexpr std::string_view kDropshipAsset = "Tevy dropship";
 static constexpr double kInitialFootstepDistance = 0.42;
 static double g_footstepDistance = kInitialFootstepDistance;
 static std::size_t g_footstepVariant = 0;
-static double g_actorSpeechSecondsRemaining = 0.0;
-static double g_actorGruntSecondsRemaining = 0.0;
 static std::string g_bundledFootstepDir;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
 OpenGLLighting g_sceneLighting{ 1.0, 100.0 };
 static VirtualClock g_virtualClock;
 SpriteCollection g_sceneSprites;
-ActorSystem g_actorSystem;
-std::vector<SpriteActor> g_spriteActors;
+namespace {
+	void announcePlayerDeath();
+	void playWorldSoundEffect(const char* relativePath, int volumePercent = 100, std::stop_token stop = {});
+}
+PlayerLife g_playerLife{ .onDeath = announcePlayerDeath };
+static ActorSounds g_actorSounds{ [](const std::string& file, int volumePercent, std::stop_token stop) {
+	playWorldSoundEffect(file.c_str(), volumePercent, std::move(stop));
+} };
+static Combat g_combat{ g_playerLife, g_actorSounds };
 bool g_resetSimulationClock = false;
 bool g_playerMovingThisFrame = false;
 bool g_weaponFireWasPressed = false;
 bool g_weaponReloadWasPressed = false;
 bool g_weaponAutoReloadPending = false;
-
-static constexpr size_t kInvalidSpriteIndex =
-static_cast<size_t>(-1);
 
 struct RuntimePlayerWeapon {
 	std::string file;
@@ -254,63 +258,10 @@ std::unique_ptr<ViewWeapon> g_activeViewWeapon;
 size_t g_activePlayerWeaponIndex = 0;
 bool g_weaponSwitchWasPressed[9] = {};
 
-struct RuntimeSpriteInfo {
-	size_t spriteIndex = 0;
-	std::string name;
-	std::string spriteSet;
-	std::string layerId;
-	std::string persistenceKey;
-	std::string keyId;
-	std::string pickupWeapon;
-	double pickupHealth = 0.0;
-	bool unlocksMap = false;
-	bool savePoint = false;
-	bool explosive = false;
-	double explosiveHitPoints = 45.0;
-	double explosiveHealth = 45.0;
-	double explosionRadiusCells = 0.0;
-	double explosionDamage = 0.0;
-	double explosionScaleCells = 1.5;
-	std::string explosionSpriteSet;
-	std::string destroyedSpriteSet;
-	double destroyedScaleCells = 0.55;
-	std::string damageResponseType;
-	std::string damageEffectAnimation;
-	std::string damageEffectSound;
-	size_t explosionSpriteIndex = kInvalidSpriteIndex;
-	size_t destroyedSpriteIndex = kInvalidSpriteIndex;
-	bool explosionActive = false;
-	double explosionElapsedSeconds = 0.0;
-	double explosionDurationSeconds = 0.0;
-	bool consumed = false;
-	bool blocksPlayer = false;
-};
-
-std::vector<RuntimeSpriteInfo> g_runtimeSpriteInfos;
-std::map<std::string, bool> g_runtimeSpriteConsumedByKey;
-std::map<std::string, bool> g_runtimeSpriteExplodedByKey;
-std::map<std::string, double> g_runtimeSpriteExplosiveHealthByKey;
 std::vector<std::string> g_playerKeyIds;
 std::map<std::string, std::shared_ptr<Texture>> g_keyHudTextures;
 
-struct RuntimeActorState {
-	double x = 0.0;
-	double y = 0.0;
-	double facingRadians = 0.0;
-	double health = 0.0;
-	bool dead = false;
-	bool visible = true;
-	bool deathAnimationStarted = false;
-};
 
-std::map<std::string, RuntimeActorState> g_runtimeActorStateByKey;
-
-struct PlayerCombatStats {
-	double maxHealth = 100.0;
-	double health = 100.0;
-};
-
-PlayerCombatStats g_playerCombatStats;
 
 struct PlayerWeaponCheckpoint {
 	std::string file;
@@ -333,18 +284,9 @@ struct GameCheckpoint {
 	bool minimapUnlocked = false;
 	bool minimapActorsUnlocked = false;
 	bool minimapSuppliesUnlocked = false;
-	std::map<std::string, bool> runtimeSpriteConsumedByKey;
-	std::map<std::string, bool> runtimeSpriteExplodedByKey;
-	std::map<std::string, double> runtimeSpriteExplosiveHealthByKey;
-	std::map<std::string, RuntimeActorState> runtimeActorStateByKey;
+	SpriteLedger ledger;
 	std::vector<PlayerWeaponCheckpoint> weapons;
 	std::string activeWeaponFile;
-};
-
-enum class PlayerLifeState {
-	Alive,
-	Dying,
-	Respawning
 };
 
 struct GameCompletionStats {
@@ -413,9 +355,6 @@ struct CompletionSummaryState {
 
 MissionObjectiveState g_missionObjectives;
 GameCheckpoint g_autoCheckpoint;
-PlayerLifeState g_playerLifeState = PlayerLifeState::Alive;
-double g_playerDeathElapsedSeconds = 0.0;
-bool g_playerDeathMessageShown = false;
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
@@ -526,17 +465,12 @@ bool g_textToSpeechWarningShown = false;
 bool g_soundEffectsEnabled = true;
 bool g_eventSpeechEnabled = false;
 bool g_guideSpeechEnabled = true;
-bool g_playerImmortal = false;
 bool g_developerMode = false;
 bool g_minimapUnlocked = false;
 bool g_minimapActorsUnlocked = false;
 bool g_minimapSuppliesUnlocked = false;
 double g_projectionWindowScale = 1.0;
 bool g_projectionWindowFitToScreen = false;
-double g_damageFlashSeconds = 0.0;
-constexpr int kInitialPlayerLives = 3;
-int g_playerLivesRemaining = kInitialPlayerLives;
-bool g_gameOver = false;
 std::string g_activeSavePointPromptKey;
 SavePointPanel g_savePointPanel;
 std::map<std::string, std::string> g_savedStateSignatureByPoint;
@@ -598,19 +532,7 @@ namespace {
 	constexpr const char* kAmmoPickupSoundPath = "effects/pickups/beep4.mp3";
 	constexpr const char* kMedikitPickupSoundPath = "effects/pickups/beep5.mp3";
 	constexpr const char* kComputerPickupSoundPath = "effects/pickups/beep6.mp3";
-	constexpr const char* kExplosionSoundPath = "effects/explosions/cannon1.mp3";
-	constexpr const char* kEnemyRangedAttackSoundPath =
-		"weapons/submachine_gun/sounds/machine_gun_burst_dry_close.wav";
-	constexpr const char* kEnemyMeleeAttackSoundPath =
-		"effects/enemies/punch1.mp3";
-	constexpr double kWeaponNoiseAlertSeconds = 6.0;
-	constexpr double kWeaponNoiseRadiusMultiplier = 2.75;
-	constexpr double kWeaponNoiseExtraRadiusCells = 6.0;
-	constexpr double kWeaponNoiseMinimumRadiusCells = 8.0;
-	constexpr double kWeaponNoiseMaximumRadiusCells = 24.0;
 	constexpr double kPlayerEnergyDrainPerSecond = 0.35;
-	constexpr double kPlayerDeathFadeSeconds = 2.0;
-	constexpr double kPlayerDeathHoldSeconds = 1.25;
 
 	constexpr const char* kAboutText =
 		"nuRCADE Player by antonino.calderone@gmail.com\r\n"
@@ -772,23 +694,6 @@ namespace {
 				return std::tolower(static_cast<unsigned char>(lhs))
 					== std::tolower(static_cast<unsigned char>(rhs));
 			});
-	}
-
-	std::string lowerCopy(std::string value)
-	{
-		std::transform(value.begin(), value.end(), value.begin(),
-			[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-		return value;
-	}
-
-	bool containsIgnoreCase(const std::string& value, const std::string& needle)
-	{
-		return lowerCopy(value).find(lowerCopy(needle)) != std::string::npos;
-	}
-
-	bool equalsIgnoreCase(const std::string& value, const std::string& other)
-	{
-		return lowerCopy(value) == lowerCopy(other);
 	}
 
 	std::string normalizeResourcePathForCompare(std::string value)
@@ -1262,7 +1167,7 @@ namespace {
 		CheckMenuItem(
 			menu,
 			ID_GAME_IMMORTAL,
-			MF_BYCOMMAND | (g_playerImmortal ? MF_CHECKED : MF_UNCHECKED));
+			MF_BYCOMMAND | (g_playerLife.immortal ? MF_CHECKED : MF_UNCHECKED));
 
 		const auto volumeText =
 			"Volume &up\tF11 (" + std::to_string(g_backgroundMusicVolumePercent) + "%)";
@@ -1520,7 +1425,7 @@ namespace {
 		return true;
 	}
 
-	void playWorldSoundEffect(const char* relativePath, int volumePercent = 100, std::stop_token stop = {})
+	void playWorldSoundEffect(const char* relativePath, int volumePercent, std::stop_token stop)
 	{
 		if (!g_soundEffectsEnabled || relativePath == nullptr || relativePath[0] == '\0') {
 			return;
@@ -1576,175 +1481,6 @@ namespace {
 	}
 
 	// Fades with the distance and behind walls.
-	using ActorSound = WorldMap::ActorSound;
-
-	double actorSoundGain(const Sprite& sprite, ActorSound kind = ActorSound::Local)
-	{
-		return theWorldMap->actorSoundGain(g_player->getPosition(), { sprite.x, sprite.y }, kind);
-	}
-
-	void playActorEffect(const SpriteActor& actor, const Sprite& sprite, const char* path, int volume, ActorSound kind)
-	{
-		const auto scaled = static_cast<int>(std::lround(volume * actorSoundGain(sprite, kind)));
-		if (scaled > 0) {
-			playWorldSoundEffect(path, scaled, kind == ActorSound::Shot ? actor.shotStop.get_token() : actor.soundStop.get_token());
-		}
-	}
-
-	double randomSeconds(double low, double high)
-	{
-		static std::minstd_rand generator{ std::random_device{}() };
-		return std::uniform_real_distribution{ low, high }(generator);
-	}
-
-	// Returns false when the actor's model has no sound for the event.
-	bool playActorSound(const Sprite& sprite, const std::string& event, std::stop_token stop,
-		ActorSound kind = ActorSound::Local)
-	{
-		if (!sprite.model || !g_player || !theWorldMap) {
-			return false;
-		}
-		const auto found = sprite.model->sounds.find(event);
-		if (found == sprite.model->sounds.end()) {
-			return false;
-		}
-		const bool grunt = event == "hurt" || (event == "attack" && kind == ActorSound::Local);
-		if (grunt && g_actorSpeechSecondsRemaining > 0.0) {
-			return false;
-		}
-		const auto& variants = found->second;
-		// Never the same recording twice in a row.
-		static std::unordered_map<const std::vector<SpriteModelSound>*, std::size_t> lastPicks;
-		auto pick = (std::min)(static_cast<std::size_t>(randomSeconds(0.0, static_cast<double>(variants.size()))),
-			variants.size() - 1);
-		if (const auto last = lastPicks.find(&variants); last != lastPicks.end() && last->second == pick) {
-			pick = (pick + 1) % variants.size();
-		}
-		lastPicks[&variants] = pick;
-		const auto& sound = variants[pick];
-		const auto volume = static_cast<int>(std::lround(sound.volume * actorSoundGain(sprite, kind)));
-		if (volume > 0) {
-			// Leave room for the demo's short combat grunts before starting another line.
-			if (grunt || event == "death") {
-				g_actorGruntSecondsRemaining = (std::max)(g_actorGruntSecondsRemaining, event == "death" ? 1.8 : 1.0);
-			}
-			const bool underSpeech = event == "death" && g_actorSpeechSecondsRemaining > 0.0;
-			playWorldSoundEffect(sound.file.c_str(), underSpeech ? (volume + 1) / 2 : volume, std::move(stop));
-		}
-		return true;
-	}
-
-	void playActorHurtSound(SpriteActor& actor, const Sprite& sprite)
-	{
-		if (actor.hurtSoundSecondsRemaining <= 0.0 && playActorSound(sprite, "hurt", actor.soundStop.get_token())) {
-			actor.hurtSoundSecondsRemaining = 0.45;
-			actor.voiceSecondsRemaining = (std::max)(actor.voiceSecondsRemaining, 1.5);
-		}
-	}
-
-	// One actor talks at a time, so that the lines stay intelligible.
-	bool speakAsActor(const SpriteActor& actor, const Sprite& sprite, const std::string& event)
-	{
-		constexpr double lineSeconds = 3.5;
-		if (g_actorSpeechSecondsRemaining > 0.0 || g_actorGruntSecondsRemaining > 0.0 || actorSoundGain(sprite) <= 0.0
-			|| !playActorSound(sprite, event, actor.soundStop.get_token(), ActorSound::Speech)) {
-			return false;
-		}
-		g_actorSpeechSecondsRemaining = lineSeconds;
-		return true;
-	}
-
-	// Talks now and then while roaming, more often while hunting, and once on noticing the player.
-	void updateActorVoices(double deltaSeconds)
-	{
-		g_actorGruntSecondsRemaining = (std::max)(0.0, g_actorGruntSecondsRemaining - deltaSeconds);
-		g_actorSpeechSecondsRemaining = (std::max)(0.0, g_actorSpeechSecondsRemaining - deltaSeconds);
-		for (auto& actor : g_spriteActors) {
-			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->sounds.empty()) {
-				continue;
-			}
-			actor.hurtSoundSecondsRemaining = (std::max)(0.0, actor.hurtSoundSecondsRemaining - deltaSeconds);
-			const bool hunting = actor.state == ActorState::Chasing || actor.state == ActorState::Attacking
-				|| sprite->activeAnimation == "attack";
-			if (hunting) {
-				const bool noticed = actor.alertSecondsRemaining <= 0.0;
-				actor.alertSecondsRemaining = 8.0;
-				if (noticed && speakAsActor(actor, *sprite, "alert")) {
-					actor.voiceSecondsRemaining = randomSeconds(5.0, 9.0);
-					continue;
-				}
-			}
-			else {
-				actor.alertSecondsRemaining = (std::max)(0.0, actor.alertSecondsRemaining - deltaSeconds);
-			}
-			if (actor.voiceSecondsRemaining <= 0.0) {
-				actor.voiceSecondsRemaining = randomSeconds(2.0, 10.0);
-			}
-			actor.voiceSecondsRemaining -= deltaSeconds;
-			if (actor.voiceSecondsRemaining <= 0.0) {
-				const bool spoke = speakAsActor(actor, *sprite, "voice");
-				actor.voiceSecondsRemaining = !spoke ? randomSeconds(2.0, 5.0)
-					: hunting ? randomSeconds(6.0, 10.0) : randomSeconds(10.0, 18.0);
-			}
-		}
-	}
-
-	void updateActorWalkSounds()
-	{
-		for (auto& actor : g_spriteActors) {
-			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (!sprite || !sprite->visible || actor.dead || !sprite->model || sprite->model->walkSounds.empty()
-				|| sprite->activeAnimation != "walk") {
-				actor.nextWalkSoundFrame = 0;
-				continue;
-			}
-			std::size_t frameCount = 0;
-			double frameSeconds = 0.0;
-			bool loop = true;
-			if (sprite->model->rig) {
-				const auto& walk = sprite->model->rig->clip("walk");
-				frameCount = walk.frames.size() - 1;
-				frameSeconds = frameCount > 0 ? walk.seconds / static_cast<double>(frameCount) : 0.0;
-				loop = walk.loop;
-			}
-			else if (const auto* walk = sprite->animation("walk")) {
-				frameCount = walk->frameSets.size();
-				frameSeconds = walk->frameDurationMs / 1000.0;
-				loop = walk->loop;
-			}
-			if (frameCount == 0 || frameSeconds <= 0.0) {
-				continue;
-			}
-			const auto elapsedFrames = static_cast<std::size_t>(sprite->animationTimeSeconds / frameSeconds);
-			const auto frame = loop ? elapsedFrames : (std::min)(elapsedFrames, frameCount - 1);
-			if (frame < actor.nextWalkSoundFrame) {
-				continue;
-			}
-			// If several frames elapsed, play at most the latest occurrence of each cue.
-			const auto first = (std::max)(actor.nextWalkSoundFrame, frame - (std::min)(frame, frameCount - 1));
-			actor.nextWalkSoundFrame = frame + 1;
-			if (!g_soundEffectsEnabled) {
-				continue;
-			}
-			const auto gain = actorSoundGain(*sprite);
-			if (gain <= 0.0) {
-				continue;
-			}
-			for (const auto& cue : sprite->model->walkSounds) {
-				if (cue.frame >= frameCount) {
-					continue;
-				}
-				const auto age = (frame % frameCount + frameCount - cue.frame) % frameCount;
-				if (age <= frame - first) {
-					const auto volume = static_cast<int>(std::lround(cue.volume * gain));
-					if (volume > 0) {
-						playWorldSoundEffect(cue.file.c_str(), volume, actor.soundStop.get_token());
-					}
-				}
-			}
-		}
-	}
 
 	void playDoorOpeningEffects(const std::vector<WorldMap::DoorEvent>& events)
 	{
@@ -2005,19 +1741,6 @@ namespace {
 		return (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 	}
 
-	double normalizeAngleRadians(double radians) noexcept
-	{
-		while (radians <= -kPi) {
-			radians += kPi * 2.0;
-		}
-
-		while (radians > kPi) {
-			radians -= kPi * 2.0;
-		}
-
-		return radians;
-	}
-
 	double maxDouble(double lhs, double rhs) noexcept
 	{
 		return lhs > rhs ? lhs : rhs;
@@ -2036,21 +1759,6 @@ namespace {
 		return value;
 	}
 
-	void triggerDamageFlash(double damage) noexcept
-	{
-		const auto extra = clampDouble(damage / 100.0, 0.0, 1.0) * 0.18;
-		g_damageFlashSeconds = maxDouble(g_damageFlashSeconds, 0.24 + extra);
-	}
-
-	void updateDamageFlash(double deltaSeconds) noexcept
-	{
-		if (g_damageFlashSeconds <= 0.0 || deltaSeconds <= 0.0) {
-			return;
-		}
-
-		g_damageFlashSeconds = maxDouble(0.0, g_damageFlashSeconds - deltaSeconds);
-	}
-
 	void drawDamageFlashOverlay(
 		HDC targetDc,
 		int videoPosX,
@@ -2058,7 +1766,7 @@ namespace {
 		int renderWidth,
 		int renderHeight) noexcept
 	{
-		if (!targetDc || g_damageFlashSeconds <= 0.0
+		if (!targetDc || g_playerLife.damageFlashSeconds <= 0.0
 			|| renderWidth <= 0 || renderHeight <= 0) {
 			return;
 		}
@@ -2082,11 +1790,10 @@ namespace {
 
 		FillRect(overlayDc.get(), &overlayRect, redBrush.get());
 
-		const auto strength = clampDouble(g_damageFlashSeconds / 0.42, 0.0, 1.0);
 		BLENDFUNCTION blend{};
 		blend.BlendOp = AC_SRC_OVER;
 		blend.SourceConstantAlpha =
-			static_cast<BYTE>(std::round(34.0 + strength * 112.0));
+			static_cast<BYTE>(std::round(255.0 * g_playerLife.damageFlashOpacity()));
 
 		AlphaBlend(
 			targetDc,
@@ -2102,19 +1809,6 @@ namespace {
 			blend);
 	}
 
-	double playerDeathOverlayStrength() noexcept
-	{
-		if (g_playerLifeState == PlayerLifeState::Alive) {
-			return 0.0;
-		}
-
-		const auto fade = clampDouble(
-			g_playerDeathElapsedSeconds / kPlayerDeathFadeSeconds,
-			0.0,
-			1.0);
-		return g_playerLifeState == PlayerLifeState::Respawning ? 1.0 : fade;
-	}
-
 	void drawPlayerDeathOverlay(
 		HDC targetDc,
 		int videoPosX,
@@ -2122,8 +1816,8 @@ namespace {
 		int renderWidth,
 		int renderHeight) noexcept
 	{
-		const auto strength = playerDeathOverlayStrength();
-		if (!targetDc || strength <= 0.0 || renderWidth <= 0 || renderHeight <= 0) {
+		const auto opacity = g_playerLife.deathOverlayOpacity();
+		if (!targetDc || opacity <= 0.0 || renderWidth <= 0 || renderHeight <= 0) {
 			return;
 		}
 
@@ -2148,7 +1842,7 @@ namespace {
 		BLENDFUNCTION blend{};
 		blend.BlendOp = AC_SRC_OVER;
 		blend.SourceConstantAlpha =
-			static_cast<BYTE>(std::round(40.0 + strength * 180.0));
+			static_cast<BYTE>(std::round(255.0 * opacity));
 		AlphaBlend(
 			targetDc,
 			videoPosX,
@@ -2177,216 +1871,6 @@ namespace {
 	}
 
 
-	double targetDistanceAlongSegment(
-		double originX,
-		double originY,
-		double targetX,
-		double targetY,
-		double segmentEndX,
-		double segmentEndY,
-		double hitRadius) noexcept
-	{
-		const auto segmentX = segmentEndX - originX;
-		const auto segmentY = segmentEndY - originY;
-		const auto segmentLength = std::sqrt(
-			segmentX * segmentX + segmentY * segmentY);
-		if (segmentLength <= 1.0) {
-			return std::numeric_limits<double>::infinity();
-		}
-
-		const auto directionX = segmentX / segmentLength;
-		const auto directionY = segmentY / segmentLength;
-		const auto relativeX = targetX - originX;
-		const auto relativeY = targetY - originY;
-		const auto along = relativeX * directionX + relativeY * directionY;
-		if (along <= 1.0 || along >= segmentLength) {
-			return std::numeric_limits<double>::infinity();
-		}
-
-		const auto perpendicularX = relativeX - directionX * along;
-		const auto perpendicularY = relativeY - directionY * along;
-		const auto radius = maxDouble(1.0, hitRadius);
-		return perpendicularX * perpendicularX + perpendicularY * perpendicularY
-			<= radius * radius
-			? along
-			: std::numeric_limits<double>::infinity();
-	}
-
-	void storeRuntimeActorState(const SpriteActor& actor) noexcept
-	{
-		if (actor.persistenceKey.empty() || !g_player) {
-			return;
-		}
-
-		const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-		if (sprite == nullptr) {
-			return;
-		}
-
-		g_runtimeActorStateByKey[actor.persistenceKey] = RuntimeActorState{
-			sprite->x,
-			sprite->y,
-			sprite->facingRadians,
-			actor.health,
-			actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0),
-			sprite->visible,
-			actor.deathAnimationStarted
-		};
-	}
-
-	void syncRuntimeActorStates() noexcept
-	{
-		for (const auto& actor : g_spriteActors) {
-			storeRuntimeActorState(actor);
-		}
-	}
-
-	void applyRuntimeActorState(
-		SpriteActor& actor,
-		Sprite& sprite,
-		const RuntimeActorState& state) noexcept
-	{
-		sprite.x = state.x;
-		sprite.y = state.y;
-		sprite.facingRadians = state.facingRadians;
-		sprite.modelFacingRadians.reset();
-		sprite.visible = state.visible;
-		actor.health = actor.maxHealth > 0.0
-			? clampDouble(state.health, 0.0, actor.maxHealth)
-			: state.health;
-		actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
-		sprite.solidBody = !actor.dead;
-		actor.deathAnimationStarted = state.deathAnimationStarted;
-		actor.nextWalkSoundFrame = 0;
-		actor.soundStop.request_stop();
-		actor.shotStop.request_stop();
-
-		if (!actor.dead) {
-			actor.soundStop = {};
-			return;
-		}
-
-		actor.health = 0.0;
-		actor.state = ActorState::Idle;
-		actor.collidesWithWorld = false;
-		if (sprite.setAnimation("death")) {
-			actor.deathAnimationStarted = true;
-			sprite.advanceAnimation(999.0);
-			sprite.visible = true;
-		}
-		else {
-			sprite.visible = false;
-		}
-	}
-
-	void startDeathAnimation(SpriteActor& actor, Sprite& sprite) noexcept
-	{
-		actor.dead = true;
-		sprite.solidBody = false;
-		actor.state = ActorState::Idle;
-		actor.collidesWithWorld = false;
-		actor.health = 0.0;
-		actor.soundStop.request_stop();
-		actor.shotStop.request_stop();
-
-		if (actor.deathAnimationStarted) {
-			return;
-		}
-
-		if (sprite.setAnimation("death")) {
-			actor.deathAnimationStarted = true;
-			actor.soundStop = {};
-			playActorSound(sprite, "death", actor.soundStop.get_token());
-		}
-		else {
-			sprite.visible = false;
-		}
-
-		storeRuntimeActorState(actor);
-	}
-
-	double weaponNoiseRadiusCellsForActor(
-		const ViewWeapon& weapon,
-		const SpriteActor& actor) noexcept
-	{
-		const auto detectionRadius = maxDouble(0.0, actor.detectionRadiusCells);
-		const auto attackRadius = maxDouble(0.0, actor.attackRangeCells);
-		const auto weaponRadius = maxDouble(0.0, weapon.rangeCells());
-		const auto baseRadius =
-			maxDouble(detectionRadius, maxDouble(attackRadius, weaponRadius));
-		const auto radius = maxDouble(
-			kWeaponNoiseMinimumRadiusCells,
-			maxDouble(
-				detectionRadius * kWeaponNoiseRadiusMultiplier,
-				baseRadius + kWeaponNoiseExtraRadiusCells));
-		return clampDouble(
-			radius,
-			kWeaponNoiseMinimumRadiusCells,
-			kWeaponNoiseMaximumRadiusCells);
-	}
-
-	void alertActorsFromWeaponNoise(const ViewWeapon& weapon) noexcept
-	{
-		if (!g_player || !theWorldMap || g_spriteActors.empty()) {
-			return;
-		}
-
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		if (cellSize <= 0.0) {
-			return;
-		}
-
-		for (auto& actor : g_spriteActors) {
-			if (!actor.chasePlayer
-				|| actor.dead
-				|| actor.maxHealth <= 0.0
-				|| actor.health <= 0.0) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - playerX;
-			const auto dy = sprite->y - playerY;
-			const auto distanceCells = std::sqrt(dx * dx + dy * dy) / cellSize;
-			const auto noiseRadiusCells =
-				weaponNoiseRadiusCellsForActor(weapon, actor);
-			if (distanceCells > noiseRadiusCells) {
-				continue;
-			}
-
-			actor.noiseAlertSecondsRemaining = maxDouble(
-				actor.noiseAlertSecondsRemaining,
-				kWeaponNoiseAlertSeconds);
-			actor.noiseAlertRadiusCells = maxDouble(
-				actor.noiseAlertRadiusCells,
-				noiseRadiusCells + actor.engagementHysteresisCells);
-			actor.state = ActorState::Chasing;
-		}
-	}
-
-	void triggerRuntimeExplosion(RuntimeSpriteInfo& info) noexcept;
-	void beginPlayerDeath() noexcept;
-
-	bool isRuntimeDamageReactive(const RuntimeSpriteInfo& info) noexcept
-	{
-		return info.explosive || !info.damageResponseType.empty();
-	}
-
-	bool isRuntimeExplosionResponse(const RuntimeSpriteInfo& info) noexcept
-	{
-		return info.explosive
-			|| equalsIgnoreCase(info.damageResponseType, "explode")
-			|| equalsIgnoreCase(info.damageResponseType, "explosion");
-	}
 
 	bool playerMovementHitsObstacle(
 		double previousX,
@@ -2432,209 +1916,6 @@ namespace {
 			: 0;
 	}
 
-	void destroyActor(SpriteActor& actor, Sprite& sprite) noexcept
-	{
-		for (auto& info : g_runtimeSpriteInfos) {
-			if (info.spriteIndex != actor.spriteIndex
-				|| !isRuntimeExplosionResponse(info)
-				|| info.consumed
-				|| info.explosionActive) {
-				continue;
-			}
-
-			triggerRuntimeExplosion(info);
-			return;
-		}
-
-		startDeathAnimation(actor, sprite);
-	}
-
-	std::string runtimeDamageEffectAnimation(const RuntimeSpriteInfo& info)
-	{
-		if (!info.damageEffectAnimation.empty()) {
-			return info.damageEffectAnimation;
-		}
-
-		if (equalsIgnoreCase(info.damageResponseType, "break")) {
-			return "break";
-		}
-
-		return "explode";
-	}
-
-	std::string runtimeDamageEffectSound(const RuntimeSpriteInfo& info)
-	{
-		if (!info.damageEffectSound.empty()) {
-			return info.damageEffectSound;
-		}
-
-		return isRuntimeExplosionResponse(info)
-			? std::string(kExplosionSoundPath)
-			: std::string();
-	}
-
-	void damageRuntimeSprite(
-		RuntimeSpriteInfo& info,
-		double damage) noexcept
-	{
-		if (!isRuntimeDamageReactive(info)
-			|| info.consumed
-			|| info.explosionActive
-			|| damage <= 0.0) {
-			return;
-		}
-
-		info.explosiveHealth = maxDouble(
-			0.0,
-			info.explosiveHealth - damage);
-		if (!info.persistenceKey.empty()) {
-			g_runtimeSpriteExplosiveHealthByKey[info.persistenceKey] =
-				info.explosiveHealth;
-		}
-
-		if (info.explosiveHealth <= 0.0) {
-			triggerRuntimeExplosion(info);
-		}
-	}
-
-	void applyViewWeaponDamage() noexcept
-	{
-		if (!g_player || !theWorldMap || !g_activeViewWeapon) {
-			return;
-		}
-
-		const auto* weapon = g_activeViewWeapon.get();
-		if (weapon->damage() <= 0.0 || weapon->rangeCells() <= 0.0) {
-			return;
-		}
-
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		const auto range = weapon->rangeCells() * cellSize;
-		const auto cameraRay = normalizeRay(
-			player.getAlpha() + player.degHalfVisual(),
-			player);
-		const auto cameraRadians = rayToRadians(player, cameraRay);
-
-		SpriteActor* bestActor = nullptr;
-		RuntimeSpriteInfo* bestExplosiveInfo = nullptr;
-		Sprite* bestSprite = nullptr;
-		auto bestDistance = std::numeric_limits<double>::infinity();
-		auto bestAngularError = std::numeric_limits<double>::infinity();
-
-		for (auto& actor : g_spriteActors) {
-			if (actor.dead || actor.maxHealth <= 0.0 || actor.health <= 0.0) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - playerX;
-			const auto dy = sprite->y - playerY;
-			const auto distance = std::sqrt(dx * dx + dy * dy);
-			if (distance <= 1.0 || distance > range) {
-				continue;
-			}
-
-			const auto spriteRadians = std::atan2(dy, dx);
-			const auto angularError =
-				std::abs(normalizeAngleRadians(spriteRadians - cameraRadians));
-			const auto apparentHalfWidth = maxDouble(
-				kPi / 90.0,
-				std::atan2(
-					maxDouble(sprite->collisionRadius, sprite->scale * 0.22),
-					distance));
-			if (angularError > apparentHalfWidth) {
-				continue;
-			}
-
-			if (theWorldMap->blocksAttack(player.getPosition(), { sprite->x, sprite->y })) {
-				continue;
-			}
-
-			if (distance < bestDistance
-				|| (std::abs(distance - bestDistance) < 1.0
-					&& angularError < bestAngularError)) {
-				bestActor = &actor;
-				bestExplosiveInfo = nullptr;
-				bestSprite = sprite;
-				bestDistance = distance;
-				bestAngularError = angularError;
-			}
-		}
-
-		for (auto& info : g_runtimeSpriteInfos) {
-			if (!isRuntimeDamageReactive(info)
-				|| info.consumed
-				|| info.explosionActive) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - playerX;
-			const auto dy = sprite->y - playerY;
-			const auto distance = std::sqrt(dx * dx + dy * dy);
-			if (distance <= 1.0 || distance > range) {
-				continue;
-			}
-
-			const auto spriteRadians = std::atan2(dy, dx);
-			const auto angularError =
-				std::abs(normalizeAngleRadians(spriteRadians - cameraRadians));
-			const auto apparentHalfWidth = maxDouble(
-				kPi / 110.0,
-				std::atan2(
-					maxDouble(sprite->collisionRadius, sprite->scale * 0.28),
-					distance));
-			if (angularError > apparentHalfWidth) {
-				continue;
-			}
-
-			if (theWorldMap->blocksAttack(player.getPosition(), { sprite->x, sprite->y })) {
-				continue;
-			}
-
-			if (distance < bestDistance
-				|| (std::abs(distance - bestDistance) < 1.0
-					&& angularError < bestAngularError)) {
-				bestActor = nullptr;
-				bestExplosiveInfo = &info;
-				bestSprite = sprite;
-				bestDistance = distance;
-				bestAngularError = angularError;
-			}
-		}
-
-		if (bestExplosiveInfo != nullptr) {
-			damageRuntimeSprite(*bestExplosiveInfo, weapon->damage());
-			return;
-		}
-
-		if (bestActor == nullptr || bestSprite == nullptr) {
-			return;
-		}
-
-		bestActor->health = maxDouble(0.0, bestActor->health - weapon->damage());
-		if (bestActor->health <= 0.0) {
-			destroyActor(*bestActor, *bestSprite);
-		}
-		else {
-			storeRuntimeActorState(*bestActor);
-			playActorHurtSound(*bestActor, *bestSprite);
-		}
-	}
-
 	bool isComputerPickup(const RuntimeSpriteInfo& info) noexcept
 	{
 		return info.unlocksMap
@@ -2673,36 +1954,6 @@ namespace {
 			|| containsIgnoreCase(name, "key");
 	}
 
-	std::string keyIdFromText(const std::string& text)
-	{
-		const auto lower = lowerCopy(text);
-		if (lower.find("green") != std::string::npos) {
-			return "green";
-		}
-
-		if (lower.find("blue") != std::string::npos) {
-			return "blue";
-		}
-
-		if (lower.find("red") != std::string::npos) {
-			return "red";
-		}
-
-		if (lower.find("yellow") != std::string::npos) {
-			return "yellow";
-		}
-
-		return {};
-	}
-
-	std::string keyIdFromSpriteIdentity(
-		const std::string& name,
-		const std::string& spriteSet)
-	{
-		auto keyId = keyIdFromText(spriteSet);
-		return keyId.empty() ? keyIdFromText(name) : keyId;
-	}
-
 	bool playerHasKeyId(const std::string& keyId) noexcept
 	{
 		if (keyId.empty()) {
@@ -2732,69 +1983,6 @@ namespace {
 		syncWorldDoorKeyring();
 	}
 
-	std::string runtimeSpritePersistenceKey(
-		const std::string& worldPath,
-		const std::string& layerId,
-		const SceneLoader::SpriteInstance& instance)
-	{
-		auto key = worldPath + "|" + layerId + "|";
-		if (!instance.name.empty()) {
-			return key + instance.name;
-		}
-
-		return key
-			+ instance.spriteSet
-			+ "@"
-			+ formatDouble(instance.xCell, 3)
-			+ ","
-			+ formatDouble(instance.yCell, 3);
-	}
-
-	void markRuntimeSpriteConsumed(const RuntimeSpriteInfo& info)
-	{
-		if (!info.persistenceKey.empty()) {
-			g_runtimeSpriteConsumedByKey[info.persistenceKey] = true;
-		}
-	}
-
-	void markRuntimeSpriteExploded(const RuntimeSpriteInfo& info)
-	{
-		if (!info.persistenceKey.empty()) {
-			g_runtimeSpriteConsumedByKey[info.persistenceKey] = true;
-			g_runtimeSpriteExplodedByKey[info.persistenceKey] = true;
-			g_runtimeSpriteExplosiveHealthByKey[info.persistenceKey] = 0.0;
-		}
-	}
-
-	void syncRuntimeSpriteStates()
-	{
-		for (const auto& info : g_runtimeSpriteInfos) {
-			if (info.persistenceKey.empty()) {
-				continue;
-			}
-
-			if (isRuntimeDamageReactive(info)) {
-				g_runtimeSpriteExplosiveHealthByKey[info.persistenceKey] =
-					clampDouble(
-						info.explosiveHealth,
-						0.0,
-						maxDouble(1.0, info.explosiveHitPoints));
-			}
-
-			if (!info.consumed) {
-				continue;
-			}
-
-			g_runtimeSpriteConsumedByKey[info.persistenceKey] = true;
-			if (isRuntimeDamageReactive(info)
-				&& (info.explosiveHealth <= 0.0
-					|| info.explosionActive)) {
-				g_runtimeSpriteExplodedByKey[info.persistenceKey] = true;
-				g_runtimeSpriteExplosiveHealthByKey[info.persistenceKey] = 0.0;
-			}
-		}
-	}
-
 	bool isValidSpriteIndex(size_t spriteIndex) noexcept
 	{
 		return spriteIndex != kInvalidSpriteIndex
@@ -2802,252 +1990,6 @@ namespace {
 			&& spriteIndex < g_sceneSprites.all().size();
 	}
 
-	double animationDurationSeconds(
-		const Sprite& sprite,
-		const std::string& animationName,
-		double fallbackSeconds) noexcept
-	{
-		const auto* clip = sprite.animation(animationName);
-		if (clip == nullptr
-			|| clip->frameDurationMs <= 0.0
-			|| clip->frameSets.empty()) {
-			return fallbackSeconds;
-		}
-
-		return maxDouble(
-			0.05,
-			(clip->frameDurationMs / 1000.0)
-			* static_cast<double>(clip->frameSets.size()));
-	}
-
-	void triggerRuntimeExplosion(RuntimeSpriteInfo& info) noexcept;
-
-	void applyExplosionDamage(
-		const RuntimeSpriteInfo& sourceInfo,
-		double originX,
-		double originY) noexcept
-	{
-		if (!g_player || !theWorldMap) {
-			return;
-		}
-
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		if (cellSize <= 0.0) {
-			return;
-		}
-
-		const auto radiusCells = maxDouble(0.1, sourceInfo.explosionRadiusCells);
-		const auto radius = radiusCells * cellSize;
-		const auto baseDamage = maxDouble(0.0, sourceInfo.explosionDamage);
-		if (baseDamage <= 0.0) {
-			return;
-		}
-
-		auto damageAtDistance = [&](double distance) noexcept {
-			const auto distanceCells = distance / cellSize;
-			const auto falloff =
-				clampDouble(1.0 - distanceCells / radiusCells, 0.0, 1.0);
-			return baseDamage * falloff;
-			};
-
-		for (auto& actor : g_spriteActors) {
-			if (actor.dead || actor.maxHealth <= 0.0 || actor.health <= 0.0) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - originX;
-			const auto dy = sprite->y - originY;
-			const auto distance = std::sqrt(dx * dx + dy * dy);
-			if (distance > radius) {
-				continue;
-			}
-
-			const auto damage = damageAtDistance(distance);
-			if (damage <= 0.0) {
-				continue;
-			}
-
-			actor.health = maxDouble(0.0, actor.health - damage);
-			if (actor.health <= 0.0) {
-				destroyActor(actor, *sprite);
-			}
-			else {
-				storeRuntimeActorState(actor);
-				playActorHurtSound(actor, *sprite);
-			}
-		}
-
-		const auto& player = *g_player;
-		const auto playerDx = static_cast<double>(player.getX()) - originX;
-		const auto playerDy = static_cast<double>(player.getY()) - originY;
-		const auto playerDistance =
-			std::sqrt(playerDx * playerDx + playerDy * playerDy);
-		if (playerDistance <= radius) {
-			const auto damage = damageAtDistance(playerDistance);
-			if (damage > 0.0) {
-				if (!g_playerImmortal) {
-					g_playerCombatStats.health = maxDouble(
-						0.0,
-						g_playerCombatStats.health - damage);
-				}
-
-				triggerDamageFlash(damage);
-				if (g_playerCombatStats.health <= 0.0) {
-					beginPlayerDeath();
-				}
-			}
-		}
-
-		std::vector<std::pair<size_t, double>> damagedSprites;
-		for (size_t index = 0; index < g_runtimeSpriteInfos.size(); ++index) {
-			auto& candidate = g_runtimeSpriteInfos[index];
-			if (&candidate == &sourceInfo
-				|| !isRuntimeDamageReactive(candidate)
-				|| candidate.consumed
-				|| candidate.explosionActive) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(candidate.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - originX;
-			const auto dy = sprite->y - originY;
-			const auto distance = std::sqrt(dx * dx + dy * dy);
-			if (distance <= radius) {
-				const auto damage = damageAtDistance(distance);
-				if (damage > 0.0) {
-					damagedSprites.emplace_back(index, damage);
-				}
-			}
-		}
-
-		for (const auto& [index, damage] : damagedSprites) {
-			if (index < g_runtimeSpriteInfos.size()) {
-				damageRuntimeSprite(g_runtimeSpriteInfos[index], damage);
-			}
-		}
-	}
-
-	void triggerRuntimeExplosion(RuntimeSpriteInfo& info) noexcept
-	{
-		if (!g_player
-			|| !isRuntimeDamageReactive(info)
-			|| info.consumed
-			|| info.explosionActive) {
-			return;
-		}
-
-		auto* sourceSprite = g_sceneSprites.get(info.spriteIndex);
-		if (sourceSprite == nullptr || !sourceSprite->visible) {
-			return;
-		}
-
-		const auto originX = sourceSprite->x;
-		const auto originY = sourceSprite->y;
-		sourceSprite->visible = false;
-		info.consumed = true;
-		info.explosiveHealth = 0.0;
-		markRuntimeSpriteExploded(info);
-
-		for (auto& actor : g_spriteActors) {
-			if (actor.spriteIndex != info.spriteIndex) {
-				continue;
-			}
-
-			actor.dead = true;
-			actor.state = ActorState::Idle;
-			actor.collidesWithWorld = false;
-			actor.health = 0.0;
-			actor.soundStop.request_stop();
-			actor.shotStop.request_stop();
-			actor.deathAnimationStarted = true;
-			storeRuntimeActorState(actor);
-			break;
-		}
-
-		bool effectReplaced = false;
-		if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
-			destroyed->x = originX;
-			destroyed->y = originY;
-			// Three-dimensional debris starts flying with the effect instead of appearing after it.
-			destroyed->visible = destroyed->model != nullptr;
-			destroyed->modelTimeSeconds = 0.0;
-			effectReplaced = destroyed->model && destroyed->model->replacesEffect;
-		}
-
-		if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
-			const auto effectAnimation = runtimeDamageEffectAnimation(info);
-			explosion->x = originX;
-			explosion->y = originY;
-			explosion->verticalOffset = sourceSprite->verticalOffset;
-			explosion->visible = !effectReplaced;
-			explosion->setAnimationOrFallback(effectAnimation, "idle");
-			explosion->animationTimeSeconds = 0.0;
-			explosion->animationFrameIndex = 0;
-			info.explosionActive = true;
-			info.explosionElapsedSeconds = 0.0;
-			info.explosionDurationSeconds =
-				animationDurationSeconds(*explosion, effectAnimation, 0.65);
-		}
-
-		if (!info.explosionActive) {
-			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
-				destroyed->visible = true;
-			}
-		}
-
-		const auto effectSound = runtimeDamageEffectSound(info);
-		if (!effectSound.empty()) {
-			playWorldSoundEffect(effectSound.c_str());
-		}
-
-		if (isRuntimeExplosionResponse(info)
-			&& (info.explosionRadiusCells > 0.0 || info.explosionDamage > 0.0)) {
-			applyExplosionDamage(info, originX, originY);
-		}
-	}
-
-	void updateRuntimeExplosions(double deltaSeconds) noexcept
-	{
-		if (!g_player || deltaSeconds <= 0.0) {
-			return;
-		}
-
-		for (auto& info : g_runtimeSpriteInfos) {
-			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
-				destroyed->modelTimeSeconds += deltaSeconds;
-			}
-
-			if (!info.explosionActive) {
-				continue;
-			}
-
-			info.explosionElapsedSeconds += deltaSeconds;
-			if (info.explosionElapsedSeconds < info.explosionDurationSeconds) {
-				continue;
-			}
-
-			if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
-				explosion->visible = false;
-			}
-
-			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
-				destroyed->visible = true;
-			}
-
-			info.explosionActive = false;
-		}
-	}
 
 	bool isPlayerStandingOnProp(const char* spriteIdentity, double radiusCells) noexcept
 	{
@@ -3063,7 +2005,7 @@ namespace {
 				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
 		const auto radius = maxDouble(1.0, radiusCells * cellSize);
 
-		for (const auto& info : g_runtimeSpriteInfos) {
+		for (const auto& info : g_combat.props) {
 			if (info.consumed
 				|| (!containsIgnoreCase(info.spriteSet, spriteIdentity)
 					&& !containsIgnoreCase(info.name, spriteIdentity))) {
@@ -3182,8 +2124,8 @@ namespace {
 	bool isActorSpriteIndex(size_t spriteIndex) noexcept
 	{
 		return std::any_of(
-			g_spriteActors.begin(),
-			g_spriteActors.end(),
+			g_combat.actors.begin(),
+			g_combat.actors.end(),
 			[spriteIndex](const SpriteActor& actor) {
 				return actor.spriteIndex == spriteIndex;
 			});
@@ -3198,7 +2140,7 @@ namespace {
 
 	bool missionEnemyKilled(const std::string& persistenceKey) noexcept
 	{
-		for (const auto& actor : g_spriteActors) {
+		for (const auto& actor : g_combat.actors) {
 			if (actor.persistenceKey != persistenceKey) {
 				continue;
 			}
@@ -3206,28 +2148,28 @@ namespace {
 			return actor.dead || actor.health <= 0.0;
 		}
 
-		const auto state = g_runtimeActorStateByKey.find(persistenceKey);
-		return state != g_runtimeActorStateByKey.end()
+		const auto state = g_combat.ledger.actors.find(persistenceKey);
+		return state != g_combat.ledger.actors.end()
 			&& state->second.dead;
 	}
 
 	bool missionKeyCollected(const std::string& persistenceKey) noexcept
 	{
-		for (const auto& info : g_runtimeSpriteInfos) {
+		for (const auto& info : g_combat.props) {
 			if (info.persistenceKey == persistenceKey) {
 				return info.consumed;
 			}
 		}
 
-		const auto state = g_runtimeSpriteConsumedByKey.find(persistenceKey);
-		return state != g_runtimeSpriteConsumedByKey.end()
+		const auto state = g_combat.ledger.consumed.find(persistenceKey);
+		return state != g_combat.ledger.consumed.end()
 			&& state->second;
 	}
 
 	bool missionPropDestroyed(const std::string& persistenceKey) noexcept
 	{
-		const auto state = g_runtimeSpriteExplodedByKey.find(persistenceKey);
-		return state != g_runtimeSpriteExplodedByKey.end() && state->second;
+		const auto state = g_combat.ledger.exploded.find(persistenceKey);
+		return state != g_combat.ledger.exploded.end() && state->second;
 	}
 
 	GameCompletionStats currentCompletionStats() noexcept
@@ -3274,7 +2216,7 @@ namespace {
 			return stats;
 		}
 
-		for (const auto& actor : g_spriteActors) {
+		for (const auto& actor : g_combat.actors) {
 			if (!isCompletionEnemy(actor)) {
 				continue;
 			}
@@ -3285,7 +2227,7 @@ namespace {
 			}
 		}
 
-		for (const auto& info : g_runtimeSpriteInfos) {
+		for (const auto& info : g_combat.props) {
 			if (isCompletionItem(info)) {
 				++stats.totalItems;
 				if (info.consumed) {
@@ -3293,7 +2235,7 @@ namespace {
 				}
 			}
 
-			if (isRuntimeDamageReactive(info)
+			if (info.breakable()
 				&& !isCompletionItem(info)
 				&& !isActorSpriteIndex(info.spriteIndex)) {
 				++stats.totalDestructibleProps;
@@ -3330,13 +2272,13 @@ namespace {
 
 	void saveAutoCheckpoint(bool announce) noexcept
 	{
-		if (!g_player || g_playerCombatStats.health <= 0.0
-			|| g_playerLifeState != PlayerLifeState::Alive || g_gameCompleted) {
+		if (!g_player || g_playerLife.stats.health <= 0.0
+			|| !g_playerLife.alive() || g_gameCompleted) {
 			return;
 		}
 
-		syncRuntimeActorStates();
-		syncRuntimeSpriteStates();
+		g_combat.syncActorStates(g_sceneSprites);
+		g_combat.syncPropStates();
 		syncEquippedWeaponToInventory();
 
 		const auto& player = *g_player;
@@ -3348,15 +2290,12 @@ namespace {
 		checkpoint.playerAlpha = player.getAlpha();
 		checkpoint.playerSlope = player.getSlope();
 		checkpoint.playerCenterProj = player.getCenterProj();
-		checkpoint.combatStats = g_playerCombatStats;
+		checkpoint.combatStats = g_playerLife.stats;
 		checkpoint.keyIds = g_playerKeyIds;
 		checkpoint.minimapUnlocked = g_minimapUnlocked;
 		checkpoint.minimapActorsUnlocked = g_minimapActorsUnlocked;
 		checkpoint.minimapSuppliesUnlocked = g_minimapSuppliesUnlocked;
-		checkpoint.runtimeSpriteConsumedByKey = g_runtimeSpriteConsumedByKey;
-		checkpoint.runtimeSpriteExplodedByKey = g_runtimeSpriteExplodedByKey;
-		checkpoint.runtimeSpriteExplosiveHealthByKey = g_runtimeSpriteExplosiveHealthByKey;
-		checkpoint.runtimeActorStateByKey = g_runtimeActorStateByKey;
+		checkpoint.ledger = g_combat.ledger;
 
 		checkpoint.weapons.reserve(g_playerWeapons.size());
 		for (const auto& playerWeapon : g_playerWeapons) {
@@ -3538,7 +2477,7 @@ namespace {
 		}
 
 		if (changed && summary.tickSoundCooldown <= 0.0) {
-			playWorldSoundEffect(kEnemyRangedAttackSoundPath, 38);
+			playWorldSoundEffect(Combat::rangedAttackSound, 38);
 			summary.tickSoundCooldown = 0.075;
 		}
 	}
@@ -3597,28 +2536,25 @@ namespace {
 		player.setSlope(checkpoint.playerSlope);
 		player.setCenterProj(checkpoint.playerCenterProj);
 
-		g_playerCombatStats = checkpoint.combatStats;
+		g_playerLife.stats = checkpoint.combatStats;
 		g_playerKeyIds = checkpoint.keyIds;
 		g_minimapUnlocked = checkpoint.minimapUnlocked;
 		g_minimapActorsUnlocked = checkpoint.minimapActorsUnlocked;
 		g_minimapSuppliesUnlocked = checkpoint.minimapSuppliesUnlocked;
-		g_runtimeSpriteConsumedByKey = checkpoint.runtimeSpriteConsumedByKey;
-		g_runtimeSpriteExplodedByKey = checkpoint.runtimeSpriteExplodedByKey;
-		g_runtimeSpriteExplosiveHealthByKey = checkpoint.runtimeSpriteExplosiveHealthByKey;
-		g_runtimeActorStateByKey = checkpoint.runtimeActorStateByKey;
+		g_combat.ledger = checkpoint.ledger;
 		syncWorldDoorKeyring();
 
-		for (auto& info : g_runtimeSpriteInfos) {
+		for (auto& info : g_combat.props) {
 			const auto consumed =
-				g_runtimeSpriteConsumedByKey.find(info.persistenceKey);
+				g_combat.ledger.consumed.find(info.persistenceKey);
 			const auto exploded =
-				g_runtimeSpriteExplodedByKey.find(info.persistenceKey);
+				g_combat.ledger.exploded.find(info.persistenceKey);
 			const auto health =
-				g_runtimeSpriteExplosiveHealthByKey.find(info.persistenceKey);
+				g_combat.ledger.propHealth.find(info.persistenceKey);
 
-			info.consumed = consumed != g_runtimeSpriteConsumedByKey.end()
+			info.consumed = consumed != g_combat.ledger.consumed.end()
 				&& consumed->second;
-			if (health != g_runtimeSpriteExplosiveHealthByKey.end()) {
+			if (health != g_combat.ledger.propHealth.end()) {
 				info.explosiveHealth = clampDouble(
 					health->second,
 					0.0,
@@ -3634,17 +2570,17 @@ namespace {
 			}
 			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
 				destroyed->visible =
-					exploded != g_runtimeSpriteExplodedByKey.end()
+					exploded != g_combat.ledger.exploded.end()
 					&& exploded->second;
 				destroyed->modelTimeSeconds = std::numeric_limits<double>::infinity();
 			}
 		}
 
-		for (auto& actor : g_spriteActors) {
-			const auto state = g_runtimeActorStateByKey.find(actor.persistenceKey);
+		for (auto& actor : g_combat.actors) {
+			const auto state = g_combat.ledger.actors.find(actor.persistenceKey);
 			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (state != g_runtimeActorStateByKey.end() && sprite != nullptr) {
-				applyRuntimeActorState(actor, *sprite, state->second);
+			if (state != g_combat.ledger.actors.end() && sprite != nullptr) {
+				g_combat.applyActorState(actor, *sprite, state->second);
 			}
 		}
 
@@ -3681,12 +2617,10 @@ namespace {
 	void restoreAutoCheckpoint() noexcept
 	{
 		if (!g_autoCheckpoint.valid || !g_player) {
-			g_playerCombatStats.health = maxDouble(
+			g_playerLife.stats.health = maxDouble(
 				1.0,
-				g_playerCombatStats.maxHealth * 0.35);
-			g_playerLifeState = PlayerLifeState::Alive;
-			g_playerDeathElapsedSeconds = 0.0;
-			g_playerDeathMessageShown = false;
+				g_playerLife.stats.maxHealth * 0.35);
+			g_playerLife.revive();
 			return;
 		}
 
@@ -3699,65 +2633,36 @@ namespace {
 		}
 
 		applyCheckpointToCurrentScene(g_autoCheckpoint);
-		g_playerCombatStats.health = clampDouble(
-			g_playerCombatStats.health,
+		g_playerLife.stats.health = clampDouble(
+			g_playerLife.stats.health,
 			1.0,
-			maxDouble(1.0, g_playerCombatStats.maxHealth));
-		g_damageFlashSeconds = 0.0;
-		g_playerLifeState = PlayerLifeState::Alive;
-		g_playerDeathElapsedSeconds = 0.0;
-		g_playerDeathMessageShown = false;
+			maxDouble(1.0, g_playerLife.stats.maxHealth));
+		g_playerLife.damageFlashSeconds = 0.0;
+		g_playerLife.revive();
 		g_resetSimulationClock = true;
 		pushEventMessage("Recovery data restored");
 	}
 
-	void beginPlayerDeath() noexcept
+	void announcePlayerDeath()
 	{
-		if (g_playerImmortal || g_playerLifeState != PlayerLifeState::Alive) {
-			return;
-		}
-
-		g_playerCombatStats.health = 0.0;
-		g_playerLifeState = PlayerLifeState::Dying;
-		g_playerDeathElapsedSeconds = 0.0;
-		if (!g_playerDeathMessageShown) {
-			g_playerLivesRemaining = (std::max)(0, g_playerLivesRemaining - 1);
-			pushEventMessage("Energy depleted");
-			g_playerDeathMessageShown = true;
-		}
+		pushEventMessage("Energy depleted");
 	}
 
-	void updatePlayerLifeState(double deltaSeconds) noexcept
+	void updatePlayerLifeState(double deltaSeconds)
 	{
-		if (deltaSeconds <= 0.0 || g_gameCompleted || g_gameOver) {
+		if (g_gameCompleted) {
 			return;
 		}
 
-		if (g_playerLifeState == PlayerLifeState::Alive) {
-			if (!g_playerImmortal) {
-				g_playerCombatStats.health = maxDouble(
-					0.0,
-					g_playerCombatStats.health
-					- kPlayerEnergyDrainPerSecond * deltaSeconds);
-			}
-
-			if (g_playerCombatStats.health <= 0.0) {
-				beginPlayerDeath();
-			}
-			return;
-		}
-
-		g_playerDeathElapsedSeconds += deltaSeconds;
-		const auto respawnDelay =
-			kPlayerDeathFadeSeconds + kPlayerDeathHoldSeconds;
-		if (g_playerDeathElapsedSeconds >= respawnDelay) {
-			if (g_playerLivesRemaining <= 0) {
-				g_gameOver = true;
-				pushEventMessage("No recovery attempts remaining");
-				return;
-			}
-			g_playerLifeState = PlayerLifeState::Respawning;
+		switch (g_playerLife.update(deltaSeconds, kPlayerEnergyDrainPerSecond)) {
+		case PlayerLife::Event::None:
+			break;
+		case PlayerLife::Event::RespawnDue:
 			restoreAutoCheckpoint();
+			break;
+		case PlayerLife::Event::GameOver:
+			pushEventMessage("No recovery attempts remaining");
+			break;
 		}
 	}
 
@@ -3847,8 +2752,8 @@ namespace {
 	void updateSavePointInteraction()
 	{
 		if (!g_player || !theWorldMap
-			|| g_playerLifeState != PlayerLifeState::Alive
-			|| g_gameOver || g_gameCompleted) {
+			|| !g_playerLife.alive()
+			|| g_playerLife.gameOver || g_gameCompleted) {
 			return;
 		}
 
@@ -3857,7 +2762,7 @@ namespace {
 			(static_cast<double>(theWorldMap->getCellDx())
 				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
 		const RuntimeSpriteInfo* nearby = nullptr;
-		for (const auto& info : g_runtimeSpriteInfos) {
+		for (const auto& info : g_combat.props) {
 			if (!info.savePoint || info.consumed) {
 				continue;
 			}
@@ -3903,7 +2808,7 @@ namespace {
 
 	void updatePlayerPickups()
 	{
-		if (!g_player || !theWorldMap || g_runtimeSpriteInfos.empty()) {
+		if (!g_player || !theWorldMap || g_combat.props.empty()) {
 			return;
 		}
 
@@ -3916,7 +2821,7 @@ namespace {
 
 		const auto& log = theWorldMap->messageLog();
 
-		for (auto& info : g_runtimeSpriteInfos) {
+		for (auto& info : g_combat.props) {
 			if (info.consumed) {
 				continue;
 			}
@@ -3949,7 +2854,7 @@ namespace {
 					std::string()));
 				sprite->visible = false;
 				info.consumed = true;
-				markRuntimeSpriteConsumed(info);
+				g_combat.markConsumed(info);
 				continue;
 			}
 
@@ -3987,7 +2892,7 @@ namespace {
 
 					sprite->visible = false;
 					info.consumed = true;
-					markRuntimeSpriteConsumed(info);
+					g_combat.markConsumed(info);
 				}
 
 				continue;
@@ -4012,7 +2917,7 @@ namespace {
 				playWorldSoundEffect(kComputerPickupSoundPath);
 				sprite->visible = false;
 				info.consumed = true;
-				markRuntimeSpriteConsumed(info);
+				g_combat.markConsumed(info);
 				continue;
 			}
 
@@ -4030,22 +2935,22 @@ namespace {
 						std::to_string(weapon->totalAmmo())));
 					sprite->visible = false;
 					info.consumed = true;
-					markRuntimeSpriteConsumed(info);
+					g_combat.markConsumed(info);
 				}
 
 				continue;
 			}
 
 			if (isMedikitPickup(info)
-				&& g_playerCombatStats.health
-				< g_playerCombatStats.maxHealth - 0.5) {
+				&& g_playerLife.stats.health
+				< g_playerLife.stats.maxHealth - 0.5) {
 				const auto healAmount = info.pickupHealth > 0.0
 					? info.pickupHealth
-					: g_playerCombatStats.maxHealth * 0.35;
-				g_playerCombatStats.health = clampDouble(
-					g_playerCombatStats.health + healAmount,
+					: g_playerLife.stats.maxHealth * 0.35;
+				g_playerLife.stats.health = clampDouble(
+					g_playerLife.stats.health + healAmount,
 					0.0,
-					g_playerCombatStats.maxHealth);
+					g_playerLife.stats.maxHealth);
 				playWorldSoundEffect(kMedikitPickupSoundPath);
 				pushEventMessage(formatEventMessage(
 					log.healthPickup,
@@ -4053,265 +2958,8 @@ namespace {
 					formatDouble(healAmount, 0)));
 				sprite->visible = false;
 				info.consumed = true;
-				markRuntimeSpriteConsumed(info);
+				g_combat.markConsumed(info);
 			}
-		}
-	}
-
-	bool actorHasPlayerInSight(
-		const SpriteActor& actor,
-		const Sprite& sprite,
-		double range,
-		double playerX,
-		double playerY) noexcept
-	{
-		const auto dx = playerX - sprite.x;
-		const auto dy = playerY - sprite.y;
-		const auto distance = std::sqrt(dx * dx + dy * dy);
-		if (distance <= 1.0 || distance > range) {
-			return false;
-		}
-
-		const auto targetRadians = std::atan2(dy, dx);
-		const auto halfFovRadians =
-			maxDouble(1.0, actor.attackFovDegrees) * kPi / 360.0;
-		if (std::abs(normalizeAngleRadians(targetRadians - sprite.facingRadians))
-				> halfFovRadians) {
-			return false;
-		}
-
-		// Ranged shots resolve intervening damageable actors separately.
-		return !theWorldMap->blocksAttack({ sprite.x, sprite.y }, { playerX, playerY })
-			&& (actor.rangedAttack || !g_sceneSprites.bodyBlocksPath(
-				{ sprite.x, sprite.y }, { playerX, playerY }, 0.0, &sprite, false));
-	}
-
-	void applyDamageToPlayer(double damage) noexcept
-	{
-		if (damage <= 0.0) {
-			return;
-		}
-
-		if (!g_playerImmortal) {
-			g_playerCombatStats.health = maxDouble(
-				0.0,
-				g_playerCombatStats.health - damage);
-		}
-
-		triggerDamageFlash(damage);
-		if (g_playerCombatStats.health <= 0.0) {
-			beginPlayerDeath();
-		}
-	}
-
-	void applyEnemyRangedShot(
-		SpriteActor& shooter,
-		const Sprite& shooterSprite,
-		double playerX,
-		double playerY,
-		double cellSize) noexcept
-	{
-		auto hitDistance = std::sqrt(
-			(playerX - shooterSprite.x) * (playerX - shooterSprite.x)
-			+ (playerY - shooterSprite.y) * (playerY - shooterSprite.y));
-		SpriteActor* hitActor = nullptr;
-		Sprite* hitActorSprite = nullptr;
-		RuntimeSpriteInfo* hitRuntimeSprite = nullptr;
-
-		for (auto& actor : g_spriteActors) {
-			if (&actor == &shooter
-				|| actor.dead
-				|| actor.maxHealth <= 0.0
-				|| actor.health <= 0.0) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto distance = targetDistanceAlongSegment(
-				shooterSprite.x,
-				shooterSprite.y,
-				sprite->x,
-				sprite->y,
-				playerX,
-				playerY,
-				maxDouble(sprite->collisionRadius, sprite->scale * 0.22));
-			if (distance < hitDistance) {
-				hitDistance = distance;
-				hitActor = &actor;
-				hitActorSprite = sprite;
-				hitRuntimeSprite = nullptr;
-			}
-		}
-
-		for (auto& info : g_runtimeSpriteInfos) {
-			if (info.spriteIndex == shooter.spriteIndex
-				|| !isRuntimeDamageReactive(info)
-				|| info.consumed
-				|| info.explosionActive) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto distance = targetDistanceAlongSegment(
-				shooterSprite.x,
-				shooterSprite.y,
-				sprite->x,
-				sprite->y,
-				playerX,
-				playerY,
-				maxDouble(sprite->collisionRadius, sprite->scale * 0.28));
-			if (distance < hitDistance) {
-				hitDistance = distance;
-				hitActor = nullptr;
-				hitActorSprite = nullptr;
-				hitRuntimeSprite = &info;
-			}
-		}
-
-		const auto distanceCells = maxDouble(
-			1.0,
-			cellSize > 0.0 ? hitDistance / cellSize : 1.0);
-		const auto damage =
-			shooter.attackDamage / maxDouble(1.0, distanceCells * distanceCells);
-		if (hitRuntimeSprite != nullptr) {
-			damageRuntimeSprite(*hitRuntimeSprite, damage);
-		}
-		else if (hitActor != nullptr && hitActorSprite != nullptr) {
-			hitActor->health = maxDouble(0.0, hitActor->health - damage);
-			if (hitActor->health <= 0.0) {
-				destroyActor(*hitActor, *hitActorSprite);
-			}
-			else {
-				storeRuntimeActorState(*hitActor);
-				playActorHurtSound(*hitActor, *hitActorSprite);
-			}
-		}
-		else {
-			applyDamageToPlayer(damage);
-		}
-	}
-
-	void updateActorMeleeAttacks() noexcept
-	{
-		if (!g_player || !theWorldMap) {
-			return;
-		}
-
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-
-		for (auto& actor : g_spriteActors) {
-			if (actor.rangedAttack
-				|| actor.attackDamage <= 0.0
-				|| actor.attackCooldownRemaining > 0.0
-				|| actor.dead
-				|| (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto rangeCells = maxDouble(0.35, actor.stoppingDistanceCells + 0.1);
-			const auto range = rangeCells * cellSize;
-			if (range <= 0.0
-				|| !actorHasPlayerInSight(actor, *sprite, range, playerX, playerY)) {
-				continue;
-			}
-
-			sprite->setAnimationOrFallback("attack", "idle");
-			sprite->restartModelAttack();
-			playActorEffect(actor, *sprite, kEnemyMeleeAttackSoundPath, 75, ActorSound::Local);
-			playActorSound(*sprite, "attack", actor.soundStop.get_token());
-			applyDamageToPlayer(actor.attackDamage);
-			actor.attackCooldownRemaining =
-				maxDouble(0.1, actor.attackCooldownSeconds);
-		}
-	}
-
-	void updateActorRangedAttacks(double deltaSeconds) noexcept
-	{
-		if (!g_player || !theWorldMap || deltaSeconds <= 0.0) {
-			return;
-		}
-
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-
-		for (auto& actor : g_spriteActors) {
-			if (!actor.rangedAttack
-				|| actor.attackDamage <= 0.0
-				|| actor.dead
-				|| (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto rangeCells = actor.attackRangeCells > 0.0
-				? actor.attackRangeCells
-				: actor.detectionRadiusCells;
-			const auto range = maxDouble(0.0, rangeCells) * cellSize;
-			if (range <= 0.0
-				|| !actorHasPlayerInSight(actor, *sprite, range, playerX, playerY)) {
-				actor.attackBurstShotsRemaining = 0;
-				actor.attackHoldSecondsRemaining = 0.0;
-				continue;
-			}
-
-			if (actor.attackCooldownRemaining > 0.0) {
-				continue;
-			}
-
-			const auto startingBurst = actor.attackBurstShotsRemaining <= 0;
-			if (startingBurst) {
-				actor.attackBurstShotsRemaining =
-					(std::max)(1, actor.attackBurstShots);
-			}
-
-			const auto dx = playerX - sprite->x;
-			const auto dy = playerY - sprite->y;
-			sprite->facingRadians = std::atan2(dy, dx);
-			if (sprite->facingRadians < 0.0) {
-				sprite->facingRadians += kPi * 2.0;
-			}
-
-			sprite->setAnimationOrFallback("attack", "idle");
-			sprite->restartModelAttack();
-			if (!playActorSound(*sprite, "attack", actor.shotStop.get_token(), ActorSound::Shot)) {
-				playActorEffect(actor, *sprite, kEnemyRangedAttackSoundPath, 70, ActorSound::Shot);
-			}
-
-			applyEnemyRangedShot(actor, *sprite, playerX, playerY, cellSize);
-
-			--actor.attackBurstShotsRemaining;
-			actor.attackHoldSecondsRemaining =
-				clampDouble(actor.attackCooldownSeconds * 0.45, 0.12, 0.35);
-			actor.attackCooldownRemaining =
-				actor.attackBurstShotsRemaining > 0
-				? maxDouble(0.1, actor.attackCooldownSeconds)
-				: maxDouble(0.1, actor.attackBurstPauseSeconds);
 		}
 	}
 
@@ -4590,7 +3238,7 @@ namespace {
 			if (actorBrush && actorPen) {
 				SelectObjectScope brushSelect(hdc, actorBrush.get());
 				SelectObjectScope penSelect(hdc, actorPen.get());
-				for (const auto& actor : g_spriteActors) {
+				for (const auto& actor : g_combat.actors) {
 					if (actor.dead
 						|| (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
 						continue;
@@ -4607,7 +3255,7 @@ namespace {
 				}
 			}
 
-			for (const auto& info : g_runtimeSpriteInfos) {
+			for (const auto& info : g_combat.props) {
 				const bool health = g_minimapSuppliesUnlocked && isMedikitPickup(info);
 				const bool weapon = g_minimapSuppliesUnlocked && !info.pickupWeapon.empty();
 				if (info.consumed || (!health && !weapon && !isKeyPickup(info))) {
@@ -4863,7 +3511,7 @@ namespace {
 		const auto center = [cell](int col, int row) {
 			return WorldMap::Point2d{ (col + 0.5) * cell, (row + 0.5) * cell };
 		};
-		for (const auto& item : g_runtimeSpriteInfos) {
+		for (const auto& item : g_combat.props) {
 			if (item.name == "shuttle_pistol" && !item.consumed) {
 				const auto* pistol = g_sceneSprites.get(item.spriteIndex);
 				if (pistol && pistol->visible) {
@@ -4889,7 +3537,7 @@ namespace {
 				return GuideTarget{ center(g_gameGoal.column, g_gameGoal.row), "Reach the vault",
 					"We made it. Follow me to the vault." };
 			}
-			for (const auto& item : g_runtimeSpriteInfos) {
+			for (const auto& item : g_combat.props) {
 				if (item.consumed || !isKeyPickup(item) || item.keyId != key) continue;
 				if (const auto* pickup = g_sceneSprites.get(item.spriteIndex)) {
 					return GuideTarget{ { pickup->x, pickup->y }, "Find the " + key + " key",
@@ -4915,13 +3563,13 @@ namespace {
 	{
 		pushEventMessage(message, SpeechSource::Guide);
 		g_companion.speechDelay = 8.0;
-		if (g_guideSpeechEnabled) g_actorSpeechSecondsRemaining = 5.0;
+		if (g_guideSpeechEnabled) g_actorSounds.speechSecondsRemaining = 5.0;
 	}
 
 	void offerGuideTip()
 	{
-		if (g_companion.speechDelay > 0 || g_actorSpeechSecondsRemaining > 0 || g_elevatorPanel.visible) return;
-		if (!g_guideTips.health && g_playerCombatStats.health < g_playerCombatStats.maxHealth - 0.5) {
+		if (g_companion.speechDelay > 0 || g_actorSounds.speechSecondsRemaining > 0 || g_elevatorPanel.visible) return;
+		if (!g_guideTips.health && g_playerLife.stats.health < g_playerLife.stats.maxHealth - 0.5) {
 			g_guideTips.health = true;
 			guideSays("You're hurt. Walk over a first aid kit to restore energy.");
 		}
@@ -5115,7 +3763,7 @@ namespace {
 			}
 			else {
 				// Yield the lane to approaching enemies. The guide is never a combat target.
-				for (const auto& actor : g_spriteActors) {
+				for (const auto& actor : g_combat.actors) {
 					const auto* enemy = g_sceneSprites.get(actor.spriteIndex);
 					if (actor.dead || actor.attackDamage <= 0 || !enemy || !enemy->visible) continue;
 					const WorldMap::Point2d threat{ enemy->x, enemy->y };
@@ -5510,10 +4158,10 @@ namespace {
 		drawOverlayLabel(hdc, { right - panelWidth, clockTop, right, clockTop + lineHeight },
 			"TIME " + g_virtualClock.text(), labelColor, true);
 
-		const auto energy = formatDouble(g_playerCombatStats.health, 0)
-			+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0);
+		const auto energy = formatDouble(g_playerLife.stats.health, 0)
+			+ "/" + formatDouble(g_playerLife.stats.maxHealth, 0);
 		auto statusLeft = left;
-		const auto healthPercent = g_playerCombatStats.health / maxDouble(1.0, g_playerCombatStats.maxHealth);
+		const auto healthPercent = g_playerLife.stats.health / maxDouble(1.0, g_playerLife.stats.maxHealth);
 		if (const auto* portrait = playerStatusHudFrameForHealth(healthPercent)) {
 			const auto size = 2 * lineHeight;
 			drawTextureOpaque(hdc, *portrait, { left, bottom - size, left + size, bottom });
@@ -5522,7 +4170,7 @@ namespace {
 		drawOverlayLabel(hdc, { statusLeft, bottom - 2 * lineHeight, statusLeft + panelWidth, bottom - lineHeight },
 			"ENERGY " + energy, healthPercent < 0.35 ? RGB(255, 170, 70) : labelColor);
 		drawOverlayLabel(hdc, { statusLeft, bottom - lineHeight, statusLeft + panelWidth, bottom },
-			"LIVES " + std::to_string(g_playerLivesRemaining), accentColor);
+			"LIVES " + std::to_string(g_playerLife.livesRemaining), accentColor);
 
 		if (theWorldMap->messageLog().enabled) {
 			const auto now = GetTickCount64();
@@ -5644,8 +4292,8 @@ namespace {
 		if (g_gameCompleted) {
 			drawCompletionSummaryPanel(hdc, viewport);
 		}
-		else if (g_gameOver || g_playerLifeState != PlayerLifeState::Alive) {
-			const auto message = g_gameOver
+		else if (g_playerLife.gameOver || !g_playerLife.alive()) {
+			const auto message = g_playerLife.gameOver
 				? std::string("GAME OVER - ENTER TO RESTART")
 				: std::string("RESTORING RECOVERY DATA");
 			SIZE messageSize{};
@@ -5668,7 +4316,7 @@ namespace {
 				"Esc returns to window", RGB(245, 245, 245));
 		}
 		if (panoramic) {
-			if (!g_gameCompleted && !g_gameOver && g_playerLifeState == PlayerLifeState::Alive) {
+			if (!g_gameCompleted && !g_playerLife.gameOver && g_playerLife.alive()) {
 				drawPanoramicHud(hdc, viewport);
 			}
 			drawElevatorSelectionPanel(hdc, viewport);
@@ -5807,7 +4455,7 @@ namespace {
 		}
 
 		const auto healthPercent = clampDouble(
-			g_playerCombatStats.health / maxDouble(1.0, g_playerCombatStats.maxHealth),
+			g_playerLife.stats.health / maxDouble(1.0, g_playerLife.stats.maxHealth),
 			0.0,
 			1.0);
 
@@ -5817,7 +4465,7 @@ namespace {
 			hdc,
 			contentLeft,
 			cursorY,
-			"LIVES " + std::to_string(g_playerLivesRemaining),
+			"LIVES " + std::to_string(g_playerLife.livesRemaining),
 			RGB(255, 220, 88));
 		cursorY += 22;
 
@@ -5840,8 +4488,8 @@ namespace {
 				hdc,
 				statusRect.right + 12,
 				cursorY + 26,
-				formatDouble(g_playerCombatStats.health, 0)
-				+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0),
+				formatDouble(g_playerLife.stats.health, 0)
+				+ "/" + formatDouble(g_playerLife.stats.maxHealth, 0),
 				RGB(245, 245, 245));
 			cursorY = statusRect.bottom + 16;
 		}
@@ -5867,8 +4515,8 @@ namespace {
 				hdc,
 				contentLeft,
 				healthBarTop + 20,
-				formatDouble(g_playerCombatStats.health, 0)
-				+ "/" + formatDouble(g_playerCombatStats.maxHealth, 0),
+				formatDouble(g_playerLife.stats.health, 0)
+				+ "/" + formatDouble(g_playerLife.stats.maxHealth, 0),
 				RGB(245, 245, 245));
 			cursorY = healthBarTop + 42;
 		}
@@ -5966,8 +4614,8 @@ namespace {
 			cursorY,
 			std::string("FX ") + (g_soundEffectsEnabled ? "ON" : "OFF")
 			+ "  TTS " + g_textToSpeechPlayer.backendName()
-			+ (g_playerImmortal ? "  IMMORTAL" : ""),
-			g_playerImmortal ? RGB(255, 210, 80) : RGB(230, 230, 230));
+			+ (g_playerLife.immortal ? "  IMMORTAL" : ""),
+			g_playerLife.immortal ? RGB(255, 210, 80) : RGB(230, 230, 230));
 		cursorY += lineStep;
 
 		if (!g_activeLayerId.empty()) {
@@ -6056,71 +4704,6 @@ static void ToggleFullscreen(HWND window)
 /* -------------------------------------------------------------------------- */
 
 namespace {
-	struct LoadedSpriteSet {
-		DirectionalSpriteFrames frames;
-		std::vector<SpriteAnimationClip> animations;
-		Color transparentColor = makeColor(0, 0, 0);
-	};
-
-	uint32_t pickSpriteResolution(const SpriteSet& spriteSet)
-	{
-		if (spriteSet.defaultResolution() != 0) {
-			return spriteSet.defaultResolution();
-		}
-
-		if (spriteSet.maxResolution() != 0) {
-			return spriteSet.maxResolution();
-		}
-
-		if (!spriteSet.supportedResolutions().empty()) {
-			return spriteSet.supportedResolutions().front();
-		}
-
-		return 64;
-	}
-
-	bool buildDirectionalFrames(
-		const SpriteSet& spriteSet,
-		const std::vector<SpriteDirectionDefinition>& directions,
-		uint32_t resolution,
-		const std::string& spriteSetDir,
-		WorldMap& worldMap,
-		MapCell::TextureResourceKey& nextTextureKey,
-		const std::function<std::shared_ptr<Texture>(const std::string&, int, int)>& loadTextureFromPath,
-		DirectionalSpriteFrames& frames)
-	{
-		auto orderedDirections = directions;
-		std::sort(orderedDirections.begin(), orderedDirections.end(),
-			[](const SpriteDirectionDefinition& lhs, const SpriteDirectionDefinition& rhs) {
-				return lhs.angleDegrees < rhs.angleDegrees;
-			});
-
-		std::vector<SpriteFrame> directionFrames;
-		directionFrames.reserve(orderedDirections.size());
-		for (const auto& direction : orderedDirections) {
-			const auto* file = spriteSet.fileFor(direction, resolution);
-			if (file == nullptr || file->empty()) {
-				return false;
-			}
-
-			const auto bitmapPath = joinPath(spriteSetDir, *file);
-			const auto textureKey = nextTextureKey++;
-			worldMap.applyTexture(
-				textureKey,
-				loadTextureFromPath(
-					bitmapPath,
-					static_cast<int>(resolution),
-					static_cast<int>(resolution)));
-			directionFrames.push_back({ textureKey });
-		}
-
-		if (directionFrames.empty()) {
-			return false;
-		}
-
-		frames = DirectionalSpriteFrames(std::move(directionFrames));
-		return true;
-	}
 
 	int playerAlphaForFacingDegrees(const Player& player, double facingDegrees)
 	{
@@ -6773,13 +5356,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	const SceneLoader::PlayerStart* playerStartOverride = nullptr,
 	bool preservePlayerStats = false)
 {
-	for (auto& actor : g_spriteActors) {
-		actor.soundStop.request_stop();
-		actor.shotStop.request_stop();
-	}
-	g_spriteActors.clear();
-	g_actorSpeechSecondsRemaining = g_actorGruntSecondsRemaining = 0.0;
-	g_runtimeSpriteInfos.clear();
+	g_combat.clear();
 	g_companion = {};
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
@@ -6854,28 +5431,23 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	}
 
 	if (!preservePlayerStats) {
-		g_playerCombatStats = {};
+		g_playerLife.restart();
 		g_missionElapsedSeconds = 0.0;
 		g_completionSummary = {};
-		g_playerLifeState = PlayerLifeState::Alive;
-		g_playerDeathElapsedSeconds = 0.0;
-		g_playerDeathMessageShown = false;
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
-		g_gameOver = false;
-		g_playerLivesRemaining = kInitialPlayerLives;
 		g_activeSavePointPromptKey.clear();
 		g_savePointPanel = {};
 		g_savedStateSignatureByPoint.clear();
 	}
 
 	if (!preservePlayerStats && scene != nullptr) {
-		g_playerCombatStats.maxHealth =
+		g_playerLife.stats.maxHealth =
 			maxDouble(1.0, scene->playerStats.maxHealth);
-		g_playerCombatStats.health = clampDouble(
+		g_playerLife.stats.health = clampDouble(
 			scene->playerStats.health,
 			0.0,
-			g_playerCombatStats.maxHealth);
+			g_playerLife.stats.maxHealth);
 	}
 
 	const auto& textureList = worldMap->getTextureList();
@@ -6954,332 +5526,33 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		sceneSprites.add(std::move(testSprite));
 	}
 	else {
-		std::map<std::string, LoadedSpriteSet> spriteSetIndex;
-		auto nextTextureKey =
-			static_cast<MapCell::TextureResourceKey>(TEST_SPRITE_TEXTURE_BASE);
-
-		for (const auto& spriteSetRelative : scene->spriteSets) {
-			const auto spriteSetPath = joinPath(projectDir, spriteSetRelative);
-			const auto spriteSetDir = directoryOf(spriteSetPath);
-
-			SpriteMetadataLoader spriteLoader;
-			const auto loadResult = spriteLoader.loadFromFile(spriteSetPath);
-			if (!loadResult.success) {
-				std::string message = "Failed to load sprite metadata: " + spriteSetPath;
-				for (const auto& error : loadResult.errors) {
-					message += "\n";
-					message += error;
-				}
-
+		const auto looks = loadSpriteLooks(scene->spriteSets, {
+			.directory = projectDir,
+			.firstTextureKey = TEST_SPRITE_TEXTURE_BASE,
+			.loadTexture = loadTextureFromPath,
+			.reportError = [](const std::string& message) {
 				MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
-				continue;
 			}
-
-			const auto& spriteSet = loadResult.spriteSet;
-			const auto resolution = pickSpriteResolution(spriteSet);
-			DirectionalSpriteFrames baseFrames;
-			if (!buildDirectionalFrames(
-				spriteSet,
-				spriteSet.directions(),
-				resolution,
-				spriteSetDir,
-				*worldMap,
-				nextTextureKey,
-				loadTextureFromPath,
-				baseFrames)) {
-				continue;
-			}
-
-			LoadedSpriteSet entry;
-			entry.frames = std::move(baseFrames);
-			entry.transparentColor = spriteSet.transparentColor();
-
-			for (const auto& animation : spriteSet.animations()) {
-				DirectionalSpriteFrames animationFrames;
-				if (!buildDirectionalFrames(
-					spriteSet,
-					animation.directions,
-					resolution,
-					spriteSetDir,
-					*worldMap,
-					nextTextureKey,
-					loadTextureFromPath,
-					animationFrames)) {
-					continue;
-				}
-
-				SpriteAnimationClip clip;
-				clip.name = animation.name;
-				clip.frameDurationMs = animation.frameDurationMs;
-				clip.loop = animation.loop;
-				clip.frames = std::move(animationFrames);
-
-				for (const auto& frameDirections : animation.frames) {
-					DirectionalSpriteFrames frameSet;
-					if (!buildDirectionalFrames(
-						spriteSet,
-						frameDirections,
-						resolution,
-						spriteSetDir,
-						*worldMap,
-						nextTextureKey,
-						loadTextureFromPath,
-						frameSet)) {
-						continue;
-					}
-
-					clip.frameSets.push_back(std::move(frameSet));
-				}
-
-				entry.animations.push_back(std::move(clip));
-			}
-
-			spriteSetIndex[spriteSet.name()] = std::move(entry);
-		}
-
-		auto addSpriteFromLoadedSet =
-			[&](const std::string& spriteSet,
-				const LoadedSpriteSet& loadedSet,
-				const SceneLoader::SpriteInstance& instance,
-				bool visible,
-				double scaleCells,
-				double collisionRadiusCells) {
-					Sprite sprite;
-					sprite.x = CELL_SIZE * instance.xCell;
-					sprite.y = CELL_SIZE * instance.yCell;
-					sprite.scale = CELL_SIZE * scaleCells;
-					sprite.verticalOffset = CELL_SIZE * instance.verticalOffsetCells;
-					sprite.facingRadians =
-						instance.facingDegrees * 3.14159265358979323846 / 180.0;
-					sprite.collisionRadius = CELL_SIZE * collisionRadiusCells;
-					sprite.visible = visible;
-					sprite.transparentColor = loadedSet.transparentColor;
-					sprite.frames = loadedSet.frames;
-					sprite.animations = loadedSet.animations;
-					sprite.setAnimationOrFallback("idle", "");
-					sprite.model = worldMap->spriteModel(spriteSet);
-
-					return sceneSprites.add(std::move(sprite));
-			};
+		}, *worldMap);
 
 		for (const auto& instance : scene->spriteInstances) {
-			if (!instance.visible) {
+			const auto spriteIndex = g_combat.spawn(
+				instance, looks, *worldMap, sceneSprites, CELL_SIZE, worldPath, g_activeLayerId);
+			if (!spriteIndex || instance.name != "mission_guide" || instance.spriteSet != "guide_robot"
+				|| isActorInstance(instance)) {
 				continue;
 			}
 
-			const auto entry = spriteSetIndex.find(instance.spriteSet);
-			if (entry == spriteSetIndex.end()) {
-				continue;
+			auto& guide = *sceneSprites.get(*spriteIndex);
+			g_companion.index = *spriteIndex;
+			guide.visible = false; // The crew disembarks after the landing sequence.
+			if (playerStartOverride) {
+				guide.x = playerStartOverride->xCell * CELL_SIZE;
+				guide.y = playerStartOverride->yCell * CELL_SIZE;
 			}
-
-			const auto spriteIndex = addSpriteFromLoadedSet(
-				entry->first,
-				entry->second,
-				instance,
-				instance.visible,
-				instance.scaleCells,
-				instance.collisionRadiusCells);
-
-			RuntimeSpriteInfo runtimeInfo;
-			runtimeInfo.spriteIndex = spriteIndex;
-			runtimeInfo.name = instance.name;
-			runtimeInfo.spriteSet = instance.spriteSet;
-			const auto isActor = instance.chasePlayer
-				|| instance.patrolCircuit
-				|| instance.maxHealth > 0.0;
-			// Pickups defined at world scope remain global. Actors must be scoped
-			// to the active floor so damage and death cannot leak between layers.
-			runtimeInfo.layerId = instance.layerId.empty() && isActor
-				? g_activeLayerId
-				: instance.layerId;
-			runtimeInfo.persistenceKey = runtimeSpritePersistenceKey(
-				worldPath,
-				runtimeInfo.layerId,
-				instance);
-			runtimeInfo.keyId = keyIdFromSpriteIdentity(
-				runtimeInfo.name,
-				runtimeInfo.spriteSet);
-			runtimeInfo.pickupWeapon = instance.pickupWeapon;
-			runtimeInfo.pickupHealth = maxDouble(0.0, instance.pickupHealth);
-			runtimeInfo.unlocksMap = instance.unlocksMap;
-			runtimeInfo.savePoint = instance.savePoint;
-			runtimeInfo.explosive = instance.explosive;
-			const auto hasDamageResponse =
-				!instance.damageResponseType.empty()
-				|| !instance.damageResponseEffectSpriteSet.empty()
-				|| !instance.damageResponseDestroyedSpriteSet.empty()
-				|| !instance.damageResponseSound.empty()
-				|| instance.damageResponseHitPoints > 0.0;
-			if (hasDamageResponse) {
-				runtimeInfo.damageResponseType =
-					instance.damageResponseType.empty()
-					? std::string("break")
-					: instance.damageResponseType;
-			}
-			runtimeInfo.blocksPlayer =
-				!isActor && isRuntimeDamageReactive(runtimeInfo);
-			runtimeInfo.explosiveHitPoints =
-				maxDouble(
-					1.0,
-					hasDamageResponse && instance.damageResponseHitPoints > 0.0
-					? instance.damageResponseHitPoints
-					: instance.explosiveHitPoints);
-			runtimeInfo.explosiveHealth = runtimeInfo.explosiveHitPoints;
-			const auto healthState =
-				g_runtimeSpriteExplosiveHealthByKey.find(runtimeInfo.persistenceKey);
-			if (healthState != g_runtimeSpriteExplosiveHealthByKey.end()) {
-				runtimeInfo.explosiveHealth = clampDouble(
-					healthState->second,
-					0.0,
-					runtimeInfo.explosiveHitPoints);
-			}
-			runtimeInfo.explosionRadiusCells =
-				maxDouble(
-					0.0,
-					hasDamageResponse
-					? instance.damageResponseRadiusCells
-					: instance.explosionRadiusCells);
-			runtimeInfo.explosionDamage =
-				maxDouble(
-					0.0,
-					hasDamageResponse
-					? instance.damageResponseDamage
-					: instance.explosionDamage);
-			runtimeInfo.explosionScaleCells =
-				maxDouble(
-					0.05,
-					hasDamageResponse
-					? instance.damageResponseEffectScaleCells
-					: instance.explosionScaleCells);
-			runtimeInfo.explosionSpriteSet =
-				hasDamageResponse
-				? instance.damageResponseEffectSpriteSet
-				: instance.explosionSpriteSet;
-			runtimeInfo.destroyedSpriteSet =
-				hasDamageResponse
-				? instance.damageResponseDestroyedSpriteSet
-				: instance.destroyedSpriteSet;
-			runtimeInfo.destroyedScaleCells =
-				maxDouble(
-					0.05,
-					hasDamageResponse
-					? instance.damageResponseDestroyedScaleCells
-					: instance.destroyedScaleCells);
-			runtimeInfo.damageEffectAnimation =
-				hasDamageResponse ? instance.damageResponseEffectAnimation : std::string();
-			runtimeInfo.damageEffectSound =
-				hasDamageResponse ? instance.damageResponseSound : std::string();
-
-			if (isRuntimeDamageReactive(runtimeInfo)
-				&& !runtimeInfo.explosionSpriteSet.empty()) {
-				const auto explosionEntry =
-					spriteSetIndex.find(runtimeInfo.explosionSpriteSet);
-				if (explosionEntry != spriteSetIndex.end()) {
-					runtimeInfo.explosionSpriteIndex = addSpriteFromLoadedSet(
-						explosionEntry->first,
-						explosionEntry->second,
-						instance,
-						false,
-						runtimeInfo.explosionScaleCells,
-						0.0);
-				}
-			}
-
-			if (isRuntimeDamageReactive(runtimeInfo)
-				&& !runtimeInfo.destroyedSpriteSet.empty()) {
-				const auto destroyedEntry =
-					spriteSetIndex.find(runtimeInfo.destroyedSpriteSet);
-				if (destroyedEntry != spriteSetIndex.end()) {
-					runtimeInfo.destroyedSpriteIndex = addSpriteFromLoadedSet(
-						destroyedEntry->first,
-						destroyedEntry->second,
-						instance,
-						false,
-						runtimeInfo.destroyedScaleCells,
-						0.0);
-					const auto model = worldMap->spriteModel(runtimeInfo.spriteSet);
-					if (model && !model->debris.empty()) {
-						sceneSprites.get(runtimeInfo.destroyedSpriteIndex)->model = worldMap->spriteModel(model->debris);
-					}
-				}
-			}
-
-			// Appending the effect sprites above may reallocate the collection.
-			auto* sprite = sceneSprites.get(spriteIndex);
-			sprite->solidBody = runtimeInfo.blocksPlayer || isActor;
-			if (isActor) sprite->collisionRadius = maxDouble(sprite->collisionRadius, sprite->scale * 0.28);
-			if (runtimeInfo.blocksPlayer && sprite->collisionRadius <= 0.0) {
-				sprite->collisionRadius = sprite->scale * 0.28;
-			}
-
-			const auto consumedState =
-				g_runtimeSpriteConsumedByKey.find(runtimeInfo.persistenceKey);
-			if (consumedState != g_runtimeSpriteConsumedByKey.end()
-				&& consumedState->second) {
-				sprite->visible = false;
-				runtimeInfo.consumed = true;
-				const auto explodedState =
-					g_runtimeSpriteExplodedByKey.find(runtimeInfo.persistenceKey);
-				if (explodedState != g_runtimeSpriteExplodedByKey.end()
-					&& explodedState->second) {
-					if (auto* destroyed =
-						sceneSprites.get(runtimeInfo.destroyedSpriteIndex)) {
-						destroyed->visible = true;
-					}
-				}
-			}
-
-			if (runtimeInfo.name == "mission_guide" && runtimeInfo.spriteSet == "guide_robot" && !isActor) {
-				g_companion.index = spriteIndex;
-				sprite->visible = false; // The crew disembarks after the landing sequence.
-				if (playerStartOverride) {
-					sprite->x = playerStartOverride->xCell * CELL_SIZE;
-					sprite->y = playerStartOverride->yCell * CELL_SIZE;
-				}
-				sprite->followsGround = true;
-				sprite->solidBody = true;
-				if (sprite->collisionRadius <= 0) sprite->collisionRadius = sprite->scale * 0.43;
-			}
-			if (runtimeInfo.name == "shuttle_pistol") sprite->followsGround = true;
-			const auto actorPersistenceKey = runtimeInfo.persistenceKey;
-			g_runtimeSpriteInfos.push_back(std::move(runtimeInfo));
-
-			if (isActor) {
-				sprite->followsGround = !instance.passThroughWalls;
-				SpriteActor actor;
-				actor.spriteIndex = spriteIndex;
-				actor.persistenceKey = actorPersistenceKey;
-				actor.homeX = sprite->x;
-				actor.homeY = sprite->y;
-				actor.hasHomePosition = true;
-				actor.chasePlayer = instance.chasePlayer;
-				actor.speedCellsPerSecond = instance.speedCellsPerSecond;
-				actor.detectionRadiusCells = instance.detectionRadiusCells;
-				actor.patrolRadiusCells = instance.patrolRadiusCells;
-				actor.engagementHysteresisCells = instance.engagementHysteresisCells;
-				actor.patrolCircuit = instance.patrolCircuit;
-				actor.stoppingDistanceCells = instance.stoppingDistanceCells;
-				actor.collidesWithWorld = !instance.passThroughWalls;
-				actor.maxHealth = maxDouble(0.0, instance.maxHealth);
-				actor.health = actor.maxHealth > 0.0
-					? clampDouble(instance.health, 0.0, actor.maxHealth)
-					: 0.0;
-				actor.attackDamage = maxDouble(0.0, instance.attackDamage);
-				actor.rangedAttack = instance.rangedAttack;
-				actor.attackRangeCells = maxDouble(0.0, instance.attackRangeCells);
-				actor.attackCooldownSeconds =
-					maxDouble(0.1, instance.attackCooldownSeconds);
-				actor.attackFovDegrees = maxDouble(1.0, instance.attackFovDegrees);
-				actor.attackBurstShots = (std::max)(1, instance.attackBurstShots);
-				actor.attackBurstPauseSeconds =
-					maxDouble(0.1, instance.attackBurstPauseSeconds);
-				const auto state =
-					g_runtimeActorStateByKey.find(actor.persistenceKey);
-				if (state != g_runtimeActorStateByKey.end()) {
-					applyRuntimeActorState(actor, *sprite, state->second);
-				}
-				g_spriteActors.push_back(actor);
-			}
+			guide.followsGround = true;
+			guide.solidBody = true;
+			if (guide.collisionRadius <= 0) guide.collisionRadius = guide.scale * 0.43;
 		}
 
 		loadPlayerWeaponsForScene(*scene, projectDir);
@@ -7305,7 +5578,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		g_weaponSwitchWasPressed,
 		g_weaponSwitchWasPressed + 9,
 		false);
-	g_damageFlashSeconds = 0.0;
+	g_playerLife.damageFlashSeconds = 0.0;
 	g_soundEffectWarningShown = false;
 	g_lastDoorEffectTimeMs = 0;
 	g_lastDoorEffectRow = -1;
@@ -7397,15 +5670,10 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 	if (loadingDifferentProject) {
 		g_activeLayerId.clear();
-		g_runtimeSpriteConsumedByKey.clear();
-		g_runtimeSpriteExplodedByKey.clear();
-		g_runtimeSpriteExplosiveHealthByKey.clear();
-		g_runtimeActorStateByKey.clear();
+		g_combat.ledger = {};
 		g_playerKeyIds.clear();
 		g_autoCheckpoint = {};
-		g_playerLifeState = PlayerLifeState::Alive;
-		g_playerDeathElapsedSeconds = 0.0;
-		g_playerDeathMessageShown = false;
+		g_playerLife.revive();
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
 	}
@@ -7427,8 +5695,8 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	}
 
 	if (!loadingDifferentProject) {
-		syncRuntimeActorStates();
-		syncRuntimeSpriteStates();
+		g_combat.syncActorStates(g_sceneSprites);
+		g_combat.syncPropStates();
 	}
 
 	auto previousWorldMap = std::move(theWorldMap);
@@ -7556,8 +5824,8 @@ void RestartGameFromBeginning()
 
 	const auto projectPath = g_currentProjectPath;
 	g_currentProjectPath.clear();
-	g_gameOver = false;
-	g_playerLivesRemaining = kInitialPlayerLives;
+	g_playerLife.gameOver = false;
+	g_playerLife.livesRemaining = PlayerLife::initialLives;
 	g_autoCheckpoint = {};
 	LoadProjectIntoEngine(projectPath);
 }
@@ -7620,7 +5888,7 @@ void TogglePlayerImmortal()
 		return;
 	}
 
-	g_playerImmortal = !g_playerImmortal;
+	g_playerLife.immortal = !g_playerLife.immortal;
 	updateBackgroundMusicMenu();
 }
 
@@ -7713,13 +5981,13 @@ void RefillPlayerEnergy()
 		return;
 	}
 
-	const auto previousHealth = g_playerCombatStats.health;
-	g_playerCombatStats.health = maxDouble(
+	const auto previousHealth = g_playerLife.stats.health;
+	g_playerLife.stats.health = maxDouble(
 		0.0,
-		g_playerCombatStats.maxHealth);
+		g_playerLife.stats.maxHealth);
 
 	pushEventMessage(
-		g_playerCombatStats.health > previousHealth + 0.5
+		g_playerLife.stats.health > previousHealth + 0.5
 		? "Energy restored"
 		: "Energy already full");
 }
@@ -7827,7 +6095,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	g_backgroundMusicEnabled = options.backgroundMusicEnabled;
 	g_soundEffectsEnabled = options.soundEffectsEnabled;
-	g_playerImmortal = g_developerMode && options.playerImmortal;
+	g_playerLife.immortal = g_developerMode && options.playerImmortal;
 	configureDeveloperMenus();
 	updateBackgroundMusicMenu();
 
@@ -7974,9 +6242,9 @@ bool SwitchToActiveLayer(
 		return false;
 	}
 
-	const auto previousStats = g_playerCombatStats;
-	syncRuntimeActorStates();
-	syncRuntimeSpriteStates();
+	const auto previousStats = g_playerLife.stats;
+	g_combat.syncActorStates(g_sceneSprites);
+	g_combat.syncPropStates();
 	syncEquippedWeaponToInventory();
 	std::map<std::string, std::pair<int, int>> previousWeaponAmmoByFile;
 	std::map<std::string, bool> previousWeaponUnlockedByFile;
@@ -8015,7 +6283,7 @@ bool SwitchToActiveLayer(
 		theWorldMap = std::move(previousWorldMap);
 		g_player = std::move(previousPlayer);
 		g_activeViewWeapon = std::move(previousViewWeapon);
-		g_playerCombatStats = previousStats;
+		g_playerLife.stats = previousStats;
 		g_playerWeapons = std::move(previousPlayerWeapons);
 		g_activePlayerWeaponIndex = previousActivePlayerWeaponIndex;
 		return false;
@@ -8023,7 +6291,7 @@ bool SwitchToActiveLayer(
 
 	cancelLandingIntro();
 	if (preservePlayerStats) {
-		g_playerCombatStats = previousStats;
+		g_playerLife.stats = previousStats;
 		restorePlayerWeaponUnlockedState(previousWeaponUnlockedByFile);
 		restorePlayerWeaponAmmo(previousWeaponAmmoByFile);
 
@@ -8378,6 +6646,13 @@ void UpdateLayerTransition(double deltaSeconds)
 
 /* -------------------------------------------------------------------------- */
 
+// A lift or checkpoint can replace the level, so do not keep the result.
+static
+ActorScene currentActorScene()
+{
+	return { *g_player, *theWorldMap, g_sceneSprites };
+}
+
 static
 void UpdateActors(double deltaSeconds)
 {
@@ -8385,15 +6660,7 @@ void UpdateActors(double deltaSeconds)
 		return;
 	}
 
-	std::vector<WorldMap::Point2d> actorPositions;
-	actorPositions.reserve(g_spriteActors.size());
-	for (const auto& actor : g_spriteActors) {
-		const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-		if (!actor.dead && sprite != nullptr && sprite->visible) {
-			actorPositions.emplace_back(sprite->x, sprite->y);
-		}
-	}
-
+	auto actorPositions = g_combat.actorPositions(g_sceneSprites);
 	if (const auto* robot = g_sceneSprites.get(g_companion.index); robot && robot->visible) {
 		actorPositions.emplace_back(robot->x, robot->y);
 	}
@@ -8413,53 +6680,19 @@ void UpdateActors(double deltaSeconds)
 	g_sceneSprites.setPlayerBody(g_player->getPosition(),
 		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));
 	updatePlayerPickups();
-	if (g_playerLifeState == PlayerLifeState::Alive) updateCompanion(deltaSeconds);
+	if (g_playerLife.alive()) updateCompanion(deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
-	updateDamageFlash(deltaSeconds);
-	if (g_playerLifeState == PlayerLifeState::Alive
+	g_playerLife.updateDamageFlash(deltaSeconds);
+	if (g_playerLife.alive()
 		&& !g_gameCompleted
-		&& !g_gameOver) {
+		&& !g_playerLife.gameOver) {
 		g_missionElapsedSeconds += deltaSeconds;
 	}
 
-	if (g_playerLifeState == PlayerLifeState::Alive
-		&& !g_gameCompleted
-		&& !g_spriteActors.empty()) {
-		// Interrupt longer clips when a door closes or the listener moves out of range.
-		for (auto& actor : g_spriteActors) {
-			const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			const auto updateChannel = [&](std::stop_source& channel, ActorSound kind) {
-				if (!sprite || actorSoundGain(*sprite, kind) <= 0.0) {
-					channel.request_stop();
-				}
-				else if (!actor.dead && channel.stop_requested()) {
-					channel = {};
-				}
-			};
-			updateChannel(actor.soundStop, ActorSound::Local);
-			if (actor.rangedAttack) {
-				updateChannel(actor.shotStop, ActorSound::Shot);
-			}
-		}
-		updateActorRangedAttacks(deltaSeconds);
-		g_actorSystem.update(
-			*g_player,
-			g_sceneSprites,
-			*theWorldMap,
-			g_spriteActors,
-			deltaSeconds);
-		updateActorWalkSounds();
-		updateActorVoices(deltaSeconds);
-		updateActorMeleeAttacks();
-		syncRuntimeActorStates();
+	if (g_playerLife.alive() && !g_gameCompleted) {
+		g_combat.update(currentActorScene(), deltaSeconds);
 	}
-
-	// A lift or checkpoint may have replaced the entire sprite collection this tick.
-	std::vector<size_t> actorSpriteIndices;
-	actorSpriteIndices.reserve(g_spriteActors.size());
-	for (const auto& actor : g_spriteActors) actorSpriteIndices.push_back(actor.spriteIndex);
-	g_sceneSprites.advanceAnimations(deltaSeconds, actorSpriteIndices);
-	updateRuntimeExplosions(deltaSeconds);
+	g_combat.advanceAnimations(g_sceneSprites, deltaSeconds);
 	if (g_activeViewWeapon) {
 		g_activeViewWeapon->advance(deltaSeconds, g_playerMovingThisFrame);
 	}
@@ -8476,7 +6709,7 @@ void MovePlayer(double deltaSeconds)
 {
 	g_playerMovingThisFrame = false;
 
-	if (!g_player || !theWorldMap || g_playerLifeState != PlayerLifeState::Alive || g_gameCompleted) {
+	if (!g_player || !theWorldMap || !g_playerLife.alive() || g_gameCompleted) {
 		return;
 	}
 
@@ -8636,8 +6869,8 @@ void MovePlayer(double deltaSeconds)
 					playViewWeaponFireSound(*weapon);
 					weapon->markFireSoundStarted();
 				}
-				alertActorsFromWeaponNoise(*weapon);
-				applyViewWeaponDamage();
+				g_combat.alertActors(currentActorScene(), *weapon);
+				g_combat.firePlayerWeapon(currentActorScene(), *weapon);
 				if (weapon->needsReload()) {
 					g_weaponAutoReloadPending = true;
 				}
@@ -9170,7 +7403,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 
-		if (g_gameOver && wParam == VK_RETURN) {
+		if (g_playerLife.gameOver && wParam == VK_RETURN) {
 			RestartGameFromBeginning();
 			return 0L;
 		}

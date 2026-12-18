@@ -3,8 +3,7 @@
 
 #include "SceneAssets.h"
 
-#include "SceneLoader.h"
-#include "SpriteMetadataLoader.h"
+#include "SpriteLooks.h"
 #include "TextureLoader.h"
 #include "WorldJsonLoader.h"
 
@@ -12,7 +11,6 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
-#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -31,22 +29,11 @@ constexpr MapCell::TextureResourceKey kFirstSpriteTexture = 0x100;
     throw std::runtime_error(message);
 }
 
-bool isActor(const SceneLoader::SpriteInstance& instance)
-{
-    return instance.chasePlayer || instance.patrolCircuit || instance.maxHealth > 0.0;
-}
-
-bool isBreakable(const SceneLoader::SpriteInstance& instance)
-{
-    return instance.explosive || !instance.damageResponseType.empty()
-        || !instance.damageResponseEffectSpriteSet.empty() || !instance.damageResponseDestroyedSpriteSet.empty()
-        || !instance.damageResponseSound.empty() || instance.damageResponseHitPoints > 0.0;
-}
-
 } // namespace
 
 SceneAssets::SceneAssets(const std::filesystem::path& worldFile)
-    : m_directory(worldFile.parent_path())
+    : m_worldFile(worldFile.string())
+    , m_directory(worldFile.parent_path())
 {
     std::ifstream input(worldFile, std::ios::binary);
     if (!input) {
@@ -83,47 +70,7 @@ std::shared_ptr<Texture> SceneAssets::texture(const std::filesystem::path& file,
     return entry->second;
 }
 
-std::map<std::string, SceneAssets::SpriteLook> SceneAssets::spriteLooks(
-    const std::vector<std::string>& metadataFiles, WorldMap& map)
-{
-    std::map<std::string, SpriteLook> looks;
-    auto nextKey = kFirstSpriteTexture;
-    for (const auto& metadataFile : metadataFiles) {
-        const auto path = m_directory / metadataFile;
-        const auto loaded = SpriteMetadataLoader{}.loadFromFile(path.string());
-        if (!loaded.success) {
-            fail("Cannot load the sprite set " + path.string(), loaded.errors);
-        }
-        const auto& set = loaded.spriteSet;
-        auto& look = looks[set.name()];
-        look.transparentColor = set.transparentColor();
-        if (map.spriteModel(set.name())) {
-            continue; // Drawn as a 3D model.
-        }
-
-        auto resolution = set.defaultResolution() ? set.defaultResolution() : set.maxResolution();
-        if (resolution == 0) {
-            resolution = set.supportedResolutions().empty() ? 64 : set.supportedResolutions().front();
-        }
-        auto directions = set.directions();
-        std::sort(directions.begin(), directions.end(),
-            [](const auto& left, const auto& right) { return left.angleDegrees < right.angleDegrees; });
-        std::vector<SpriteFrame> frames;
-        for (const auto& direction : directions) {
-            const auto* file = set.fileFor(direction, resolution);
-            if (!file || file->empty()) {
-                fail("A direction has no image in the sprite set " + path.string(), {});
-            }
-            const auto size = static_cast<int>(resolution);
-            map.applyTexture(nextKey, texture(path.parent_path() / *file, size, size));
-            frames.push_back({ nextKey++ });
-        }
-        look.frames = DirectionalSpriteFrames(std::move(frames));
-    }
-    return looks;
-}
-
-LoadedScene SceneAssets::load(const std::string& layerId)
+LoadedScene SceneAssets::load(const std::string& layerId, Combat& combat)
 {
     LoadedScene result;
     result.map = std::make_unique<WorldMap>();
@@ -169,32 +116,26 @@ LoadedScene SceneAssets::load(const std::string& layerId)
         camera.setAlpha(static_cast<int>(ray) - camera.degHalfVisual());
     }
 
-    const auto looks = spriteLooks(scene.spriteSets, map);
+    const auto looks = loadSpriteLooks(scene.spriteSets, {
+        .directory = m_directory.empty() ? std::string() : (m_directory / "").string(),
+        .firstTextureKey = kFirstSpriteTexture,
+        .skipModelImages = true,
+        .loadTexture = [this](const std::string& file, int width, int height) { return texture(file, width, height); },
+        .reportError = [](const std::string& message) { throw std::runtime_error(message); }
+    }, map);
+    combat.clear();
     for (const auto& instance : scene.spriteInstances) {
-        const auto look = looks.find(instance.spriteSet);
-        if (!instance.visible || look == looks.end()) {
-            continue;
+        const auto index = combat.spawn(
+            instance, looks, map, result.sprites, kCellSize, m_worldFile, result.layer);
+        if (index && instance.name == "mission_guide" && !isActorInstance(instance)) {
+            auto& guide = *result.sprites.get(*index);
+            guide.followsGround = true;
+            guide.solidBody = true;
+            guide.collisionRadius = std::max(guide.collisionRadius, guide.scale * 0.43);
         }
-        const bool actor = isActor(instance);
-        const bool guide = instance.name == "mission_guide" && !actor;
-        Sprite sprite;
-        sprite.x = kCellSize * instance.xCell;
-        sprite.y = kCellSize * instance.yCell;
-        sprite.scale = kCellSize * instance.scaleCells;
-        sprite.verticalOffset = kCellSize * instance.verticalOffsetCells;
-        sprite.facingRadians = instance.facingDegrees * std::numbers::pi / 180.0;
-        sprite.transparentColor = look->second.transparentColor;
-        sprite.frames = look->second.frames;
-        sprite.model = map.spriteModel(instance.spriteSet);
-        sprite.solidBody = actor || guide || isBreakable(instance);
-        sprite.followsGround = guide || (actor && !instance.passThroughWalls) || instance.name == "shuttle_pistol";
-        sprite.collisionRadius = kCellSize * instance.collisionRadiusCells;
-        if (actor || (sprite.solidBody && sprite.collisionRadius <= 0.0)) {
-            sprite.collisionRadius = std::max(sprite.collisionRadius, sprite.scale * (guide ? 0.43 : 0.28));
-        }
-        result.sprites.add(std::move(sprite));
     }
 
+    result.playerStats = scene.playerStats;
     result.lighting = { scene.brightness, std::max(1.0, scene.depthShading) };
     return result;
 }

@@ -1,11 +1,14 @@
 // This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
 // Licensed under the MIT License. See COPYING file in the project root.
 
-// First step of the Linux player: walk through the levels of a world.
-// Combat, HUD, sound and lifts still live in the Windows player.
+// The Linux player so far: walk through the levels of a world and face its enemies.
+// Weapons, pickups, HUD, sound and lifts still live in the Windows player.
 
-#include "OpenGLRenderer.h"
+#include "ActorSounds.h"
+#include "Combat.h"
 #include "FrameBuffer.h"
+#include "OpenGLRenderer.h"
+#include "PlayerLife.h"
 #include "RenderSceneView.h"
 #include "SceneAssets.h"
 #include "SimulationClock.h"
@@ -16,6 +19,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -39,6 +43,7 @@ struct Options {
     int height = 720;
     int samples = 4;
     bool fullscreen = false;
+    bool immortal = false;
 };
 
 template<class Number>
@@ -63,6 +68,9 @@ Options parseOptions(int argc, char* argv[])
         if (argument == "--fullscreen") {
             options.fullscreen = true;
         }
+        else if (argument == "--immortal") {
+            options.immortal = true;
+        }
         else if (argument == "--quality=fast") {
             options.samples = 1;
         }
@@ -86,7 +94,7 @@ Options parseOptions(int argc, char* argv[])
         else if (argument.starts_with("--")) {
             throw std::invalid_argument("Unknown option " + std::string(argument)
                 + "\nUsage: nuRCADEPlayer [world.json] [--layer=id] [--hour=8.5] [--size=1280x720]"
-                  " [--fullscreen] [--quality=fast] [--screenshot=file.bmp]");
+                  " [--fullscreen] [--immortal] [--quality=fast] [--screenshot=file.bmp]");
         }
         else {
             options.world = argument;
@@ -131,18 +139,22 @@ private:
     double m_pendingSteps = 0.0;
 };
 
+double playerRadius(const WorldMap& map)
+{
+    return std::max(4.0, std::min(map.getCellDx(), map.getCellDy()) / 8.0);
+}
+
 void walk(LoadedScene& scene, int offset, int rays = 0)
 {
     auto& camera = *scene.camera;
     const auto previous = camera.getPosition();
     camera.moveTo(offset, *scene.map, rays);
-    const auto radius = std::max(4.0, std::min(scene.map->getCellDx(), scene.map->getCellDy()) / 8.0);
-    if (scene.sprites.bodyBlocksPath(previous, camera.getPosition(), radius)) {
+    if (scene.sprites.bodyBlocksPath(previous, camera.getPosition(), playerRadius(*scene.map))) {
         camera.setPos(previous);
     }
 }
 
-void simulate(LoadedScene& scene, TurnRamp& turn, const bool* keys, double seconds)
+void movePlayer(LoadedScene& scene, TurnRamp& turn, const bool* keys, double seconds)
 {
     auto& camera = *scene.camera;
     const int side = int(keys[SDL_SCANCODE_RIGHT]) - int(keys[SDL_SCANCODE_LEFT]);
@@ -160,11 +172,87 @@ void simulate(LoadedScene& scene, TurnRamp& turn, const bool* keys, double secon
     if (look != 0) {
         camera.setSlope(camera.getSlope() + look * kStepDistance);
     }
-
-    scene.map->advanceDynamicTextures(seconds);
-    scene.map->updateDoors(camera.getX(), camera.getY(), {}, seconds);
-    scene.sprites.advanceAnimations(seconds);
 }
+
+// One visit to a world: the current level, the player's life and what happened on every level.
+class Game {
+public:
+    Game(SceneAssets& assets, const std::string& layer, bool immortal)
+        : m_assets(assets)
+        , m_scene(assets.load(layer, m_combat))
+    {
+        m_life.immortal = immortal;
+        restoreHealth();
+    }
+    Game(const Game&) = delete;
+    Game& operator=(const Game&) = delete;
+
+    LoadedScene& scene() noexcept { return m_scene; }
+    const PlayerLife& life() const noexcept { return m_life; }
+
+    // Enemies and props stay as the player left them.
+    void enterLevel(const std::string& layer)
+    {
+        m_combat.syncActorStates(m_scene.sprites);
+        m_combat.syncPropStates();
+        m_scene = m_assets.load(layer, m_combat);
+    }
+
+    // Returns true when the player's death has loaded a level again.
+    bool advance(const bool* keys, double seconds)
+    {
+        if (m_life.alive()) {
+            movePlayer(m_scene, m_turn, keys, seconds);
+        }
+        auto& map = *m_scene.map;
+        const auto& camera = *m_scene.camera;
+        map.advanceDynamicTextures(seconds);
+        map.updateDoors(camera.getX(), camera.getY(), m_combat.actorPositions(m_scene.sprites), seconds);
+        m_scene.sprites.setPlayerBody(camera.getPosition(), playerRadius(map));
+
+        // Energy does not drain yet because there are no medikits to restore it.
+        switch (m_life.update(seconds, 0.0)) {
+        case PlayerLife::Event::None:
+            break;
+        case PlayerLife::Event::RespawnDue:
+            restartLevel(m_scene.layer);
+            return true;
+        case PlayerLife::Event::GameOver:
+            m_life.restart();
+            restartLevel(m_assets.startLayer());
+            return true;
+        }
+        m_life.updateDamageFlash(seconds);
+        if (m_life.alive()) {
+            m_combat.update({ camera, map, m_scene.sprites }, seconds);
+        }
+        m_combat.advanceAnimations(m_scene.sprites, seconds);
+        return false;
+    }
+
+private:
+    void restartLevel(const std::string& layer)
+    {
+        m_combat.ledger = {};
+        m_scene = m_assets.load(layer, m_combat);
+        restoreHealth();
+        m_life.damageFlashSeconds = 0.0;
+        m_life.revive();
+    }
+
+    void restoreHealth()
+    {
+        m_life.stats.maxHealth = std::max(1.0, m_scene.playerStats.maxHealth);
+        m_life.stats.health = std::clamp(m_scene.playerStats.health, 0.0, m_life.stats.maxHealth);
+    }
+
+    SceneAssets& m_assets;
+    PlayerLife m_life;
+    ActorSounds m_sounds;
+    Combat m_combat{ m_life, m_sounds };
+    LoadedScene m_scene;
+    TurnRamp m_turn;
+};
 
 const FrameBuffer& draw(OpenGLRenderer& renderer, const LoadedScene& scene, int width, int height)
 {
@@ -207,7 +295,8 @@ public:
         SDL_SetWindowFullscreen(m_window, !(SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN));
     }
 
-    void show(const FrameBuffer& frame)
+    // Tints the frame red while the player is hurt or dying.
+    void show(const FrameBuffer& frame, const PlayerLife& life)
     {
         const auto width = static_cast<int>(frame.width());
         const auto height = static_cast<int>(frame.height());
@@ -219,20 +308,30 @@ public:
         }
         check(SDL_UpdateTexture(m_texture, nullptr, frame.data(), static_cast<int>(frame.pitchBytes())),
             "Could not upload the frame");
-        check(SDL_RenderTexture(m_renderer, m_texture, nullptr, nullptr) && SDL_RenderPresent(m_renderer),
-            "Could not show the frame");
+        check(SDL_RenderTexture(m_renderer, m_texture, nullptr, nullptr), "Could not show the frame");
+        tint(255, life.damageFlashOpacity());
+        tint(170, life.deathOverlayOpacity());
+        check(SDL_RenderPresent(m_renderer), "Could not show the frame");
     }
 
 private:
+    void tint(Uint8 red, double opacity)
+    {
+        if (opacity > 0.0) {
+            SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(m_renderer, red, 0, 0, static_cast<Uint8>(std::lround(opacity * 255.0)));
+            SDL_RenderFillRect(m_renderer, nullptr);
+        }
+    }
+
     SDL_Window* m_window = nullptr;
     SDL_Renderer* m_renderer = nullptr;
     SDL_Texture* m_texture = nullptr;
 };
 
-void play(const Options& options, SceneAssets& assets, LoadedScene scene, OpenGLRenderer& renderer, VirtualClock clock)
+void play(const Options& options, const SceneAssets& assets, Game& game, OpenGLRenderer& renderer, VirtualClock clock)
 {
     Presenter presenter(options.width, options.height, options.fullscreen);
-    TurnRamp turn;
     SimulationClock simulation;
     auto previous = SDL_GetTicksNS();
     auto titleTime = previous;
@@ -254,7 +353,7 @@ void play(const Options& options, SceneAssets& assets, LoadedScene scene, OpenGL
                 clock.setHour(clock.hours() + 1.0);
             }
             else if (key >= SDLK_1 && key <= SDLK_9 && key - SDLK_1 < assets.layers().size()) {
-                scene = assets.load(assets.layers()[key - SDLK_1]);
+                game.enterLevel(assets.layers()[key - SDLK_1]);
                 renderer.invalidateWorld();
                 previous = SDL_GetTicksNS(); // Loading time is not play time.
             }
@@ -266,8 +365,13 @@ void play(const Options& options, SceneAssets& assets, LoadedScene scene, OpenGL
         const auto* keys = SDL_GetKeyboardState(nullptr);
         for (int step = 0; step < steps; ++step) {
             clock.advance(SimulationClock::stepSeconds);
-            simulate(scene, turn, keys, SimulationClock::stepSeconds);
+            if (game.advance(keys, SimulationClock::stepSeconds)) {
+                renderer.invalidateWorld();
+                previous = SDL_GetTicksNS();
+                break;
+            }
         }
+        auto& scene = game.scene();
         scene.lighting.solarMinute = clock.minuteOfDay();
 
         int width = 0;
@@ -277,12 +381,14 @@ void play(const Options& options, SceneAssets& assets, LoadedScene scene, OpenGL
             SDL_Delay(50);
             continue;
         }
-        presenter.show(draw(renderer, scene, width, height));
+        presenter.show(draw(renderer, scene, width, height), game.life());
 
         ++titleFrames;
         if (now - titleTime >= SDL_NS_PER_SECOND) {
             const auto rate = titleFrames * SDL_NS_PER_SECOND / (now - titleTime);
             SDL_SetWindowTitle(presenter.window(), ("nuRCADE Player - " + scene.layer + " - " + clock.text()
+                + " - health " + std::to_string(std::lround(game.life().stats.health))
+                + " - lives " + std::to_string(game.life().livesRemaining)
                 + " - " + std::to_string(rate) + " fps").c_str());
             titleTime = now;
             titleFrames = 0;
@@ -299,21 +405,21 @@ int main(int argc, char* argv[])
         const auto options = parseOptions(argc, argv);
         check(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
         SceneAssets assets(options.world);
-        auto scene = assets.load(options.layer.empty() ? assets.startLayer() : options.layer);
+        Game game(assets, options.layer.empty() ? assets.startLayer() : options.layer, options.immortal);
         VirtualClock clock;
         if (options.hour) {
             clock.setHour(*options.hour);
         }
-        scene.lighting.solarMinute = clock.minuteOfDay();
+        game.scene().lighting.solarMinute = clock.minuteOfDay();
 
         OpenGLRenderer renderer(SceneAssets::wallProjectionScale);
         renderer.setAntialiasing(options.samples);
         std::cout << "OpenGL " << renderer.driverDescription() << std::endl;
         if (options.screenshot.empty()) {
-            play(options, assets, std::move(scene), renderer, clock);
+            play(options, assets, game, renderer, clock);
         }
         else {
-            saveFrame(draw(renderer, scene, options.width, options.height), options.screenshot);
+            saveFrame(draw(renderer, game.scene(), options.width, options.height), options.screenshot);
         }
     }
     catch (const std::exception& error) {

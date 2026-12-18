@@ -45,12 +45,15 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 set(NURCADE_ENGINE_SOURCES
+    src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
+    src/engine/Combat.cpp
     src/engine/Player.cpp
     src/engine/RayCaster.cpp
     src/engine/RaycastEngine.cpp
     src/engine/SceneLoader.cpp
     src/engine/SpriteCollection.cpp
+    src/engine/SpriteLooks.cpp
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
@@ -60,11 +63,14 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/WorldMap.cpp)
 
 set(NURCADE_ENGINE_HEADERS
+    src/engine/ActorSounds.h
     src/engine/ActorSystem.h
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
+    src/engine/Combat.h
     src/engine/FrameBuffer.h
     src/engine/Player.h
+    src/engine/PlayerLife.h
     src/engine/MapCell.h
     src/engine/RayCaster.h
     src/engine/RaycastEngine.h
@@ -73,10 +79,12 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/SceneLoader.h
     src/engine/Sprite.h
     src/engine/SpriteCollection.h
+    src/engine/SpriteLooks.h
     src/engine/SpriteManager.h
     src/engine/SpriteMetadataLoader.h
     src/engine/SpriteSet.h
     src/engine/SpriteProjection.h
+    src/engine/TextCompare.h
     src/engine/Texture.h
     src/engine/ViewWeapon.h
     src/engine/WorldBlock.h
