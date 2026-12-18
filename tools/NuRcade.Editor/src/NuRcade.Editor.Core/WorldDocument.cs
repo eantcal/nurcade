@@ -118,6 +118,7 @@ public sealed record WorldModelMaterial
     public double Roughness { get; init; } = 1;
     public string? MetallicRoughnessTexture { get; init; }
     public string? NormalTexture { get; init; }
+    public string? EmissiveTexture { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double PanoramaReflection { get; init; }
 }

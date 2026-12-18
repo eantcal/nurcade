@@ -100,6 +100,7 @@ public static class WorldPreview3DBuilder
         var floorCount = 0;
         var ceilingCount = 0;
         var spriteBillboardCount = 0;
+        var spriteModels = new Dictionary<EditorSpriteInstance, GeometryModel3D>(ReferenceEqualityComparer.Instance);
         var selectionHighlightCount = 0;
 
         if (layers.ShowGrid) {
@@ -198,6 +199,12 @@ public static class WorldPreview3DBuilder
         if (layers.ShowSprites) {
             foreach (var sprite in document.SpriteInstances.Where(sprite => sprite.Visible)) {
                 var spriteTarget = WorldPreview3DHitTarget.SpriteInstance(sprite);
+                if (BuildSpriteModel(document, sprite, materials) is { } spriteModel) {
+                    model.Children.Add(spriteModel);
+                    hitTargets[spriteModel] = spriteTarget;
+                    spriteModels[sprite] = spriteModel;
+                    continue;
+                }
                 foreach (var face in AddSpriteMarker(model, sprite, materials, spritePreviews, billboardRight)) {
                     hitTargets[face] = spriteTarget;
                 }
@@ -230,7 +237,7 @@ public static class WorldPreview3DBuilder
                     || !document.ModelAssets.TryGetValue(instance.Asset, out var asset)) {
                     continue;
                 }
-                var geometry = BuildImportedModel(asset, materials.Surface(asset.Texture, 0, Colors.Gray, 1.0));
+                var geometry = new GeometryModel3D(SpriteModelGeometry.Rest(asset), materials.Model(asset.Texture));
                 model.Children.Add(geometry);
                 hitTargets[geometry] = WorldPreview3DHitTarget.ModelInstance(instance, row, column);
                 PointLight? pointLight = null;
@@ -278,8 +285,16 @@ public static class WorldPreview3DBuilder
 
         if (layers.ShowSprites && selectedSprite is { Visible: true }) {
             var spriteTarget = WorldPreview3DHitTarget.SpriteInstance(selectedSprite);
-            foreach (var face in AddSelectedSpriteHighlight(model, selectedSprite, billboardRight)) {
-                hitTargets[face] = spriteTarget;
+            if (spriteModels.TryGetValue(selectedSprite, out var selectedModel)) {
+                var outline = Preview3DFrame.Create(Color.FromRgb(255, 245, 82), 1, 1, 1, 0.015);
+                outline.Transform = new MatrixTransform3D(Preview3DFrame.Around(selectedModel.Bounds));
+                model.Children.Add(outline);
+                hitTargets[outline] = spriteTarget;
+            }
+            else {
+                foreach (var face in AddSelectedSpriteHighlight(model, selectedSprite, billboardRight)) {
+                    hitTargets[face] = spriteTarget;
+                }
             }
 
             ++selectionHighlightCount;
@@ -289,6 +304,7 @@ public static class WorldPreview3DBuilder
             model,
             $"{document.ColumnCount} x {document.RowCount} cells, {floorCount} floor cell(s), {wallCount} wall span(s), "
                 + $"{ceilingCount} ceiling cell(s), {spriteBillboardCount} sprite billboard(s), "
+                + $"{spriteModels.Count} sprite model(s), "
                 + $"{materials.ResolvedTextureCount} textured material(s), "
                 + $"{selectionHighlightCount} selection highlight(s)",
             hitTargets,
@@ -298,30 +314,10 @@ public static class WorldPreview3DBuilder
     internal static void UpdateModelTransform(EditorMapDocument document, WorldModelInstance instance,
         WorldPreviewModelVisual visual)
     {
-        var row = (int)Math.Floor(instance.YCell);
-        var column = (int)Math.Floor(instance.XCell);
-        if (document.CellAt(row, column) is not { } cell) {
+        if (PlacementMatrix(document, instance.XCell, instance.YCell, instance.YawDegrees,
+            instance.ScaleCells, instance.ElevationCells, followsGround: true) is not { } matrix) {
             return;
         }
-
-        var defaultWallHeight = Math.Max(1, document.DefaultWallHeight ?? document.CellHeight);
-        var block = ResolveBlock(document, cell, defaultWallHeight);
-        var floor = (block.Floor?.Height ?? 0)
-            + (block.Ramp?.HeightOffset(instance.XCell - column, instance.YCell - row) ?? 0)
-            + instance.ElevationCells * document.CellHeight;
-        var angle = Math.IEEERemainder(instance.YawDegrees, 360) * Math.PI / 180;
-        var cs = Math.Cos(angle);
-        var sn = Math.Sin(angle);
-        var height = instance.ScaleCells * document.CellHeight;
-        var xScale = height / document.CellWidth;
-        var yScale = height / defaultWallHeight;
-        var zScale = height / document.CellHeight;
-        var baseY = NormalizeHeight(floor, defaultWallHeight);
-        var matrix = new Matrix3D(
-            cs * xScale, 0, sn * zScale, 0,
-            0, yScale, 0, 0,
-            -sn * xScale, 0, cs * zScale, 0,
-            instance.XCell, baseY, instance.YCell, 1);
         if (visual.Geometry.Transform is MatrixTransform3D transform && !transform.IsFrozen) {
             transform.Matrix = matrix;
         }
@@ -329,24 +325,57 @@ public static class WorldPreview3DBuilder
             visual.Geometry.Transform = new MatrixTransform3D(matrix);
         }
         if (visual.Light is { } light && instance.Light is { } settings) {
-            light.Position = new Point3D(instance.XCell, baseY + yScale * settings.HeightFraction, instance.YCell);
+            light.Position = new Point3D(instance.XCell, matrix.OffsetY + matrix.M22 * settings.HeightFraction, instance.YCell);
         }
     }
 
-    private static GeometryModel3D BuildImportedModel(WorldModelAsset asset, Material material)
+    private static Matrix3D? PlacementMatrix(EditorMapDocument document, double x, double y,
+        double yawDegrees, double scaleCells, double elevationCells, bool followsGround)
     {
-        var mesh = new MeshGeometry3D();
-        foreach (var vertex in asset.Vertices) {
-            mesh.Positions.Add(new Point3D(vertex[0], vertex[1], vertex[2]));
-            var normal = new Vector3D(vertex[3], vertex[4], vertex[5]);
-            if (normal.LengthSquared > 0) {
-                normal.Normalize();
-            }
-            mesh.Normals.Add(normal);
-            mesh.TextureCoordinates.Add(new Point(vertex[6], vertex[7]));
+        var row = (int)Math.Floor(y);
+        var column = (int)Math.Floor(x);
+        if (document.CellAt(row, column) is not { } cell) {
+            return null;
         }
-        mesh.TriangleIndices = new Int32Collection(asset.Indices.Select(index => (int)index));
-        return new GeometryModel3D(mesh, material);
+
+        var defaultWallHeight = Math.Max(1, document.DefaultWallHeight ?? document.CellHeight);
+        var floor = elevationCells * document.CellHeight;
+        if (followsGround) {
+            var block = ResolveBlock(document, cell, defaultWallHeight);
+            floor += (block.Floor?.Height ?? 0) + (block.Ramp?.HeightOffset(x - column, y - row) ?? 0);
+        }
+        var angle = Math.IEEERemainder(yawDegrees, 360) * Math.PI / 180;
+        var cs = Math.Cos(angle);
+        var sn = Math.Sin(angle);
+        var height = scaleCells * document.CellHeight;
+        var xScale = height / document.CellWidth;
+        var yScale = height / defaultWallHeight;
+        var zScale = height / document.CellHeight;
+        return new Matrix3D(
+            cs * xScale, 0, sn * zScale, 0,
+            0, yScale, 0, 0,
+            -sn * xScale, 0, cs * zScale, 0,
+            x, NormalizeHeight(floor, defaultWallHeight), y, 1);
+    }
+
+    /// <summary>Shows the model that replaces a sprite set at rest, placed as the game does.</summary>
+    private static GeometryModel3D? BuildSpriteModel(
+        EditorMapDocument document, EditorSpriteInstance sprite, PreviewMaterialLibrary materials)
+    {
+        if (!document.SpriteModels.TryGetValue(sprite.SpriteSet, out var entry)) {
+            return null;
+        }
+        var definition = SpriteModelDefinition.Read(entry);
+        var scale = sprite.ScaleCells * definition.Scale;
+        if (!document.ModelAssets.TryGetValue(definition.Asset, out var asset) || !(scale > 0)
+            || PlacementMatrix(document, sprite.XCell, sprite.YCell, sprite.FacingDegrees + definition.YawDegrees, scale,
+                sprite.VerticalOffsetCells + SpriteModelDefinition.HoverElevation(entry) * scale,
+                !sprite.PassThroughWalls && !EditorSpriteClassifier.IsItemSpriteSet(sprite.SpriteSet, null)) is not { } matrix) {
+            return null;
+        }
+        return new GeometryModel3D(SpriteModelGeometry.Posed(asset, entry), materials.Model(asset.Texture)) {
+            Transform = new MatrixTransform3D(matrix)
+        };
     }
 
     private static GeometryModel3D BuildColumn(
@@ -1118,6 +1147,7 @@ public static class WorldPreview3DBuilder
         private readonly Dictionary<string, TextureAsset> m_assets = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Material> m_texturedMaterials = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<ImageSource, Material> m_spriteMaterials = [];
+        private readonly Dictionary<string, Material> m_modelMaterials = new(StringComparer.OrdinalIgnoreCase);
 
         public PreviewMaterialLibrary(EditorMapDocument document, string? assetBasePath)
         {
@@ -1144,6 +1174,25 @@ public static class WorldPreview3DBuilder
             return fallbackTextureKey != 0
                 ? Texture(TextureKey(fallbackTextureKey), TextureColor(TextureKey(fallbackTextureKey), fallback.A), opacity)
                 : Material(fallback);
+        }
+
+        /// <summary>Model coordinates address the whole image, not just the part that the mesh covers.</summary>
+        public Material Model(string textureKey)
+        {
+            var key = NormalizeTextureKey(textureKey);
+            if (m_modelMaterials.TryGetValue(key, out var material)) {
+                return material;
+            }
+            material = Surface(textureKey, 0, Colors.Gray, 1.0);
+            if (material is DiffuseMaterial { Brush: ImageBrush image }) {
+                var brush = image.Clone();
+                brush.ViewportUnits = BrushMappingMode.Absolute;
+                brush.TileMode = TileMode.Tile;
+                brush.Freeze();
+                material = new DiffuseMaterial(brush);
+                material.Freeze();
+            }
+            return m_modelMaterials[key] = material;
         }
 
         public Material Texture(string textureKey, Color fallback, double opacity)
@@ -1263,15 +1312,26 @@ public static class WorldPreview3DBuilder
                 : textureKey;
         }
 
+        // The preview is rebuilt on every edit, so decoded images are kept until their file changes.
+        private static readonly Dictionary<string, (DateTime Modified, BitmapImage Image)> Bitmaps =
+            new(StringComparer.OrdinalIgnoreCase);
+
         private static BitmapImage LoadBitmap(TextureAsset asset)
         {
+            var modified = File.GetLastWriteTimeUtc(asset.FullPath);
+            if (Bitmaps.TryGetValue(asset.FullPath, out var cached) && cached.Modified == modified) {
+                return cached.Image;
+            }
+
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
+            bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.DecodePixelWidth = 256;
             bitmap.UriSource = new Uri(asset.FullPath, UriKind.Absolute);
             bitmap.EndInit();
             bitmap.Freeze();
+            Bitmaps[asset.FullPath] = (modified, bitmap);
             return bitmap;
         }
     }

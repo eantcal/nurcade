@@ -129,10 +129,7 @@ public sealed partial class MainWindowViewModel
         if (SelectedModel is { } selected && m_previewModels.TryGetValue(selected.Instance, out var visual)
             && visual.Geometry.Bounds is { IsEmpty: false } bounds) {
             var outline = m_modelOutline ??= Preview3DFrame.Create(Color.FromRgb(255, 207, 97), 1, 1, 1, 0.015);
-            var matrix = Matrix3D.Identity;
-            matrix.Scale(new Vector3D(Math.Max(0.06, bounds.SizeX), Math.Max(0.06, bounds.SizeY), Math.Max(0.06, bounds.SizeZ)));
-            matrix.Translate(new Vector3D(bounds.X, bounds.Y, bounds.Z));
-            outline.Transform = new MatrixTransform3D(matrix);
+            outline.Transform = new MatrixTransform3D(Preview3DFrame.Around(bounds));
         }
         else {
             m_modelOutline = null;

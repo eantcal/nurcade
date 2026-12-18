@@ -11,6 +11,8 @@ public sealed class EditorMapDocument
     public Dictionary<byte, WorldSurfaceMaterial> SurfaceMaterials { get; } = [];
     public Dictionary<byte, WorldWallMaterial> WallMaterials { get; } = [];
     public Dictionary<byte, string> TextureMap { get; } = [];
+    /// <summary>Authored texture names, kept only where they differ from the image path.</summary>
+    public Dictionary<byte, string> TextureNames { get; } = [];
     public List<string> SpriteSetFiles { get; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; } = [];
 

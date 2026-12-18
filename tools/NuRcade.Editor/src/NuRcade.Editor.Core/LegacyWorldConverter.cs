@@ -48,7 +48,7 @@ public static class LegacyWorldConverter
             world.Textures[key] = new WorldTextureDefinition {
                 SurfaceMaterial = exportVersion2 ? null : map.SurfaceMaterials.GetValueOrDefault(texture.Key),
                 WallMaterial = exportVersion2 ? null : map.WallMaterials.GetValueOrDefault(texture.Key),
-                Name = texture.Value,
+                Name = map.TextureNames.GetValueOrDefault(texture.Key, texture.Value),
                 File = HasSupportedImageExtension(texture.Value)
                     ? texture.Value
                     : $"{texture.Value}.bmp"
@@ -676,6 +676,9 @@ public static class LegacyWorldConverter
 
             textureKeys[texture.Key] = key;
             map.TextureMap[key] = TextureName(texture.Value);
+            if (!string.IsNullOrWhiteSpace(texture.Value.Name) && texture.Value.Name != map.TextureMap[key]) {
+                map.TextureNames[key] = texture.Value.Name;
+            }
             if (texture.Value.SurfaceMaterial is { } surface) map.SurfaceMaterials[key] = surface;
             if (texture.Value.WallMaterial is { } finish) map.WallMaterials[key] = finish;
         }

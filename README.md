@@ -282,6 +282,16 @@ Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
 enable movement collision for the courtyard objects. Placed objects default to
 decorative, and the version 2 export reports any solid objects it removes.
 
+### 3D models for sprites
+
+In an OpenGL world, an imported model can replace a sprite set. Choose the set in
+**Sprites** and pick a model under **3D model**, or import a static GLB there.
+Set its height relative to the sprite and its yaw. Use -90 degrees for a glTF
+model that faces +Z. The 3D Map View shows the model at rest. Models are made in
+other programs; animations, sounds and fragments are authored in JSON under
+`spriteModels`, and the editor keeps them. Choosing another model removes the
+animations tied to the old one.
+
 ### Footsteps
 
 While the player moves, the game chooses a sound from the current floor. In

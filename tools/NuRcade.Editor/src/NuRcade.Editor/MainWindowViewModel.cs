@@ -2040,6 +2040,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
             m_selectedTexture = value;
             OnPropertyChanged();
+            LoadTextureMaterial();
             PaintSelectedCellCommand.RaiseCanExecuteChanged();
         }
     }
@@ -2259,6 +2260,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         RemoveColumnCommand = new RelayCommand(
             item => RemoveColumn((ColumnViewModel)item!), item => item is ColumnViewModel);
         ImportModelCommand = new RelayCommand(_ => ImportModelFromDialog(), _ => Document is not null && SelectedCell is not null);
+        ImportSpriteModelCommand = new RelayCommand(_ => ImportSpriteModelFromDialog(), _ => CanEditSpriteModel);
         PlaceModelCommand = new RelayCommand(
             asset => PlaceModel((string)asset!),
             asset => SelectedCell is not null && asset is string name && Document?.ModelAssets.ContainsKey(name) == true);
@@ -5441,10 +5443,15 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     public ModelInstanceViewModel ImportModelFrom(string path)
     {
-        var document = Document ?? throw new InvalidOperationException("No world is loaded.");
-        if (SelectedCell is null) {
+        if (Document is not null && SelectedCell is null) {
             throw new InvalidOperationException("Select a cell for the model.");
         }
+        return PlaceModel(ImportModelAsset(path));
+    }
+
+    private string ImportModelAsset(string path)
+    {
+        var document = Document ?? throw new InvalidOperationException("No world is loaded.");
         var imported = GlbModelImporter.Import(path);
         var image = ModelTextureEncoder.ToWorldPng(imported.BaseColorImage);
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)).ToLowerInvariant();
@@ -5470,10 +5477,11 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         }
         document.ModelAssets.Add(assetName, imported.Geometry with { Texture = TextureKey(key) });
         OnPropertyChanged(nameof(ModelAssetNames));
+        NotifySpriteModelChanged();
         if (textureResult.Status == TextureImportStatus.Added) {
             FinalizeTextureImport(key, 1);
         }
-        return PlaceModel(assetName);
+        return assetName;
     }
 
     public ModelInstanceViewModel PlaceModel(string assetName)
@@ -5511,6 +5519,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         ImportModelCommand.RaiseCanExecuteChanged();
         PlaceModelCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(ModelAssetNames));
+        NotifySpriteModelChanged();
     }
 
     private void RemoveModel(ModelInstanceViewModel item)
@@ -7471,6 +7480,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SpriteMetadataSummary));
         OnPropertyChanged(nameof(SpriteTransparentColorSummary));
         OnPropertyChanged(nameof(SelectedSpriteAnimationSummary));
+        NotifySpriteModelChanged();
         AddSpriteToSelectedCellCommand.RaiseCanExecuteChanged();
         AddItemToSelectedCellCommand.RaiseCanExecuteChanged();
         SaveSpriteMetadataAsCommand.RaiseCanExecuteChanged();

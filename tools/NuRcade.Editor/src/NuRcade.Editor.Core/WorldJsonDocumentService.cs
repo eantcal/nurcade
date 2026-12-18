@@ -189,6 +189,12 @@ public static class WorldJsonDocumentService
         }
         ValidateSolarSkyMask(document, document.SolarSkyMask, document.Panorama360, document.DefaultHorizonImage, "World", errors);
         ValidateModelAssets(document, errors);
+        foreach (var (spriteSet, entry) in document.SpriteModels ?? []) {
+            var model = SpriteModelDefinition.Read(entry);
+            if (model.Asset.Length > 0 && document.ModelAssets?.ContainsKey(model.Asset) != true) {
+                errors.Add($"Sprite set '{spriteSet}' uses unknown model '{model.Asset}'.");
+            }
+        }
         ValidateModelPlacements(document, document.Models, document.Grid, "World", errors);
 
         var layerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -290,7 +296,8 @@ public static class WorldJsonDocumentService
                 && (!(material.Metallic is >= 0 and <= 1) || !(material.Roughness is >= 0 and <= 1)
                     || !(material.PanoramaReflection is >= 0 and <= 1)
                     || !IsOptionalMaterialTexture(document, material.MetallicRoughnessTexture)
-                    || !IsOptionalMaterialTexture(document, material.NormalTexture))) {
+                    || !IsOptionalMaterialTexture(document, material.NormalTexture)
+                    || !IsOptionalMaterialTexture(document, material.EmissiveTexture))) {
                 errors.Add($"Model asset '{name}' has an invalid PBR material.");
             }
             if (asset?.Walkway is { } walkway && !IsValidWalkway(walkway)) {

@@ -156,6 +156,12 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
         set => SetMaterial(Material with { MetallicRoughnessTexture = MappedTextureKey(document, value) });
     }
 
+    public string EmissiveTexture
+    {
+        get => Material.EmissiveTexture ?? string.Empty;
+        set => SetMaterial(Material with { EmissiveTexture = MappedTextureKey(document, value) });
+    }
+
     public string WalkwayJson
     {
         get => ModelAsset.Walkway is { } walkway ? JsonSerializer.Serialize(walkway, WalkwayJsonOptions) : string.Empty;

@@ -249,6 +249,15 @@ public static class EditorSceneExporter
         foreach (var (name, asset) in document.ModelAssets) {
             clone.ModelAssets.Add(name, asset);
         }
+        foreach (var (key, name) in document.TextureNames) {
+            clone.TextureNames.Add(key, name);
+        }
+        foreach (var (key, material) in document.SurfaceMaterials) {
+            clone.SurfaceMaterials.Add(key, material);
+        }
+        foreach (var (key, material) in document.WallMaterials) {
+            clone.WallMaterials.Add(key, material);
+        }
         foreach (var (spriteSet, model) in document.SpriteModels) {
             clone.SpriteModels.Add(spriteSet, model);
         }

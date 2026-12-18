@@ -754,7 +754,7 @@
                             Padding="4"
                             DragOver="TextureLibrary_DragOver"
                             Drop="TextureLibrary_Drop"
-                            ToolTip="Drag PNG or BMP images here to add them to the texture library.">
+                            ToolTip="Drag PNG, JPG or BMP images here to add them to the texture library.">
                         <StackPanel>
                             <ListBox ItemsSource="{Binding Textures}"
                                      SelectedItem="{Binding SelectedTexture}"
@@ -784,7 +784,7 @@
                                        FontSize="10"
                                        Foreground="#667085"
                                        TextWrapping="Wrap"
-                                       Text="Drag PNG/BMP images here to add textures, or use the button below." />
+                                       Text="Drag PNG/JPG/BMP images here to add textures, or use the button below." />
                             <Button Margin="0,6,0,0"
                                     HorizontalAlignment="Left"
                                     Padding="10,3"
@@ -792,6 +792,50 @@
                                     Click="AddTexture_Click" />
                         </StackPanel>
                     </Border>
+                    <GroupBox Margin="0,10,0,0" IsEnabled="{Binding CanEditTextureMaterial}">
+                        <GroupBox.Header>
+                            <TextBlock Text="{Binding TextureMaterialTitle}" TextTrimming="CharacterEllipsis" />
+                        </GroupBox.Header>
+                        <StackPanel Margin="4">
+                            <ComboBox ItemsSource="{Binding TextureMaterialKinds}"
+                                      SelectedItem="{Binding TextureMaterialKind}"
+                                      AutomationProperties.Name="Surface material"
+                                      ToolTip="How the OpenGL renderer shades this texture. Procedural adds generated relief; Scanned uses normal and ARM maps." />
+                            <WrapPanel Margin="0,6,0,0"
+                                       Visibility="{Binding IsProceduralTextureMaterial, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Label Content="Roughness" />
+                                <TextBox Text="{Binding TextureRoughness, ValidatesOnExceptions=True}" Width="44" ToolTip="0.07 is glossy, 1 is matte." />
+                                <Label Content="Relief" />
+                                <TextBox Text="{Binding TextureRelief, ValidatesOnExceptions=True}" Width="44" ToolTip="Strength of the relief, from 0 to 2." />
+                                <Label Content="Panels" />
+                                <TextBox Text="{Binding TexturePanels, ValidatesOnExceptions=True}" Width="44" ToolTip="Vertical panels across the wall, from 0 (no joints) to 32." />
+                            </WrapPanel>
+                            <StackPanel Margin="0,6,0,0"
+                                        Visibility="{Binding IsScannedTextureMaterial, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="Normal map (OpenGL orientation)" />
+                                <ComboBox ItemsSource="{Binding TextureChoices}"
+                                          ItemTemplate="{StaticResource TextureChoiceTemplate}"
+                                          SelectedValuePath="Key"
+                                          SelectedValue="{Binding TextureNormalMap}"
+                                          AutomationProperties.Name="Normal map" />
+                                <TextBlock Margin="0,6,0,0" Text="ARM map (occlusion, roughness, metallic)" />
+                                <ComboBox ItemsSource="{Binding TextureChoices}"
+                                          ItemTemplate="{StaticResource TextureChoiceTemplate}"
+                                          SelectedValuePath="Key"
+                                          SelectedValue="{Binding TextureArmMap}"
+                                          AutomationProperties.Name="ARM map" />
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <Label Content="Repeat per cell" />
+                                    <ComboBox ItemsSource="{Binding TextureRepeatChoices}"
+                                              SelectedItem="{Binding TextureRepeat}"
+                                              Width="52"
+                                              AutomationProperties.Name="Repeat per cell" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Margin="0,6,0,0" FontSize="10" Foreground="#667085" TextWrapping="Wrap"
+                                       Text="{Binding TextureMaterialHint}" />
+                        </StackPanel>
+                    </GroupBox>
                     <Separator Margin="0,12,0,0" />
                     <TextBlock Margin="0,12,0,6" FontWeight="SemiBold" Text="Block Palette" />
                     <TextBlock Margin="0,0,0,6" FontSize="10" Text="{Binding BlockSummary}" />
@@ -873,6 +917,33 @@
                     <ComboBox ItemsSource="{Binding SpriteSetFiles}"
                               SelectedItem="{Binding SelectedSpriteSetFile}"
                               Margin="0,0,0,8" />
+                    <GroupBox Margin="0,0,0,8" IsEnabled="{Binding CanEditSpriteModel}">
+                        <GroupBox.Header>
+                            <TextBlock Text="{Binding SpriteModelTitle}" TextTrimming="CharacterEllipsis" />
+                        </GroupBox.Header>
+                        <StackPanel Margin="4">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Import GLB..." Margin="6,0,0,0"
+                                        Command="{Binding ImportSpriteModelCommand}"
+                                        ToolTip="Import a static model made in another program and use it for this sprite set." />
+                                <ComboBox ItemsSource="{Binding SpriteModelChoices}"
+                                          SelectedItem="{Binding SpriteModelAsset, ValidatesOnExceptions=True}"
+                                          AutomationProperties.Name="3D model"
+                                          ToolTip="Models already imported in this world. Leave empty to use the 2D sprite." />
+                            </DockPanel>
+                            <WrapPanel Margin="0,6,0,0"
+                                       Visibility="{Binding HasSpriteModel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Label Content="Height" />
+                                <TextBox Text="{Binding SpriteModelScale, ValidatesOnExceptions=True}" Width="56"
+                                         ToolTip="Model height relative to the scale of each sprite." />
+                                <Label Content="Yaw (°)" />
+                                <TextBox Text="{Binding SpriteModelYawDegrees, ValidatesOnExceptions=True}" Width="56"
+                                         ToolTip="Turns the model so that its front follows the sprite's facing. Use -90 for a glTF model that faces +Z." />
+                            </WrapPanel>
+                            <TextBlock Margin="0,6,0,0" FontSize="10" Foreground="#667085" TextWrapping="Wrap"
+                                       Text="{Binding SpriteModelHint}" />
+                        </StackPanel>
+                    </GroupBox>
                     <ListBox ItemsSource="{Binding SpriteAnimations}"
                              SelectedItem="{Binding SelectedSpriteAnimation}"
                              MaxHeight="96">
@@ -2525,13 +2596,16 @@
                                       DataContext="{Binding ElementName=ModelGrid, Path=SelectedItem}">
                                 <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
                                     <StackPanel Margin="0,6,0,0">
-                                        <WrapPanel ToolTip="Enter texture keys from the palette. Normal and ORM maps are optional.">
+                                        <WrapPanel ToolTip="Enter texture keys from the palette. Normal, ORM and glow maps are optional.">
                                             <Label Content="Base color" />
                                             <TextBox Text="{Binding BaseColorTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
                                             <Label Content="Normal map" />
                                             <TextBox Text="{Binding NormalTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
                                             <Label Content="ORM map" />
                                             <TextBox Text="{Binding MetallicRoughnessTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2" />
+                                            <Label Content="Glow map" />
+                                            <TextBox Text="{Binding EmissiveTexture, ValidatesOnExceptions=True}" Width="38" MaxLength="2"
+                                                     ToolTip="Colors added regardless of the lighting, such as eyes and displays." />
                                         </WrapPanel>
                                         <WrapPanel Margin="0,4,0,0" ToolTip="Factors range from 0 to 1. Changes apply to every instance of this model.">
                                             <Label Content="Metallic" />

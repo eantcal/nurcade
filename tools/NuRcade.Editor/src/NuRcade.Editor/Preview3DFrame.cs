@@ -5,6 +5,15 @@ namespace NuRcade.Editor;
 
 internal static class Preview3DFrame
 {
+    /// <summary>Fits a unit frame around a model, with a minimum size for flat ones.</summary>
+    public static Matrix3D Around(Rect3D bounds)
+    {
+        var matrix = Matrix3D.Identity;
+        matrix.Scale(new Vector3D(Math.Max(0.06, bounds.SizeX), Math.Max(0.06, bounds.SizeY), Math.Max(0.06, bounds.SizeZ)));
+        matrix.Translate(new Vector3D(bounds.X, bounds.Y, bounds.Z));
+        return matrix;
+    }
+
     public static GeometryModel3D Create(Color color, double width, double height, double depth, double thickness)
     {
         var mesh = new MeshGeometry3D();

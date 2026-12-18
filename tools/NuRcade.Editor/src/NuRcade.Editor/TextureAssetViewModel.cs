@@ -14,7 +14,7 @@ public sealed class TextureAssetViewModel
 
     public TextureAsset Asset { get; }
     public string Key => $"0x{Asset.Key:x2}";
-    public string Name => Asset.Name;
+    public string Name => Asset.DisplayName;
     public string Status => Asset.Exists ? "OK" : "Missing";
     public ImageSource? Preview { get; }
 
