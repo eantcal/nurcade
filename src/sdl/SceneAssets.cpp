@@ -62,6 +62,11 @@ SceneAssets::SceneAssets(const std::filesystem::path& worldFile)
     }
 }
 
+std::string SceneAssets::directory() const
+{
+    return m_directory.empty() ? std::string() : (m_directory / "").string();
+}
+
 SceneAssets::ImageKey SceneAssets::imageKey(const std::filesystem::path& file, int width, int height)
 {
     return { file.lexically_normal().string(), width, height };
@@ -157,12 +162,11 @@ LoadedScene SceneAssets::load(const std::string& layerId,
         camera.setAlpha(static_cast<int>(ray) - camera.degHalfVisual());
     }
 
-    const auto directory = m_directory.empty() ? std::string() : (m_directory / "").string();
     const auto loadTexture = [this](const std::string& file, int width, int height) {
         return texture(file, width, height);
     };
     const auto looks = loadSpriteLooks(scene.spriteSets, {
-        .directory = directory,
+        .directory = directory(),
         .firstTextureKey = kFirstSpriteTexture,
         .skipModelImages = true,
         .loadTexture = loadTexture,
@@ -178,7 +182,7 @@ LoadedScene SceneAssets::load(const std::string& layerId,
         }
     }
     arsenal.load(scene, {
-        .directory = directory,
+        .directory = directory(),
         .loadTexture = loadTexture,
         .reportError = [](const std::string& message) { std::cerr << message << '\n'; }
     });

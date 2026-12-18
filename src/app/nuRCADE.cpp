@@ -57,11 +57,15 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "ActorSystem.h"
 #include "Arsenal.h"
 #include "AssetPath.h"
+#include "Checkpoint.h"
 #include "Combat.h"
 #include "EventText.h"
 #include "GuideRoute.h"
+#include "Hud.h"
+#include "GdiHudCanvas.h"
 #include "JsonFields.h"
 #include "Lifts.h"
+#include "Mission.h"
 #include "Pickups.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
@@ -252,34 +256,9 @@ bool g_playerMovingThisFrame = false;
 
 Arsenal g_arsenal;
 PlayerKit g_playerKit;
-std::map<std::string, std::shared_ptr<Texture>> g_keyHudTextures;
+HudImages g_hudImages;
 
 
-
-struct GameCheckpoint {
-	bool valid = false;
-	std::string layerId;
-	double playerX = 0.0;
-	double playerY = 0.0;
-	int playerAlpha = 0;
-	int playerSlope = 0;
-	double playerCenterProj = 0.5;
-	PlayerCombatStats combatStats;
-	PlayerKit kit;
-	SpriteLedger ledger;
-	Arsenal::State weapons;
-};
-
-struct GameCompletionStats {
-	int totalEnemies = 0;
-	int killedEnemies = 0;
-	int totalKeys = 0;
-	int collectedKeys = 0;
-	int totalItems = 0;
-	int acquiredItems = 0;
-	int totalDestructibleProps = 0;
-	int destroyedProps = 0;
-};
 
 struct GuideTips {
 	bool map = false, radar = false, supplies = false, health = false, weapons = false;
@@ -297,14 +276,6 @@ struct Companion {
 	std::optional<WorldMap::Point2d> turn;
 };
 Companion g_companion;
-
-struct MissionObjectiveState {
-	std::map<std::string, std::string> keyLayers;
-	std::vector<std::string> enemyPersistenceKeys;
-	std::vector<std::string> keyPersistenceKeys;
-	std::vector<std::string> itemPersistenceKeys;
-	std::vector<std::string> destructiblePropPersistenceKeys;
-};
 
 struct LeaderboardEntry {
 	std::string name;
@@ -334,26 +305,12 @@ struct CompletionSummaryState {
 	std::vector<LeaderboardEntry> leaderboard;
 };
 
-MissionObjectiveState g_missionObjectives;
+Mission g_mission;
 GameCheckpoint g_autoCheckpoint;
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
 CompletionSummaryState g_completionSummary;
-
-struct GameGoal {
-	std::string layerId;
-	std::string requiredKey;
-	int row = -1;
-	int column = -1;
-	bool configured = false;
-};
-
-struct SavePointPanel {
-	bool visible = false;
-	std::string persistenceKey;
-	std::string stateSignature;
-};
 
 // A project load owns one parsed snapshot. Floor changes reuse its immutable
 // definitions and images, while an explicit reload reads the files again.
@@ -380,8 +337,7 @@ std::string g_currentProjectDir;
 std::string g_activeLayerId;
 Lifts g_lifts;
 // The floor buttons as last drawn, for the mouse.
-std::vector<std::pair<RECT, size_t>> g_liftButtons;
-GameGoal g_gameGoal;
+LiftButtons g_liftButtons;
 std::vector<std::string> g_developerLayerMenuIds;
 HMENU g_developerLayerMenu = nullptr;
 BackgroundMusicPlayer g_backgroundMusicPlayer;
@@ -401,9 +357,7 @@ bool g_guideSpeechEnabled = true;
 bool g_developerMode = false;
 double g_projectionWindowScale = 1.0;
 bool g_projectionWindowFitToScreen = false;
-std::string g_activeSavePointPromptKey;
-SavePointPanel g_savePointPanel;
-std::map<std::string, std::string> g_savedStateSignatureByPoint;
+SavePoints g_savePoints;
 bool g_savePointEnterWasPressed = false;
 bool g_savePointEscapeWasPressed = false;
 // Set when Esc closes an overlay; the rest of that press is ignored until Esc is released.
@@ -412,21 +366,9 @@ ULONGLONG g_lastDoorEffectTimeMs = 0;
 int g_lastDoorEffectRow = -1;
 int g_lastDoorEffectColumn = -1;
 
-struct PlayerStatusHudFrame {
-	double maxHealthPercent = 1.0;
-	std::shared_ptr<Texture> texture;
-};
-
-std::vector<PlayerStatusHudFrame> g_playerStatusHudFrames;
-
 // Teletype event log shown in the bottom panel: a short rolling history of gameplay
 // events (pickups, keys, health, ammo, ...). Newest messages appear at the bottom.
-struct EventLogLine {
-	std::string text;
-	ULONGLONG timeMs = 0;
-};
-
-std::deque<EventLogLine> g_eventLog;
+EventLog g_eventLog;
 
 // Per-frame performance stats (exponentially smoothed), shown as an on-screen
 // FPS / phase breakdown in the HUD. Written each frame by the main loop and
@@ -497,10 +439,7 @@ namespace {
 			return;
 		}
 
-		g_eventLog.push_back(EventLogLine{ source == SpeechSource::Guide ? "Guide: " + text : text, GetTickCount64() });
-		while (g_eventLog.size() > 8) {
-			g_eventLog.pop_front();
-		}
+		addEvent(g_eventLog, source == SpeechSource::Guide ? "Guide: " + text : text, GetTickCount64());
 
 		if (source == SpeechSource::Test || (source == SpeechSource::Guide ? g_guideSpeechEnabled : g_eventSpeechEnabled)) {
 			std::string error;
@@ -1349,197 +1288,6 @@ namespace {
 		}
 	}
 
-	void loadPlayerStatusHudFrames(const std::string& baseDir)
-	{
-		g_playerStatusHudFrames.clear();
-
-		struct FrameSource {
-			double maxHealthPercent = 1.0;
-			const char* name = nullptr;
-		};
-
-		static const FrameSource frames[] = {
-			{ 1.00, "status_100" },
-			{ 0.80, "status_80" },
-			{ 0.60, "status_60" },
-			{ 0.40, "status_40" },
-			{ 0.20, "status_20" },
-			{ 0.05, "status_5" },
-			{ 0.00, "status_0" }
-		};
-
-		for (const auto& frame : frames) {
-			const auto path = firstExistingPath(
-				baseDir,
-				{
-					std::string("hud/player_status/") + frame.name + ".bmp",
-					std::string("hud/player_status/") + frame.name + ".png"
-				});
-			auto texture = loadTextureFromFile(path, 0, 0);
-			if (!texture) {
-				g_playerStatusHudFrames.clear();
-				return;
-			}
-
-			g_playerStatusHudFrames.push_back({ frame.maxHealthPercent, texture });
-		}
-	}
-
-	const Texture* playerStatusHudFrameForHealth(double healthPercent) noexcept
-	{
-		if (g_playerStatusHudFrames.empty()) {
-			return nullptr;
-		}
-
-		static const double thresholds[] = { 0.90, 0.70, 0.50, 0.30, 0.10, 0.0 };
-		size_t index = 0;
-		for (; index < sizeof(thresholds) / sizeof(thresholds[0]); ++index) {
-			if (healthPercent > thresholds[index]) {
-				break;
-			}
-		}
-
-		if (index >= g_playerStatusHudFrames.size()) {
-			index = g_playerStatusHudFrames.size() - 1;
-		}
-
-		return g_playerStatusHudFrames[index].texture.get();
-	}
-
-	void drawTextureOpaque(HDC hdc, const Texture& texture, const RECT& dest) noexcept
-	{
-		if (!hdc || texture.empty() || dest.right <= dest.left || dest.bottom <= dest.top) {
-			return;
-		}
-
-		BITMAPINFO bmpInfo;
-		std::memset(&bmpInfo, 0, sizeof(bmpInfo));
-		bmpInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-		bmpInfo.bmiHeader.biWidth = static_cast<LONG>(texture.width());
-		bmpInfo.bmiHeader.biHeight = -static_cast<LONG>(texture.height());
-		bmpInfo.bmiHeader.biPlanes = 1;
-		bmpInfo.bmiHeader.biBitCount = 32;
-		bmpInfo.bmiHeader.biCompression = BI_RGB;
-
-		const auto previousStretchMode = SetStretchBltMode(hdc, HALFTONE);
-		POINT previousBrushOrigin{};
-		SetBrushOrgEx(hdc, 0, 0, &previousBrushOrigin);
-
-		StretchDIBits(
-			hdc,
-			dest.left,
-			dest.top,
-			dest.right - dest.left,
-			dest.bottom - dest.top,
-			0,
-			0,
-			static_cast<int>(texture.width()),
-			static_cast<int>(texture.height()),
-			texture.pixels(),
-			&bmpInfo,
-			DIB_RGB_COLORS,
-			SRCCOPY);
-
-		SetBrushOrgEx(hdc, previousBrushOrigin.x, previousBrushOrigin.y, nullptr);
-		if (previousStretchMode != 0) {
-			SetStretchBltMode(hdc, previousStretchMode);
-		}
-	}
-
-	RECT fitTextureRect(const Texture& texture, const RECT& bounds) noexcept
-	{
-		const auto boundsWidth = bounds.right - bounds.left;
-		const auto boundsHeight = bounds.bottom - bounds.top;
-		if (texture.empty() || boundsWidth <= 0 || boundsHeight <= 0) {
-			return bounds;
-		}
-
-		const auto scale = (std::min)(
-			static_cast<double>(boundsWidth) / (std::max)(1.0, static_cast<double>(texture.width())),
-			static_cast<double>(boundsHeight) / (std::max)(1.0, static_cast<double>(texture.height())));
-		const auto width = (std::max)(
-			1,
-			static_cast<int>(std::round(static_cast<double>(texture.width()) * scale)));
-		const auto height = (std::max)(
-			1,
-			static_cast<int>(std::round(static_cast<double>(texture.height()) * scale)));
-		const auto left = bounds.left + (boundsWidth - width) / 2;
-		const auto top = bounds.top + (boundsHeight - height) / 2;
-		return RECT{ left, top, left + width, top + height };
-	}
-
-	void drawTextureAlphaOnSolidBackground(
-		HDC hdc,
-		const Texture& texture,
-		const RECT& dest,
-		COLORREF backgroundColor) noexcept
-	{
-		if (!hdc || texture.empty() || dest.right <= dest.left || dest.bottom <= dest.top) {
-			return;
-		}
-
-		const auto destWidth = static_cast<int>(dest.right - dest.left);
-		const auto destHeight = static_cast<int>(dest.bottom - dest.top);
-		std::vector<Texture::Pixel> pixels(
-			static_cast<size_t>(destWidth) * static_cast<size_t>(destHeight));
-
-		const auto backRed = static_cast<int>(GetRValue(backgroundColor));
-		const auto backGreen = static_cast<int>(GetGValue(backgroundColor));
-		const auto backBlue = static_cast<int>(GetBValue(backgroundColor));
-
-		for (int y = 0; y < destHeight; ++y) {
-			const auto sourceY = static_cast<uint32_t>(
-				(static_cast<uint64_t>(y) * texture.height())
-				/ static_cast<uint64_t>((std::max)(1, destHeight)));
-			for (int x = 0; x < destWidth; ++x) {
-				const auto sourceX = static_cast<uint32_t>(
-					(static_cast<uint64_t>(x) * texture.width())
-					/ static_cast<uint64_t>((std::max)(1, destWidth)));
-				const auto source = texture.getPixel(sourceX, sourceY);
-				const auto alpha = texture.hasAlpha()
-					? static_cast<int>((source >> 24) & 0xff)
-					: 255;
-
-				const auto sourceBlue = static_cast<int>(source & 0xff);
-				const auto sourceGreen = static_cast<int>((source >> 8) & 0xff);
-				const auto sourceRed = static_cast<int>((source >> 16) & 0xff);
-
-				const auto invAlpha = 255 - alpha;
-				const auto red = (sourceRed * alpha + backRed * invAlpha) / 255;
-				const auto green = (sourceGreen * alpha + backGreen * invAlpha) / 255;
-				const auto blue = (sourceBlue * alpha + backBlue * invAlpha) / 255;
-				pixels[static_cast<size_t>(x) + static_cast<size_t>(y) * destWidth] =
-					(static_cast<Texture::Pixel>(red) << 16)
-					| (static_cast<Texture::Pixel>(green) << 8)
-					| static_cast<Texture::Pixel>(blue);
-			}
-		}
-
-		BITMAPINFO bmpInfo;
-		std::memset(&bmpInfo, 0, sizeof(bmpInfo));
-		bmpInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-		bmpInfo.bmiHeader.biWidth = destWidth;
-		bmpInfo.bmiHeader.biHeight = -destHeight;
-		bmpInfo.bmiHeader.biPlanes = 1;
-		bmpInfo.bmiHeader.biBitCount = 32;
-		bmpInfo.bmiHeader.biCompression = BI_RGB;
-
-		StretchDIBits(
-			hdc,
-			dest.left,
-			dest.top,
-			destWidth,
-			destHeight,
-			0,
-			0,
-			destWidth,
-			destHeight,
-			pixels.data(),
-			&bmpInfo,
-			DIB_RGB_COLORS,
-			SRCCOPY);
-	}
-
 	void playViewWeaponFireSound(const ViewWeapon& weapon)
 	{
 		if (!g_soundEffectsEnabled || weapon.fireSoundPath().empty()) {
@@ -1817,204 +1565,29 @@ namespace {
 			+ (targetCenter - currentCenter) * kPlayerPropLiftEase);
 	}
 
-	COLORREF colorForKeyId(
-		const std::string& keyId,
-		COLORREF fallback = RGB(255, 238, 120))
+	std::shared_ptr<Texture> loadHudImage(const std::string& file)
 	{
-		const auto lower = lowerCopy(keyId);
-		if (lower.find("green") != std::string::npos) {
-			return RGB(74, 224, 100);
-		}
-
-		if (lower.find("blue") != std::string::npos) {
-			return RGB(78, 158, 255);
-		}
-
-		if (lower.find("red") != std::string::npos) {
-			return RGB(242, 74, 66);
-		}
-
-		if (lower.find("yellow") != std::string::npos) {
-			return RGB(250, 218, 74);
-		}
-
-		return fallback;
+		return fileExists(file) ? loadTextureFromFile(file, 0, 0) : nullptr;
 	}
 
 	const Texture* keyHudTextureForId(const std::string& keyId)
 	{
-		const auto lower = lowerCopy(keyId);
-		if (lower.empty()) {
-			return nullptr;
-		}
-
-		const auto it = g_keyHudTextures.find(lower);
-		if (it != g_keyHudTextures.end()) {
-			return it->second.get();
-		}
-
-		const auto path = firstExistingPath(
-			currentWorldAssetBaseDir(),
-			{
-				"sprites/items/item_key_" + lower + "/256/front.png",
-				"sprites/items/item_key_" + lower + "/128/front.png",
-				"sprites/items/item_" + lower + "_key/256/front.png",
-				"sprites/items/item_" + lower + "_key/128/front.png"
-			});
-		auto texture = loadTextureFromFile(path, 0, 0);
-		auto* result = texture.get();
-		g_keyHudTextures[lower] = std::move(texture);
-		return result;
+		return g_hudImages.key(keyId, currentWorldAssetBaseDir(), loadHudImage);
 	}
 
-	bool isCompletionItem(const RuntimeSpriteInfo& info) noexcept
+	const Texture* currentPortrait()
 	{
-		return isKeyPickup(info)
-			|| !info.pickupWeapon.empty()
-			|| isComputerPickup(info)
-			|| isAmmoPickup(info)
-			|| isMedikitPickup(info);
+		return g_hudImages.portrait(g_playerLife.stats.health / maxDouble(1.0, g_playerLife.stats.maxHealth));
 	}
 
-	bool isCompletionEnemy(const SpriteActor& actor) noexcept
+	MinimapView currentMinimapView()
 	{
-		return actor.maxHealth > 0.0 && actor.chasePlayer;
+		return { *theWorldMap, *g_player, g_sceneSprites, g_combat, g_playerKit, g_lifts, g_activeLayerId };
 	}
 
-	bool isActorSpriteIndex(size_t spriteIndex) noexcept
+	GameProgress currentProgress()
 	{
-		return std::any_of(
-			g_combat.actors.begin(),
-			g_combat.actors.end(),
-			[spriteIndex](const SpriteActor& actor) {
-				return actor.spriteIndex == spriteIndex;
-			});
-	}
-
-	bool vectorContainsString(
-		const std::vector<std::string>& values,
-		const std::string& value) noexcept
-	{
-		return std::find(values.begin(), values.end(), value) != values.end();
-	}
-
-	bool missionEnemyKilled(const std::string& persistenceKey) noexcept
-	{
-		for (const auto& actor : g_combat.actors) {
-			if (actor.persistenceKey != persistenceKey) {
-				continue;
-			}
-
-			return actor.dead || actor.health <= 0.0;
-		}
-
-		const auto state = g_combat.ledger.actors.find(persistenceKey);
-		return state != g_combat.ledger.actors.end()
-			&& state->second.dead;
-	}
-
-	bool missionKeyCollected(const std::string& persistenceKey) noexcept
-	{
-		for (const auto& info : g_combat.props) {
-			if (info.persistenceKey == persistenceKey) {
-				return info.consumed;
-			}
-		}
-
-		const auto state = g_combat.ledger.consumed.find(persistenceKey);
-		return state != g_combat.ledger.consumed.end()
-			&& state->second;
-	}
-
-	bool missionPropDestroyed(const std::string& persistenceKey) noexcept
-	{
-		const auto state = g_combat.ledger.exploded.find(persistenceKey);
-		return state != g_combat.ledger.exploded.end() && state->second;
-	}
-
-	GameCompletionStats currentCompletionStats() noexcept
-	{
-		GameCompletionStats stats;
-
-		if (!g_missionObjectives.enemyPersistenceKeys.empty()
-			|| !g_missionObjectives.keyPersistenceKeys.empty()
-			|| !g_missionObjectives.itemPersistenceKeys.empty()
-			|| !g_missionObjectives.destructiblePropPersistenceKeys.empty()) {
-			stats.totalEnemies =
-				static_cast<int>(g_missionObjectives.enemyPersistenceKeys.size());
-			stats.totalKeys =
-				static_cast<int>(g_missionObjectives.keyPersistenceKeys.size());
-			stats.totalItems =
-				static_cast<int>(g_missionObjectives.itemPersistenceKeys.size());
-			stats.totalDestructibleProps = static_cast<int>(
-				g_missionObjectives.destructiblePropPersistenceKeys.size());
-
-			for (const auto& key : g_missionObjectives.enemyPersistenceKeys) {
-				if (missionEnemyKilled(key)) {
-					++stats.killedEnemies;
-				}
-			}
-
-			for (const auto& key : g_missionObjectives.keyPersistenceKeys) {
-				if (missionKeyCollected(key)) {
-					++stats.collectedKeys;
-				}
-			}
-
-			for (const auto& key : g_missionObjectives.itemPersistenceKeys) {
-				if (missionKeyCollected(key)) {
-					++stats.acquiredItems;
-				}
-			}
-
-			for (const auto& key : g_missionObjectives.destructiblePropPersistenceKeys) {
-				if (missionPropDestroyed(key)) {
-					++stats.destroyedProps;
-				}
-			}
-
-			return stats;
-		}
-
-		for (const auto& actor : g_combat.actors) {
-			if (!isCompletionEnemy(actor)) {
-				continue;
-			}
-
-			++stats.totalEnemies;
-			if (actor.dead || actor.health <= 0.0) {
-				++stats.killedEnemies;
-			}
-		}
-
-		for (const auto& info : g_combat.props) {
-			if (isCompletionItem(info)) {
-				++stats.totalItems;
-				if (info.consumed) {
-					++stats.acquiredItems;
-				}
-			}
-
-			if (info.breakable()
-				&& !isCompletionItem(info)
-				&& !isActorSpriteIndex(info.spriteIndex)) {
-				++stats.totalDestructibleProps;
-				if (info.consumed) {
-					++stats.destroyedProps;
-				}
-			}
-
-			if (!isKeyPickup(info)) {
-				continue;
-			}
-
-			++stats.totalKeys;
-			if (info.consumed) {
-				++stats.collectedKeys;
-			}
-		}
-
-		return stats;
+		return { *g_player, *theWorldMap, g_sceneSprites, g_combat, g_playerLife, g_playerKit, g_arsenal };
 	}
 
 	int completionPercent(int done, int total) noexcept
@@ -2037,24 +1610,7 @@ namespace {
 			return;
 		}
 
-		g_combat.syncActorStates(g_sceneSprites);
-		g_combat.syncPropStates();
-
-		const auto& player = *g_player;
-		GameCheckpoint checkpoint;
-		checkpoint.valid = true;
-		checkpoint.layerId = g_activeLayerId;
-		checkpoint.playerX = static_cast<double>(player.getX());
-		checkpoint.playerY = static_cast<double>(player.getY());
-		checkpoint.playerAlpha = player.getAlpha();
-		checkpoint.playerSlope = player.getSlope();
-		checkpoint.playerCenterProj = player.getCenterProj();
-		checkpoint.combatStats = g_playerLife.stats;
-		checkpoint.kit = g_playerKit;
-		checkpoint.ledger = g_combat.ledger;
-		checkpoint.weapons = g_arsenal.state();
-
-		g_autoCheckpoint = std::move(checkpoint);
+		g_autoCheckpoint = GameCheckpoint::take(g_activeLayerId, currentProgress());
 		if (announce) {
 			pushEventMessage("Recovery data secured");
 		}
@@ -2146,7 +1702,7 @@ namespace {
 		g_completionSummary = {};
 		auto& summary = g_completionSummary;
 		summary.active = true;
-		summary.stats = currentCompletionStats();
+		summary.stats = g_mission.stats(g_combat);
 		summary.completionSeconds = g_missionElapsedSeconds;
 		summary.enemyPoints = summary.stats.killedEnemies * 500;
 		summary.itemPoints = summary.stats.acquiredItems * 100;
@@ -2264,66 +1820,6 @@ namespace {
 		return text;
 	}
 
-	void applyCheckpointToCurrentScene(const GameCheckpoint& checkpoint) noexcept
-	{
-		if (!g_player) {
-			return;
-		}
-
-		auto& player = *g_player;
-		player.setPos({ checkpoint.playerX, checkpoint.playerY });
-		player.setAlpha(checkpoint.playerAlpha);
-		player.setSlope(checkpoint.playerSlope);
-		player.setCenterProj(checkpoint.playerCenterProj);
-
-		g_playerLife.stats = checkpoint.combatStats;
-		g_playerKit = checkpoint.kit;
-		g_combat.ledger = checkpoint.ledger;
-		syncWorldDoorKeyring();
-
-		for (auto& info : g_combat.props) {
-			const auto consumed =
-				g_combat.ledger.consumed.find(info.persistenceKey);
-			const auto exploded =
-				g_combat.ledger.exploded.find(info.persistenceKey);
-			const auto health =
-				g_combat.ledger.propHealth.find(info.persistenceKey);
-
-			info.consumed = consumed != g_combat.ledger.consumed.end()
-				&& consumed->second;
-			if (health != g_combat.ledger.propHealth.end()) {
-				info.explosiveHealth = clampDouble(
-					health->second,
-					0.0,
-					maxDouble(1.0, info.explosiveHitPoints));
-			}
-			info.explosionActive = false;
-
-			if (auto* sprite = g_sceneSprites.get(info.spriteIndex)) {
-				sprite->visible = !info.consumed && info.spriteIndex != g_companion.index;
-			}
-			if (auto* explosion = g_sceneSprites.get(info.explosionSpriteIndex)) {
-				explosion->visible = false;
-			}
-			if (auto* destroyed = g_sceneSprites.get(info.destroyedSpriteIndex)) {
-				destroyed->visible =
-					exploded != g_combat.ledger.exploded.end()
-					&& exploded->second;
-				destroyed->modelTimeSeconds = std::numeric_limits<double>::infinity();
-			}
-		}
-
-		for (auto& actor : g_combat.actors) {
-			const auto state = g_combat.ledger.actors.find(actor.persistenceKey);
-			auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-			if (state != g_combat.ledger.actors.end() && sprite != nullptr) {
-				g_combat.applyActorState(actor, *sprite, state->second);
-			}
-		}
-
-		g_arsenal.restore(checkpoint.weapons);
-	}
-
 	void restoreAutoCheckpoint() noexcept
 	{
 		if (!g_autoCheckpoint.valid || !g_player) {
@@ -2342,7 +1838,7 @@ namespace {
 			}
 		}
 
-		applyCheckpointToCurrentScene(g_autoCheckpoint);
+		g_autoCheckpoint.restore(currentProgress(), g_companion.index);
 		g_playerLife.stats.health = clampDouble(
 			g_playerLife.stats.health,
 			1.0,
@@ -2378,22 +1874,22 @@ namespace {
 
 	void updateGameCompletionState() noexcept
 	{
-		if (g_gameCompleted || !g_gameGoal.configured
+		if (g_gameCompleted || !g_mission.goal().configured
 			|| !g_player || !theWorldMap
-			|| g_activeLayerId != g_gameGoal.layerId) {
+			|| g_activeLayerId != g_mission.goal().layerId) {
 			return;
 		}
 
-		if (!g_gameGoal.requiredKey.empty()
-			&& !g_playerKit.hasKey(g_gameGoal.requiredKey)) {
+		if (!g_mission.goal().requiredKey.empty()
+			&& !g_playerKit.hasKey(g_mission.goal().requiredKey)) {
 			return;
 		}
 
 		const auto& player = *g_player;
 		const auto playerRow = player.getRow(theWorldMap->getCellDy());
 		const auto playerColumn = player.getCol(theWorldMap->getCellDx());
-		if (playerRow != g_gameGoal.row
-			|| playerColumn != g_gameGoal.column) {
+		if (playerRow != g_mission.goal().row
+			|| playerColumn != g_mission.goal().column) {
 			return;
 		}
 
@@ -2405,54 +1901,22 @@ namespace {
 		}
 	}
 
-	std::string essentialSaveStateSignature()
-	{
-		auto keys = g_playerKit.keys;
-		std::sort(keys.begin(), keys.end());
-		std::string signature = "keys:";
-		for (const auto& key : keys) {
-			signature += key + ",";
-		}
-
-		signature += g_playerKit.mapUnlocked ? "|map:1" : "|map:0";
-		signature += g_playerKit.mapShowsActors ? "|actors:1" : "|actors:0";
-		signature += g_playerKit.mapShowsSupplies ? "|supplies:1" : "|supplies:0";
-		const auto completion = currentCompletionStats();
-		signature += "|kills:" + std::to_string(completion.killedEnemies);
-		signature += "|weapons:";
-		for (const auto& weapon : g_arsenal.entries()) {
-			if (weapon.unlocked) {
-				signature += lowerCopy(weapon.file) + ",";
-			}
-		}
-		return signature;
-	}
-
-	void hideSavePointPanel() noexcept
-	{
-		g_savePointPanel.visible = false;
-		g_savePointEnterWasPressed = false;
-		g_savePointEscapeWasPressed = false;
-	}
-
 	void updateSavePointPanelInput()
 	{
-		if (!g_savePointPanel.visible) {
+		if (!g_savePoints.panel().visible) {
 			return;
 		}
 
 		const bool enterPressed = pollKey(VK_RETURN);
 		const bool escapePressed = pollKey(VK_ESCAPE);
 		if (escapePressed && !g_savePointEscapeWasPressed) {
-			hideSavePointPanel();
+			g_savePoints.cancel();
 			g_escapeConsumedByOverlay = true;
 			pushEventMessage("Recovery cancelled");
 		}
 		else if (enterPressed && !g_savePointEnterWasPressed) {
 			saveAutoCheckpoint(true);
-			g_savedStateSignatureByPoint[g_savePointPanel.persistenceKey] =
-				g_savePointPanel.stateSignature;
-			hideSavePointPanel();
+			g_savePoints.confirm();
 		}
 
 		g_savePointEnterWasPressed = enterPressed;
@@ -2467,53 +1931,14 @@ namespace {
 			return;
 		}
 
-		const auto& player = *g_player;
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		const RuntimeSpriteInfo* nearby = nullptr;
-		for (const auto& info : g_combat.props) {
-			if (!info.savePoint || info.consumed) {
-				continue;
-			}
-
-			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - static_cast<double>(player.getX());
-			const auto dy = sprite->y - static_cast<double>(player.getY());
-			if (std::sqrt(dx * dx + dy * dy) <= cellSize * 0.7) {
-				nearby = &info;
-				break;
-			}
+		if (g_savePoints.update(*g_player, *theWorldMap, g_sceneSprites, g_combat,
+			g_playerKit, g_arsenal, g_mission.stats(g_combat).killedEnemies)) {
+			pushEventMessage("Recovery station ready");
 		}
-
-		if (nearby == nullptr) {
-			g_activeSavePointPromptKey.clear();
-			hideSavePointPanel();
-			return;
+		if (!g_savePoints.panel().visible) {
+			g_savePointEnterWasPressed = false;
+			g_savePointEscapeWasPressed = false;
 		}
-
-		const auto signature = essentialSaveStateSignature();
-		const auto saved = g_savedStateSignatureByPoint.find(nearby->persistenceKey);
-		if (saved != g_savedStateSignatureByPoint.end()
-			&& saved->second == signature) {
-			hideSavePointPanel();
-			return;
-		}
-
-		if (nearby->persistenceKey == g_activeSavePointPromptKey
-			&& g_savePointPanel.stateSignature == signature) {
-			return;
-		}
-
-		g_activeSavePointPromptKey = nearby->persistenceKey;
-		g_savePointPanel.visible = true;
-		g_savePointPanel.persistenceKey = nearby->persistenceKey;
-		g_savePointPanel.stateSignature = signature;
-		pushEventMessage("Recovery station ready");
 	}
 
 	void updatePlayerPickups()
@@ -2567,366 +1992,19 @@ namespace {
 				/ static_cast<double>(player.deg360()))) % 360;
 	}
 
-	bool cellLooksBlocking(int row, int column, Cell cell) noexcept
+	HudRect toHudRect(const RECT& rect) noexcept
 	{
-		if (!theWorldMap) {
-			return false;
-		}
-
-		const auto* block = theWorldMap->blockAtCell(row, column);
-		if (block != nullptr) {
-			return block->hasAnyCollidingSpan || block->hasAnySolidSpan;
-		}
-
-		return MapCell::hasSolidWall(cell);
+		return { rect.left, rect.top, rect.right, rect.bottom };
 	}
 
-	bool cellLooksTransparent(int row, int column, Cell cell) noexcept
+	// The panels that wait for an answer.
+	void drawHudPanels(HDC hdc, const RECT& viewport)
 	{
-		if (!theWorldMap) {
-			return false;
+		GdiHudCanvas canvas(hdc);
+		g_liftButtons = drawLiftPanel(canvas, toHudRect(viewport), g_lifts, g_playerKit, g_activeLayerId);
+		if (g_savePoints.panel().visible) {
+			drawSavePointPanel(canvas, toHudRect(viewport));
 		}
-
-		const auto* block = theWorldMap->blockAtCell(row, column);
-		if (block != nullptr) {
-			return block->hasAnyTransparentSpan;
-		}
-
-		return MapCell::hasTransparentWall(cell);
-	}
-
-	bool isLayerTransitionCell(int row, int column) noexcept
-	{
-		return theWorldMap && g_lifts.startsAt(g_activeLayerId, *theWorldMap, row, column);
-	}
-
-	void drawMinimapDoorMarker(
-		HDC hdc,
-		const RECT& cellRect,
-		double openAmount,
-		const std::string& requiredKey)
-	{
-		const auto width = static_cast<int>(cellRect.right - cellRect.left);
-		const auto height = static_cast<int>(cellRect.bottom - cellRect.top);
-		const auto minSize = (std::min)(width, height);
-		if (minSize < 3) {
-			return;
-		}
-
-		const auto inset = minSize >= 6 ? 1 : 0;
-		const auto color = !requiredKey.empty()
-			? colorForKeyId(requiredKey)
-			: (openAmount >= 0.75
-				? RGB(80, 212, 150)
-				: (openAmount > 0.02
-					? RGB(245, 190, 70)
-					: RGB(236, 112, 54)));
-		RECT marker{
-			cellRect.left + inset,
-			cellRect.top + inset,
-			cellRect.right - inset,
-			cellRect.bottom - inset
-		};
-		fillRect(hdc, marker, color);
-
-		if (requiredKey.empty() || minSize < 8) {
-			return;
-		}
-
-		const auto cx = (cellRect.left + cellRect.right) / 2;
-		const auto cy = (cellRect.top + cellRect.bottom) / 2;
-		const auto keyRadius = (std::max)(2, minSize / 6);
-		PenHandle keyPen(CreatePen(PS_SOLID, (std::max)(1, minSize / 9), RGB(24, 24, 20)));
-		if (!keyPen) {
-			return;
-		}
-
-		SelectObjectScope penSelect(hdc, keyPen.get());
-		SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-		Ellipse(
-			hdc,
-			cx - keyRadius - 2,
-			cy - keyRadius,
-			cx + keyRadius - 1,
-			cy + keyRadius + 1);
-		MoveToEx(hdc, cx + keyRadius - 1, cy, nullptr);
-		LineTo(hdc, cx + keyRadius + 4, cy);
-		LineTo(hdc, cx + keyRadius + 4, cy + 3);
-	}
-
-	void drawMinimapElevatorMarker(
-		HDC hdc,
-		const RECT& cellRect) noexcept
-	{
-		const auto width = static_cast<int>(cellRect.right - cellRect.left);
-		const auto height = static_cast<int>(cellRect.bottom - cellRect.top);
-		const auto minSize = (std::min)(width, height);
-		if (minSize < 5) {
-			return;
-		}
-
-		const auto radius = (std::max)(2, minSize / 3);
-		const auto cx = (cellRect.left + cellRect.right) / 2;
-		const auto cy = (cellRect.top + cellRect.bottom) / 2;
-		BrushHandle liftBrush(CreateSolidBrush(RGB(120, 86, 214)));
-		PenHandle liftPen(CreatePen(PS_SOLID, 1, RGB(245, 225, 120)));
-		if (liftBrush && liftPen) {
-			SelectObjectScope brushSelect(hdc, liftBrush.get());
-			SelectObjectScope penSelect(hdc, liftPen.get());
-			Ellipse(
-				hdc,
-				cx - radius,
-				cy - radius,
-				cx + radius + 1,
-				cy + radius + 1);
-		}
-
-		if (minSize >= 13) {
-			drawTextLine(hdc, cx - 4, cy - 7, "L", RGB(255, 245, 180));
-		}
-	}
-
-	void drawRuntimeMinimap(
-		HDC hdc,
-		int left,
-		int top,
-		int size) noexcept
-	{
-		if (!theWorldMap || !g_player) {
-			return;
-		}
-
-		const auto rows = theWorldMap->getRowCount();
-		const auto cols = theWorldMap->getColCount();
-		if (rows <= 0 || cols <= 0) {
-			return;
-		}
-
-		RECT frame{ left, top, left + size, top + size };
-		fillRect(hdc, frame, RGB(10, 12, 14));
-
-		const auto cellSize = maxDouble(
-			1.0,
-			(std::min)(
-				static_cast<double>(size) / static_cast<double>(cols),
-				static_cast<double>(size) / static_cast<double>(rows)));
-		const auto mapWidth = static_cast<int>(std::round(cellSize * cols));
-		const auto mapHeight = static_cast<int>(std::round(cellSize * rows));
-		const auto mapLeft = left + (size - mapWidth) / 2;
-		const auto mapTop = top + (size - mapHeight) / 2;
-
-		for (int row = 0; row < rows; ++row) {
-			for (int col = 0; col < cols; ++col) {
-				const auto cell = (*theWorldMap)[static_cast<uint32_t>(row)]
-					[static_cast<uint32_t>(col)];
-				const auto x0 = mapLeft + static_cast<int>(std::floor(col * cellSize));
-				const auto y0 = mapTop + static_cast<int>(std::floor(row * cellSize));
-				const auto x1 = mapLeft + static_cast<int>(std::ceil((col + 1) * cellSize));
-				const auto y1 = mapTop + static_cast<int>(std::ceil((row + 1) * cellSize));
-
-				const auto color = cellLooksBlocking(row, col, cell)
-					? RGB(64, 64, 64)
-					: (cellLooksTransparent(row, col, cell)
-						? RGB(155, 180, 188)
-						: RGB(178, 188, 172));
-
-				RECT cellRect{ x0, y0, x1, y1 };
-				fillRect(hdc, cellRect, color);
-
-				const auto* block = theWorldMap->blockAtCell(row, col);
-				if (block != nullptr && block->door.enabled) {
-					drawMinimapDoorMarker(
-						hdc,
-						cellRect,
-						theWorldMap->doorOpenAmountAt(row, col),
-						block->door.requiredKey);
-				}
-
-				if (isLayerTransitionCell(row, col)) {
-					drawMinimapElevatorMarker(hdc, cellRect);
-				}
-			}
-		}
-
-		PenHandle borderPen(CreatePen(PS_SOLID, 1, RGB(230, 210, 150)));
-		if (borderPen) {
-			SelectObjectScope borderSelect(hdc, borderPen.get());
-			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-			Rectangle(hdc, left, top, left + size, top + size);
-		}
-
-		drawTextLine(hdc, left + size / 2 - 4, top + 3, "N", RGB(255, 225, 120));
-		drawTextLine(hdc, left + size / 2 - 4, top + size - 15, "S", RGB(255, 225, 120));
-		drawTextLine(hdc, left + 4, top + size / 2 - 7, "W", RGB(255, 225, 120));
-		drawTextLine(hdc, left + size - 12, top + size / 2 - 7, "E", RGB(255, 225, 120));
-
-		const auto& player = *g_player;
-		const auto worldToMapX = [=](double x) {
-			return mapLeft
-				+ static_cast<int>(std::round(
-					x / maxDouble(1.0, static_cast<double>(theWorldMap->getMaxX()))
-					* static_cast<double>(mapWidth)));
-			};
-		const auto worldToMapY = [=](double y) {
-			return mapTop
-				+ static_cast<int>(std::round(
-					y / maxDouble(1.0, static_cast<double>(theWorldMap->getMaxY()))
-					* static_cast<double>(mapHeight)));
-			};
-
-		if (g_playerKit.mapShowsActors) {
-			BrushHandle actorBrush(CreateSolidBrush(RGB(255, 118, 36)));
-			PenHandle actorPen(CreatePen(PS_SOLID, 1, RGB(40, 8, 0)));
-			if (actorBrush && actorPen) {
-				SelectObjectScope brushSelect(hdc, actorBrush.get());
-				SelectObjectScope penSelect(hdc, actorPen.get());
-				for (const auto& actor : g_combat.actors) {
-					if (actor.dead
-						|| (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
-						continue;
-					}
-
-					const auto* sprite = g_sceneSprites.get(actor.spriteIndex);
-					if (sprite == nullptr || !sprite->visible) {
-						continue;
-					}
-
-					const auto ax = worldToMapX(sprite->x);
-					const auto ay = worldToMapY(sprite->y);
-					Ellipse(hdc, ax - 3, ay - 3, ax + 4, ay + 4);
-				}
-			}
-
-			for (const auto& info : g_combat.props) {
-				const bool health = g_playerKit.mapShowsSupplies && isMedikitPickup(info);
-				const bool weapon = g_playerKit.mapShowsSupplies && !info.pickupWeapon.empty();
-				if (info.consumed || (!health && !weapon && !isKeyPickup(info))) {
-					continue;
-				}
-
-				const auto* sprite = g_sceneSprites.get(info.spriteIndex);
-				if (sprite == nullptr || !sprite->visible) {
-					continue;
-				}
-
-				const auto color = health ? RGB(64, 255, 126) : weapon ? RGB(58, 223, 255) : colorForKeyId(info.keyId);
-				BrushHandle keyBrush(CreateSolidBrush(color));
-				PenHandle keyPen(CreatePen(PS_SOLID, 1, RGB(25, 25, 20)));
-				if (!keyBrush || !keyPen) {
-					continue;
-				}
-
-				const auto kx = worldToMapX(sprite->x);
-				const auto ky = worldToMapY(sprite->y);
-				POINT diamond[] = {
-					{ kx, ky - 5 },
-					{ kx + 5, ky },
-					{ kx, ky + 5 },
-					{ kx - 5, ky }
-				};
-				SelectObjectScope brushSelect(hdc, keyBrush.get());
-				SelectObjectScope penSelect(hdc, keyPen.get());
-				if (health) {
-					POINT cross[] = {
-						{ kx-2, ky-5 }, { kx+2, ky-5 }, { kx+2, ky-2 }, { kx+5, ky-2 },
-						{ kx+5, ky+2 }, { kx+2, ky+2 }, { kx+2, ky+5 }, { kx-2, ky+5 },
-						{ kx-2, ky+2 }, { kx-5, ky+2 }, { kx-5, ky-2 }, { kx-2, ky-2 }
-					};
-					Polygon(hdc, cross, 12);
-				}
-				else if (weapon) {
-					POINT triangle[] = { { kx, ky-5 }, { kx+5, ky+4 }, { kx-5, ky+4 } };
-					Polygon(hdc, triangle, 3);
-				}
-				else {
-					Polygon(hdc, diamond, 4);
-				}
-			}
-		}
-
-		const auto px = worldToMapX(static_cast<double>(player.getX()));
-		const auto py = worldToMapY(static_cast<double>(player.getY()));
-
-		BrushHandle playerBrush(CreateSolidBrush(RGB(240, 48, 48)));
-		if (playerBrush) {
-			SelectObjectScope brushSelect(hdc, playerBrush.get());
-			Ellipse(hdc, px - 4, py - 4, px + 5, py + 5);
-		}
-
-		const auto headingRadians = rayToRadians(
-			player,
-			normalizeRay(player.getAlpha() + player.degHalfVisual(), player));
-		PenHandle headingPen(CreatePen(PS_SOLID, 2, RGB(255, 235, 80)));
-		if (headingPen) {
-			SelectObjectScope penSelect(hdc, headingPen.get());
-			MoveToEx(hdc, px, py, nullptr);
-			LineTo(
-				hdc,
-				px + static_cast<int>(std::round(std::cos(headingRadians) * 15.0)),
-				py + static_cast<int>(std::round(std::sin(headingRadians) * 15.0)));
-		}
-	}
-
-	void drawHudIconSlot(
-		HDC hdc,
-		const RECT& slot,
-		COLORREF borderColor,
-		bool emphasized) noexcept
-	{
-		fillRect(hdc, slot, RGB(18, 21, 26));
-
-		PenHandle borderPen(CreatePen(PS_SOLID, emphasized ? 2 : 1, borderColor));
-		if (borderPen) {
-			SelectObjectScope penSelect(hdc, borderPen.get());
-			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-			Rectangle(hdc, slot.left, slot.top, slot.right, slot.bottom);
-		}
-	}
-
-	void drawHudTextureIcon(
-		HDC hdc,
-		const Texture& texture,
-		const RECT& slot) noexcept
-	{
-		RECT imageBounds{
-			slot.left + 4,
-			slot.top + 4,
-			slot.right - 4,
-			slot.bottom - 4
-		};
-		const auto fitted = fitTextureRect(texture, imageBounds);
-		drawTextureAlphaOnSolidBackground(hdc, texture, fitted, RGB(18, 21, 26));
-	}
-
-	void drawHudKeyFallbackIcon(
-		HDC hdc,
-		const RECT& slot,
-		COLORREF color) noexcept
-	{
-		const auto slotHeight = static_cast<int>(slot.bottom - slot.top);
-		const auto centerY = slot.top + slotHeight / 2;
-		const auto ringSize = (std::min)(10, slotHeight / 3);
-		RECT ring{
-			slot.left + 7,
-			centerY - ringSize / 2,
-			slot.left + 7 + ringSize,
-			centerY + ringSize / 2
-		};
-
-		BrushHandle brush(CreateSolidBrush(color));
-		PenHandle pen(CreatePen(PS_SOLID, 2, RGB(20, 20, 18)));
-		if (!brush || !pen) {
-			return;
-		}
-
-		SelectObjectScope brushSelect(hdc, brush.get());
-		SelectObjectScope penSelect(hdc, pen.get());
-		Ellipse(hdc, ring.left, ring.top, ring.right, ring.bottom);
-		MoveToEx(hdc, ring.right, centerY, nullptr);
-		LineTo(hdc, slot.right - 8, centerY);
-		LineTo(hdc, slot.right - 8, centerY + 6);
-		MoveToEx(hdc, slot.right - 13, centerY, nullptr);
-		LineTo(hdc, slot.right - 13, centerY + 5);
 	}
 
 	void drawHudInventoryIcons(
@@ -2941,8 +2019,9 @@ namespace {
 
 		const auto muted = RGB(126, 132, 142);
 		const auto label = RGB(255, 220, 88);
-		const auto normalBorder = RGB(76, 84, 96);
-		const auto activeBorder = RGB(255, 205, 82);
+		constexpr auto kNormalBorder = hudRgb(76, 84, 96);
+		constexpr auto kActiveBorder = hudRgb(255, 205, 82);
+		GdiHudCanvas canvas(hdc);
 
 		drawTextLine(hdc, contentLeft, cursorY, "KEYS", label);
 		if (g_playerKit.keys.empty()) {
@@ -2961,13 +2040,7 @@ namespace {
 				}
 
 				RECT slot{ x, y, x + slotSize, y + slotSize };
-				drawHudIconSlot(hdc, slot, colorForKeyId(keyId), false);
-				if (const auto* texture = keyHudTextureForId(keyId)) {
-					drawHudTextureIcon(hdc, *texture, slot);
-				}
-				else {
-					drawHudKeyFallbackIcon(hdc, slot, colorForKeyId(keyId));
-				}
+				drawHudKey(canvas, toHudRect(slot), keyId, keyHudTextureForId(keyId));
 				x += slotSize + gap;
 			}
 			cursorY = y + slotSize + 12;
@@ -3000,14 +2073,10 @@ namespace {
 				weaponX + weaponSlotWidth,
 				weaponY + weaponSlotHeight
 			};
-			drawHudIconSlot(
-				hdc,
-				slot,
-				active ? activeBorder : normalBorder,
-				active);
+			drawHudSlot(canvas, toHudRect(slot), active ? kActiveBorder : kNormalBorder, active);
 
 			if (const auto* texture = runtimeWeapon.weapon.idleFrame()) {
-				drawHudTextureIcon(hdc, *texture, slot);
+				drawHudSlotImage(canvas, toHudRect(slot), *texture);
 			}
 
 			drawTextLine(
@@ -3054,11 +2123,11 @@ namespace {
 		}
 
 		// In the coastal facility, green unlocks the lab, red the library, blue the vault.
-		std::string destination = g_gameGoal.layerId;
+		std::string destination = g_mission.goal().layerId;
 		std::string key;
 		for (const auto* color : { "green", "red", "blue" }) {
-			const auto found = g_missionObjectives.keyLayers.find(color);
-			if (found != g_missionObjectives.keyLayers.end() && !g_playerKit.hasKey(color)) {
+			const auto found = g_mission.keyLayers().find(color);
+			if (found != g_mission.keyLayers().end() && !g_playerKit.hasKey(color)) {
 				key = color;
 				destination = found->second;
 				break;
@@ -3066,7 +2135,7 @@ namespace {
 		}
 		if (destination == g_activeLayerId) {
 			if (key.empty()) {
-				return GuideTarget{ center(g_gameGoal.column, g_gameGoal.row), "Reach the vault",
+				return GuideTarget{ center(g_mission.goal().column, g_mission.goal().row), "Reach the vault",
 					"We made it. Follow me to the vault." };
 			}
 			for (const auto& item : g_combat.props) {
@@ -3398,114 +2467,6 @@ namespace {
 		return angle > 0 ? "Turn right" : "Turn left";
 	}
 
-	void drawElevatorSelectionPanel(
-		HDC hdc,
-		const RECT& viewport) noexcept
-	{
-		g_liftButtons.clear();
-		const auto& panelState = g_lifts.panel();
-		const auto& layerOrder = g_lifts.layerOrder();
-		if (!hdc || !panelState.visible
-			|| layerOrder.empty()
-			|| viewport.right - viewport.left < 240
-			|| viewport.bottom - viewport.top < 180) {
-			return;
-		}
-
-		static FontHandle promptFont(CreateFontA(
-			-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-			ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-			CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-		SelectObjectScope promptFontSelect(hdc, promptFont.get());
-		const auto viewportWidth = static_cast<int>(viewport.right - viewport.left);
-		const auto viewportHeight = static_cast<int>(viewport.bottom - viewport.top);
-		const auto panelWidth = (std::min)(560, static_cast<int>(viewportWidth - 48));
-		constexpr int rowHeight = 29;
-		constexpr int chromeHeight = 84;
-		const auto visible = (std::min)(layerOrder.size(), static_cast<size_t>((viewportHeight - chromeHeight - 12) / rowHeight));
-		const auto first = (std::min)(panelState.selectedIndex, layerOrder.size() - visible);
-		const auto panelHeight = chromeHeight + static_cast<int>(visible) * rowHeight;
-		RECT panel{
-			viewport.left + (viewportWidth - panelWidth) / 2,
-			viewport.top + (viewportHeight - panelHeight) / 2,
-			viewport.left + (viewportWidth + panelWidth) / 2,
-			viewport.top + (viewportHeight + panelHeight) / 2
-		};
-		fillRect(hdc, panel, RGB(18, 22, 30));
-		PenHandle borderPen(CreatePen(PS_SOLID, 1, RGB(120, 86, 214)));
-		if (borderPen) {
-			SelectObjectScope penSelect(hdc, borderPen.get());
-			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-			Rectangle(hdc, panel.left, panel.top, panel.right, panel.bottom);
-		}
-
-		drawTextLine(hdc, panel.left + 18, panel.top + 12, "ELEVATOR", RGB(255, 220, 88));
-		auto y = panel.top + 45;
-		for (size_t option = first; option < first + visible; ++option) {
-			const auto& layerId = layerOrder[option];
-			const bool current = layerId == g_activeLayerId;
-			const bool selected = option == panelState.selectedIndex;
-			const auto* transition = g_lifts.routeTo(layerId, g_playerKit);
-			const bool locked = transition && !g_playerKit.opens(transition->requiredKey);
-			const RECT button{ panel.left + 10, y, panel.right - 10, y + rowHeight - 3 };
-			g_liftButtons.emplace_back(button, option);
-			fillRect(hdc, button, selected ? RGB(54, 43, 92) : RGB(32, 38, 49));
-			const auto suffix = current ? "  [Current floor]" :
-				(!transition ? "  [No direct route]" : (locked ? "  [" + transition->requiredKey + " key]" : ""));
-			const auto label = std::to_string(option + 1) + ". " + g_lifts.displayName(layerId) + suffix;
-			RECT bounds{ button.left + 8, button.top, button.right - 8, button.bottom };
-			SetBkMode(hdc, TRANSPARENT);
-			SetTextColor(hdc, current ? RGB(130, 220, 185) : locked ? RGB(235, 130, 110) :
-				transition ? RGB(245, 240, 218) : RGB(145, 153, 165));
-			DrawTextA(hdc, label.c_str(), static_cast<int>(label.size()), &bounds,
-				DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-			y += rowHeight;
-		}
-
-		RECT footer{ panel.left + 18, y + 3, panel.right - 18, panel.bottom - 5 };
-		SetTextColor(hdc, RGB(170, 179, 193));
-		DrawTextA(hdc, "Click a floor   1-9   Arrows + Enter", -1, &footer,
-			DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-	}
-
-	void drawSavePointPanel(
-		HDC hdc,
-		const RECT& viewport) noexcept
-	{
-		if (!hdc || !g_savePointPanel.visible
-			|| viewport.right - viewport.left < 240
-			|| viewport.bottom - viewport.top < 160) {
-			return;
-		}
-
-		static FontHandle promptFont(CreateFontA(
-			-22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-			ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-			CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-		SelectObjectScope promptFontSelect(hdc, promptFont.get());
-		const auto viewportWidth = viewport.right - viewport.left;
-		const auto viewportHeight = viewport.bottom - viewport.top;
-		const auto panelWidth = (std::min)(520, static_cast<int>(viewportWidth - 48));
-		const auto panelHeight = 150;
-		RECT panel{
-			viewport.left + (viewportWidth - panelWidth) / 2,
-			viewport.top + (viewportHeight - panelHeight) / 2,
-			viewport.left + (viewportWidth + panelWidth) / 2,
-			viewport.top + (viewportHeight + panelHeight) / 2
-		};
-		fillRect(hdc, panel, RGB(18, 22, 30));
-		PenHandle borderPen(CreatePen(PS_SOLID, 1, RGB(55, 156, 118)));
-		if (borderPen) {
-			SelectObjectScope penSelect(hdc, borderPen.get());
-			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-			Rectangle(hdc, panel.left, panel.top, panel.right, panel.bottom);
-		}
-
-		drawTextLine(hdc, panel.left + 18, panel.top + 18, "RECOVERY STATION", RGB(255, 220, 88));
-		drawTextLine(hdc, panel.left + 18, panel.top + 58, "Secure recovery data?", RGB(230, 230, 230));
-		drawTextLine(hdc, panel.left + 18, panel.bottom - 32, "Enter: confirm   Esc: cancel", RGB(150, 158, 170));
-	}
-
 	void drawCompletionSummaryPanel(HDC hdc, const RECT& viewport) noexcept
 	{
 		const auto& summary = g_completionSummary;
@@ -3598,144 +2559,28 @@ namespace {
 		}
 	}
 
-	void drawOverlayLabel(HDC hdc, RECT bounds, const std::string& text, COLORREF color,
-		bool alignRight = false) noexcept
+	HudView currentHudView()
 	{
-		constexpr LONG padding = 8;
-		SIZE textSize{};
-		if (GetTextExtentPoint32A(hdc, text.c_str(), static_cast<int>(text.size()), &textSize)) {
-			const auto width = (std::min)(bounds.right - bounds.left, textSize.cx + 2 * padding);
-			if (alignRight) {
-				bounds.left = bounds.right - width;
-			}
-			else {
-				bounds.right = bounds.left + width;
-			}
-		}
-		fillRect(hdc, bounds, RGB(15, 19, 23));
-		bounds.left += padding;
-		bounds.right -= padding;
-		SetBkMode(hdc, TRANSPARENT);
-		SetTextColor(hdc, color);
-		DrawTextA(hdc, text.c_str(), static_cast<int>(text.size()), &bounds,
-			DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-	}
-
-	void drawPanoramicHud(HDC hdc, const RECT& viewport) noexcept
-	{
-		const auto width = static_cast<int>(viewport.right - viewport.left);
-		const auto height = static_cast<int>(viewport.bottom - viewport.top);
-		if (width < 240 || height < 180) {
-			return;
-		}
-		const auto margin = std::clamp(height / 50, 8, 28);
-		const auto left = viewport.left + margin;
-		const auto top = viewport.top + margin;
-		const auto right = viewport.right - margin;
-		const auto bottom = viewport.bottom - margin;
-		const auto panelWidth = std::clamp(width / 4, 100, 260);
-		constexpr LONG lineHeight = 24;
-		constexpr COLORREF labelColor = RGB(245, 245, 245);
-		constexpr COLORREF accentColor = RGB(255, 220, 88);
-
-		LONG diagnosticTop = top;
-		if (!g_companion.label.empty()) {
-			drawOverlayLabel(hdc, { left, top, left + panelWidth, top + lineHeight }, g_companion.label, accentColor);
-			diagnosticTop += lineHeight + 4;
-			drawOverlayLabel(hdc, { left, diagnosticTop, left + panelWidth, diagnosticTop + lineHeight },
-				"Guide  |  " + guideDirection(), RGB(119, 231, 248));
-			diagnosticTop += lineHeight + 4;
-		}
-		else if (g_gameGoal.configured) {
-			const auto& key = g_gameGoal.requiredKey;
-			const auto objective = !key.empty() && !g_playerKit.hasKey(key)
-				? "Find the " + key + " key"
-				: "Reach " + g_lifts.displayName(g_gameGoal.layerId);
-			drawOverlayLabel(hdc, { left, top, left + panelWidth, top + lineHeight }, objective, accentColor);
-			diagnosticTop += lineHeight + 4;
-		}
+		std::string performance;
 		if (g_showPerfHud) {
-			char performance[64];
-			std::snprintf(performance, sizeof(performance), "FPS %.0f  (%.2f ms)",
-				g_frameStats.fps, g_frameStats.frameMs);
-			drawOverlayLabel(hdc,
-				{ left, diagnosticTop, left + panelWidth, diagnosticTop + lineHeight },
-				performance, labelColor);
+			char text[64];
+			std::snprintf(text, sizeof(text), "FPS %.0f  (%.2f ms)", g_frameStats.fps, g_frameStats.frameMs);
+			performance = text;
 		}
-		LONG clockTop = top;
-		if (g_playerKit.mapUnlocked) {
-			const auto size = (std::min)(panelWidth, std::clamp(height / 6, 90, 180));
-			const auto clip = SaveDC(hdc);
-			if (clip != 0) {
-				IntersectClipRect(hdc, right - size, top, right, top + size);
-				drawRuntimeMinimap(hdc, right - size, top, size);
-				RestoreDC(hdc, clip);
-			}
-			clockTop += size + 4;
-		}
-		drawOverlayLabel(hdc, { right - panelWidth, clockTop, right, clockTop + lineHeight },
-			"TIME " + g_virtualClock.text(), labelColor, true);
-
-		const auto energy = formatDouble(g_playerLife.stats.health, 0)
-			+ "/" + formatDouble(g_playerLife.stats.maxHealth, 0);
-		auto statusLeft = left;
-		const auto healthPercent = g_playerLife.stats.health / maxDouble(1.0, g_playerLife.stats.maxHealth);
-		if (const auto* portrait = playerStatusHudFrameForHealth(healthPercent)) {
-			const auto size = 2 * lineHeight;
-			drawTextureOpaque(hdc, *portrait, { left, bottom - size, left + size, bottom });
-			statusLeft += size + 6;
-		}
-		drawOverlayLabel(hdc, { statusLeft, bottom - 2 * lineHeight, statusLeft + panelWidth, bottom - lineHeight },
-			"ENERGY " + energy, healthPercent < 0.35 ? RGB(255, 170, 70) : labelColor);
-		drawOverlayLabel(hdc, { statusLeft, bottom - lineHeight, statusLeft + panelWidth, bottom },
-			"LIVES " + std::to_string(g_playerLife.livesRemaining), accentColor);
-
-		if (theWorldMap->messageLog().enabled) {
-			const auto now = GetTickCount64();
-			const auto messageWidth = std::clamp(width / 3, 100, 400);
-			const auto maxMessages = std::clamp(theWorldMap->messageLog().maxLines, 1, 2);
-			auto messageBottom = bottom - 2 * lineHeight - 8;
-			auto message = g_eventLog.rbegin();
-			for (int i = 0; i < maxMessages && message != g_eventLog.rend(); ++i, ++message) {
-				if (now - message->timeMs > 4000) {
-					break;
-				}
-				drawOverlayLabel(hdc, { left, messageBottom - lineHeight, left + messageWidth, messageBottom },
-					message->text, labelColor);
-				messageBottom -= lineHeight + 4;
-			}
-		}
-
-		auto keyBottom = bottom;
-		if (const auto* active = g_arsenal.active(); active != nullptr && active->usesAmmo()) {
-			const auto& weapon = *active;
-			drawOverlayLabel(hdc, { right - panelWidth, bottom - lineHeight, right, bottom },
-				"AMMO " + std::to_string(weapon.ammoInMagazine()) + "/" + std::to_string(weapon.totalAmmo()),
-				weapon.ammoInMagazine() > 0 ? labelColor : RGB(255, 170, 70), true);
-			keyBottom -= lineHeight + 6;
-		}
-		constexpr LONG keySize = 26;
-		constexpr LONG keySpacing = keySize + 4;
-		const auto keyCount = g_playerKit.keys.size();
-		if (keyCount > static_cast<size_t>(panelWidth / keySpacing)) {
-			drawOverlayLabel(hdc, { right - panelWidth, keyBottom - lineHeight, right, keyBottom },
-				"KEYS " + std::to_string(keyCount), accentColor, true);
-			return;
-		}
-		auto keyX = right - static_cast<LONG>(keyCount) * keySpacing + 4;
-		for (size_t i = 0; i < keyCount; ++i) {
-			const auto& keyId = g_playerKit.keys[i];
-			const RECT slot{ keyX, keyBottom - keySize, keyX + keySize, keyBottom };
-			const auto color = colorForKeyId(keyId);
-			drawHudIconSlot(hdc, slot, color, false);
-			if (const auto* texture = keyHudTextureForId(keyId)) {
-				drawHudTextureIcon(hdc, *texture, slot);
-			}
-			else {
-				drawHudKeyFallbackIcon(hdc, slot, color);
-			}
-			keyX += keySpacing;
-		}
+		const bool guided = !g_companion.label.empty();
+		return {
+			.minimap = currentMinimapView(),
+			.life = g_playerLife,
+			.arsenal = g_arsenal,
+			.events = g_eventLog,
+			.nowMs = GetTickCount64(),
+			.keyImage = keyHudTextureForId,
+			.portrait = currentPortrait(),
+			.clock = g_virtualClock.text(),
+			.objective = guided ? g_companion.label : g_mission.objective(g_playerKit, g_lifts),
+			.guide = guided ? "Guide  |  " + guideDirection() : std::string(),
+			.performance = performance
+		};
 	}
 
 	void drawRuntimeHud(
@@ -3811,34 +2656,22 @@ namespace {
 			drawCompletionSummaryPanel(hdc, viewport);
 		}
 		else if (g_playerLife.gameOver || !g_playerLife.alive()) {
-			const auto message = g_playerLife.gameOver
-				? std::string("GAME OVER - ENTER TO RESTART")
-				: std::string("RESTORING RECOVERY DATA");
-			SIZE messageSize{};
-			GetTextExtentPoint32A(
-				hdc,
-				message.c_str(),
-				static_cast<int>(message.size()),
-				&messageSize);
-			drawTextLine(
-				hdc,
-				viewport.left + (renderWidth - messageSize.cx) / 2,
-				viewport.top + renderHeight / 2 - 8,
-				message,
-				RGB(255, 210, 210));
+			GdiHudCanvas canvas(hdc);
+			drawLifeMessage(canvas, toHudRect(viewport), g_playerLife);
 		}
 
 		if (g_fullscreen && GetTickCount64() < g_fullscreenHelpUntil) {
 			const auto center = (viewport.left + viewport.right) / 2;
-			drawOverlayLabel(hdc, { center - 94, viewport.top + 10, center + 94, viewport.top + 38 },
-				"Esc returns to window", RGB(245, 245, 245));
+			GdiHudCanvas canvas(hdc);
+			drawHudLabel(canvas, { center - 94, viewport.top + 10, center + 94, viewport.top + 38 },
+				"Esc returns to window", hudRgb(245, 245, 245));
 		}
 		if (panoramic) {
 			if (!g_gameCompleted && !g_playerLife.gameOver && g_playerLife.alive()) {
-				drawPanoramicHud(hdc, viewport);
+				GdiHudCanvas canvas(hdc);
+				drawHud(canvas, toHudRect(viewport), currentHudView());
 			}
-			drawElevatorSelectionPanel(hdc, viewport);
-			drawSavePointPanel(hdc, viewport);
+			drawHudPanels(hdc, viewport);
 			return;
 		}
 
@@ -3914,7 +2747,10 @@ namespace {
 					minimapTop + minimapSize + 10,
 					"MAP",
 					RGB(255, 220, 88));
-				drawRuntimeMinimap(hdc, minimapLeft, minimapTop, minimapSize);
+				{
+					GdiHudCanvas canvas(hdc);
+					drawMinimap(canvas, minimapLeft, minimapTop, minimapSize, currentMinimapView());
+				}
 				drawTextLine(
 					hdc,
 					minimapLeft + 42,
@@ -3987,7 +2823,7 @@ namespace {
 			RGB(255, 220, 88));
 		cursorY += 22;
 
-		if (const auto* statusTexture = playerStatusHudFrameForHealth(healthPercent)) {
+		if (const auto* statusTexture = currentPortrait()) {
 			const auto textureSize = static_cast<int>((std::min)(
 				statusTexture->width(),
 				statusTexture->height()));
@@ -4000,7 +2836,7 @@ namespace {
 				contentLeft + statusSize,
 				cursorY + statusSize
 			};
-			drawTextureOpaque(hdc, *statusTexture, statusRect);
+			GdiHudCanvas(hdc).picture(*statusTexture, toHudRect(statusRect));
 			drawTextLine(hdc, statusRect.right + 12, cursorY + 6, "ENERGY", RGB(255, 220, 88));
 			drawTextLine(
 				hdc,
@@ -4089,7 +2925,7 @@ namespace {
 			cursorY += lineStep;
 		}
 
-		const auto completion = currentCompletionStats();
+		const auto completion = g_mission.stats(g_combat);
 		drawTextLine(
 			hdc,
 			contentLeft,
@@ -4152,8 +2988,7 @@ namespace {
 		drawTextLine(hdc, contentLeft, cursorY, "TIME " + g_virtualClock.text(), RGB(230, 230, 230));
 		cursorY += lineStep;
 
-		drawElevatorSelectionPanel(hdc, viewport);
-		drawSavePointPanel(hdc, viewport);
+		drawHudPanels(hdc, viewport);
 
 		// Performance readout (toggle with F6): smoothed FPS and per-phase
 		// frame-time breakdown. ren = engine render, prs = present (GDI blit),
@@ -4235,159 +3070,13 @@ namespace {
 		return facingRay - player.degHalfVisual();
 	}
 
-	void appendMissionSpriteObjectives(
-		const std::string& worldPath,
-		const std::string& layerId,
-		const nlohmann::json& node,
-		bool includeEnemies = true,
-		bool includeKeys = true,
-		bool includeItems = true,
-		bool includeDestructibleProps = true)
-	{
-		if (!node.is_object()
-			|| !node.contains("spriteInstances")
-			|| !node["spriteInstances"].is_array()) {
-			return;
-		}
-
-		for (const auto& entry : node["spriteInstances"]) {
-			if (!entry.is_object()) {
-				continue;
-			}
-
-			if (entry.contains("visible")
-				&& entry["visible"].is_boolean()
-				&& !entry["visible"].get<bool>()) {
-				continue;
-			}
-
-			const auto name = readJsonString(entry, "name", std::string());
-			const auto spriteSet =
-				readJsonString(entry, "spriteSet", std::string());
-			const auto maxHealth =
-				readJsonDouble(entry, "maxHealth", 0.0);
-			const auto chasePlayer =
-				entry.contains("chasePlayer")
-				&& entry["chasePlayer"].is_boolean()
-				&& entry["chasePlayer"].get<bool>();
-			const auto isEnemy = maxHealth > 0.0 && chasePlayer;
-
-			SceneLoader::SpriteInstance instance;
-			instance.name = name;
-			instance.spriteSet = spriteSet;
-			instance.xCell = readJsonDouble(entry, "xCell", 0.0);
-			instance.yCell = readJsonDouble(entry, "yCell", 0.0);
-			instance.pickupHealth = readJsonDouble(entry, "pickupHealth", 0.0);
-			instance.pickupWeapon = readJsonString(entry, "pickupWeapon", std::string());
-			instance.unlocksMap = readJsonBool(entry, "unlocksMap", false);
-			const auto persistenceKey =
-				runtimeSpritePersistenceKey(worldPath, layerId, instance);
-
-			if (persistenceKey.empty()) {
-				continue;
-			}
-
-			if (includeEnemies && isEnemy
-				&& !vectorContainsString(
-					g_missionObjectives.enemyPersistenceKeys,
-					persistenceKey)) {
-				g_missionObjectives.enemyPersistenceKeys.push_back(persistenceKey);
-			}
-
-			if (includeKeys && isKeyPickupIdentity(name, spriteSet)
-				&& !vectorContainsString(
-					g_missionObjectives.keyPersistenceKeys,
-					persistenceKey)) {
-				g_missionObjectives.keyPersistenceKeys.push_back(persistenceKey);
-				g_missionObjectives.keyLayers[keyIdFromSpriteIdentity(name, spriteSet)] = layerId;
-			}
-
-			RuntimeSpriteInfo runtimeInfo;
-			runtimeInfo.name = name;
-			runtimeInfo.spriteSet = spriteSet;
-			runtimeInfo.pickupHealth = instance.pickupHealth;
-			runtimeInfo.pickupWeapon = instance.pickupWeapon;
-			runtimeInfo.unlocksMap = instance.unlocksMap;
-			if (includeItems && isCompletionItem(runtimeInfo)
-				&& !vectorContainsString(
-					g_missionObjectives.itemPersistenceKeys,
-					persistenceKey)) {
-				g_missionObjectives.itemPersistenceKeys.push_back(persistenceKey);
-			}
-
-			const auto damageReactive = readJsonBool(entry, "explosive", false)
-				|| (entry.contains("damageResponse") && entry["damageResponse"].is_object());
-			if (includeDestructibleProps && damageReactive && !isEnemy
-				&& !isCompletionItem(runtimeInfo)
-				&& !vectorContainsString(
-					g_missionObjectives.destructiblePropPersistenceKeys,
-					persistenceKey)) {
-				g_missionObjectives.destructiblePropPersistenceKeys.push_back(persistenceKey);
-			}
-		}
-	}
-
-	void loadMissionObjectivesFromWorldDocument(
-		const std::string& worldPath,
-		const nlohmann::json& document)
-	{
-		g_missionObjectives = {};
-
-		if (!document.is_object()) {
-			return;
-		}
-
-		if (!document.contains("layers")
-			|| !document["layers"].is_array()
-			|| document["layers"].empty()) {
-			appendMissionSpriteObjectives(worldPath, std::string(), document);
-			return;
-		}
-
-		appendMissionSpriteObjectives(
-			worldPath,
-			std::string(),
-			document,
-			false,
-			true);
-		for (const auto& layer : document["layers"]) {
-			if (!layer.is_object()) {
-				continue;
-			}
-
-			const auto layerId = readJsonString(layer, "id", std::string());
-			appendMissionSpriteObjectives(
-				worldPath,
-				layerId,
-				document,
-				true,
-				false,
-				false,
-				false);
-			appendMissionSpriteObjectives(worldPath, layerId, layer);
-		}
-	}
-
 	void loadWorldRules(
 		const std::string& worldPath, const nlohmann::json& document)
 	{
 		g_lifts.load(document);
-		g_gameGoal = {};
-		g_missionObjectives = {};
-
+		g_mission.load(worldPath, document);
 		if (!document.is_object()) {
 			return;
-		}
-
-		loadMissionObjectivesFromWorldDocument(worldPath, document);
-		if (document.contains("gameGoal") && document["gameGoal"].is_object()) {
-			const auto& goal = document["gameGoal"];
-			g_gameGoal.layerId = readJsonString(goal, "layer", std::string());
-			g_gameGoal.requiredKey = readJsonString(goal, "requiredKey", std::string());
-			g_gameGoal.row = readJsonInt(goal, "row", -1);
-			g_gameGoal.column = readJsonInt(goal, "column", -1);
-			g_gameGoal.configured = !g_gameGoal.layerId.empty()
-				&& g_gameGoal.row >= 0 && g_gameGoal.column >= 0;
 		}
 
 		if (!document.contains("layers")) {
@@ -4428,7 +3117,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	if (!preservePlayerStats) {
 		g_guideTips = {};
 		g_playerKit.forgetMap();
-		g_keyHudTextures.clear();
+		g_hudImages.forgetKeys();
 	}
 
 	auto worldMap = std::make_unique<WorldMap>();
@@ -4500,9 +3189,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		g_completionSummary = {};
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
-		g_activeSavePointPromptKey.clear();
-		g_savePointPanel = {};
-		g_savedStateSignatureByPoint.clear();
+		g_savePoints.reset();
 	}
 
 	if (!preservePlayerStats && scene != nullptr) {
@@ -4647,7 +3334,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	g_lastDoorEffectRow = -1;
 	g_lastDoorEffectColumn = -1;
 	setBackgroundMusicFromScene(scene, worldDir.empty() ? projectDir : worldDir);
-	loadPlayerStatusHudFrames(worldDir.empty() ? projectDir : worldDir);
+	g_hudImages.loadPortraits(worldDir.empty() ? projectDir : worldDir, loadHudImage);
 	g_worldFormatVersion = loadResult.version;
 	g_footstepDistance = kInitialFootstepDistance;
 	g_footstepVariant = 0;
@@ -5048,7 +3735,7 @@ void JumpToDeveloperLayer(size_t menuIndex)
 	}
 
 	g_lifts.reset();
-	hideSavePointPanel();
+	g_savePoints.cancel();
 	if (g_developerLayerMenu != nullptr) {
 		CheckMenuRadioItem(
 			g_developerLayerMenu,
@@ -5470,7 +4157,7 @@ void MovePlayer(double deltaSeconds)
 		return;
 	}
 
-	if (g_savePointPanel.visible) {
+	if (g_savePoints.panel().visible) {
 		updateSavePointPanelInput();
 		return;
 	}
@@ -6038,7 +4725,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (g_lifts.panel().visible) {
 			const POINT cursor{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
 			const auto button = std::find_if(g_liftButtons.begin(), g_liftButtons.end(),
-				[cursor](const auto& entry) { return PtInRect(&entry.first, cursor) != FALSE; });
+				[cursor](const auto& entry) { return entry.first.contains({ cursor.x, cursor.y }); });
 			if (button != g_liftButtons.end()) {
 				selectElevatorFloor(button->second);
 			}
@@ -6107,8 +4794,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 
-		if (g_savePointPanel.visible && wParam == VK_ESCAPE) {
-			hideSavePointPanel();
+		if (g_savePoints.panel().visible && wParam == VK_ESCAPE) {
+			g_savePoints.cancel();
 			g_escapeConsumedByOverlay = true;
 			pushEventMessage("Recovery cancelled");
 			return 0L;

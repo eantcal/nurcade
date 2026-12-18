@@ -1,0 +1,206 @@
+#include "Arsenal.h"
+#include "Combat.h"
+#include "Hud.h"
+#include "Lifts.h"
+#include "Pickups.h"
+#include "Player.h"
+#include "PlayerLife.h"
+#include "SpriteCollection.h"
+#include "WorldMap.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+// Remembers the texts and pictures, and checks that everything stays inside the view.
+class RecordingCanvas final : public HudCanvas {
+public:
+    void fill(const HudRect& area, HudColor) override { inside(area); }
+    void frame(const HudRect& area, HudPen) override { inside(area); }
+    void ellipse(const HudRect&, std::optional<HudColor>, HudPen) override { ++ellipses; }
+    void polygon(const std::vector<HudPoint>&, std::optional<HudColor>, HudPen) override {}
+    void line(const std::vector<HudPoint>&, HudPen) override {}
+    int textWidth(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 7; }
+    void text(int, int, const std::string& text, HudColor, HudFont) override { texts.push_back(text); }
+    void textIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
+    {
+        inside(area);
+        texts.push_back(text);
+    }
+    void picture(const Texture&, const HudRect& area) override { inside(area), ++pictures; }
+    void icon(const Texture&, const HudRect& area, HudColor) override { inside(area), ++pictures; }
+    void beginClip(const HudRect&) override { ++clips; }
+    void endClip() override { --clips; }
+
+    bool shows(const std::string& text) const { return std::find(texts.begin(), texts.end(), text) != texts.end(); }
+
+    HudRect viewport{ 0, 0, 1280, 720 };
+    std::vector<std::string> texts;
+    int pictures = 0;
+    int ellipses = 0;
+    int clips = 0;
+
+private:
+    void inside(const HudRect& area) const
+    {
+        EXPECT_GE(area.left, viewport.left);
+        EXPECT_GE(area.top, viewport.top);
+        EXPECT_LE(area.right, viewport.right);
+        EXPECT_LE(area.bottom, viewport.bottom);
+    }
+};
+
+struct HudTests : ::testing::Test {
+    HudTests()
+    {
+        const std::vector<Cell> cells(4 * 4, 0);
+        EXPECT_TRUE(map.setCells(cells.data(), 4, 4));
+        map.resizeCell(64, 64);
+    }
+
+    void draw(std::uint64_t nowMs = 0)
+    {
+        canvas = {};
+        drawHud(canvas, canvas.viewport, {
+            .minimap = { map, player, sprites, combat, kit, lifts, layer },
+            .life = life,
+            .arsenal = arsenal,
+            .events = events,
+            .nowMs = nowMs,
+            .clock = "08:30",
+            .objective = "Find the blue key"
+        });
+        EXPECT_EQ(canvas.clips, 0);
+    }
+
+    WorldMap map;
+    Player player{ 96, 96, 60, 320, 200 };
+    SpriteCollection sprites;
+    PlayerLife life;
+    ActorSounds sounds;
+    Combat combat{ life, sounds };
+    PlayerKit kit;
+    Arsenal arsenal;
+    Lifts lifts;
+    EventLog events;
+    std::string layer = "a";
+    RecordingCanvas canvas;
+};
+
+} // namespace
+
+TEST_F(HudTests, ShowsTheStateOfThePlayer)
+{
+    life.stats.health = 41.6;
+    draw();
+    for (const auto* text : { "Find the blue key", "TIME 08:30", "ENERGY 42/100", "LIVES 3" }) {
+        EXPECT_TRUE(canvas.shows(text)) << text;
+    }
+    EXPECT_FALSE(canvas.shows("N")) << "The map is still unknown.";
+    kit.mapUnlocked = true;
+    draw();
+    EXPECT_TRUE(canvas.shows("N"));
+}
+
+TEST_F(HudTests, TheMapShowsEnemiesOnlyWithTheRadar)
+{
+    Sprite sprite;
+    sprite.x = sprite.y = 160.0;
+    SpriteActor enemy;
+    enemy.spriteIndex = sprites.add(sprite);
+    combat.actors.push_back(enemy);
+    kit.mapUnlocked = true;
+    draw();
+    EXPECT_EQ(canvas.ellipses, 1);
+    kit.mapShowsActors = true;
+    draw();
+    EXPECT_EQ(canvas.ellipses, 2);
+    combat.actors.front().dead = true;
+    draw();
+    EXPECT_EQ(canvas.ellipses, 1);
+}
+
+TEST_F(HudTests, ShowsTheLastTwoMessagesForFourSeconds)
+{
+    for (int index = 0; index < 10; ++index) {
+        addEvent(events, "message " + std::to_string(index), 1000 + index);
+    }
+    EXPECT_EQ(events.size(), 8u);
+    draw(2000);
+    EXPECT_TRUE(canvas.shows("message 9"));
+    EXPECT_TRUE(canvas.shows("message 8"));
+    EXPECT_FALSE(canvas.shows("message 7"));
+    draw(6000);
+    EXPECT_FALSE(canvas.shows("message 9"));
+}
+
+TEST_F(HudTests, CountsTheKeysThatDoNotFit)
+{
+    for (int index = 0; index < 8; ++index) {
+        kit.addKey("key" + std::to_string(index));
+    }
+    draw();
+    EXPECT_FALSE(canvas.shows("KEYS 8"));
+    kit.addKey("one more");
+    draw();
+    EXPECT_TRUE(canvas.shows("KEYS 9"));
+}
+
+TEST_F(HudTests, LiftButtonsFollowTheFloors)
+{
+    lifts.load(nlohmann::json::parse(R"({
+        "layers": [ { "id": "a", "name": "Hall" }, { "id": "b", "name": "Vault" }, { "id": "c", "name": "Roof" } ],
+        "layerTransitions": [
+            { "fromLayer": "a", "toLayer": "b", "requiredKey": "blue", "trigger": { "blockId": "0", "row": 1, "column": 1 } } ] })"));
+    EXPECT_TRUE(drawLiftPanel(canvas, canvas.viewport, lifts, kit, layer).empty()) << "Outside the lift.";
+    for (int step = 0; step < 100 && !lifts.panel().visible; ++step) {
+        lifts.update(layer, player, map, 0.05);
+    }
+    ASSERT_TRUE(lifts.panel().visible);
+    const auto buttons = drawLiftPanel(canvas, canvas.viewport, lifts, kit, layer);
+    ASSERT_EQ(buttons.size(), 3u);
+    EXPECT_EQ(buttons[1].second, 1u);
+    EXPECT_TRUE(buttons[1].first.contains({ buttons[1].first.left, buttons[1].first.top }));
+    EXPECT_FALSE(buttons[0].first.contains({ buttons[1].first.left, buttons[1].first.top }));
+    EXPECT_TRUE(canvas.shows("1. Hall  [Current floor]"));
+    EXPECT_TRUE(canvas.shows("2. Vault  [blue key]"));
+    EXPECT_TRUE(canvas.shows("3. Roof  [No direct route]"));
+}
+
+TEST_F(HudTests, FindsPortraitsAndKeyImages)
+{
+    std::set<std::string> files;
+    for (const auto* name : { "100", "80", "60", "40", "20", "5", "0" }) {
+        files.insert("world/hud/player_status/status_" + std::string(name) + ".png");
+    }
+    files.insert("world/sprites/items/item_red_key/128/front.png");
+    std::map<std::string, const Texture*> loaded;
+    const auto load = [&](const std::string& file) -> std::shared_ptr<Texture> {
+        if (!files.contains(file)) {
+            return nullptr;
+        }
+        auto image = std::make_shared<Texture>(1, 1);
+        loaded[file] = image.get();
+        return image;
+    };
+    HudImages images;
+    EXPECT_EQ(images.portrait(1.0), nullptr);
+    images.loadPortraits("world/", load);
+    EXPECT_EQ(images.portrait(1.0), loaded.at("world/hud/player_status/status_100.png"));
+    EXPECT_EQ(images.portrait(0.9), loaded.at("world/hud/player_status/status_80.png"));
+    EXPECT_EQ(images.portrait(0.05), loaded.at("world/hud/player_status/status_5.png"));
+    EXPECT_EQ(images.portrait(0.0), loaded.at("world/hud/player_status/status_0.png"));
+    const auto* key = images.key("Red", "world/", load);
+    EXPECT_EQ(key, loaded.at("world/sprites/items/item_red_key/128/front.png"));
+    EXPECT_EQ(images.key("blue", "world/", load), nullptr);
+
+    files.erase("world/hud/player_status/status_40.png");
+    images.loadPortraits("world/", load);
+    EXPECT_EQ(images.portrait(1.0), nullptr) << "An incomplete set is not used.";
+}

@@ -48,8 +48,11 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
     src/engine/Arsenal.cpp
+    src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
+    src/engine/Hud.cpp
     src/engine/Lifts.cpp
+    src/engine/Mission.cpp
     src/engine/Pickups.cpp
     src/engine/Player.cpp
     src/engine/RayCaster.cpp
@@ -70,13 +73,17 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/ActorSystem.h
     src/engine/Arsenal.h
     src/engine/AssetPath.h
+    src/engine/Checkpoint.h
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
     src/engine/Combat.h
     src/engine/EventText.h
     src/engine/FrameBuffer.h
+    src/engine/Hud.h
+    src/engine/HudCanvas.h
     src/engine/JsonFields.h
     src/engine/Lifts.h
+    src/engine/Mission.h
     src/engine/Pickups.h
     src/engine/Player.h
     src/engine/PlayerLife.h
@@ -105,6 +112,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/BackgroundMusicPlayer.cpp
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
+    src/win/GdiHudCanvas.cpp
     src/win/OggVorbisDecoder.cpp
     src/render/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
@@ -117,6 +125,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/BackgroundMusicPlayer.h
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
+    src/win/GdiHudCanvas.h
     src/win/OggVorbisDecoder.h
     src/render/OpenGLDaylight.h
     src/render/OpenGLRenderer.h

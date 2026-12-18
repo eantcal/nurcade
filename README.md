@@ -164,15 +164,14 @@ You can also pass a world package directly:
 The engine, its tests and a first Linux player build with GCC. The player opens
 an SDL 3 window and renders in OpenGL. You can shoot and reload, collect weapons,
 ammunition, keys, first aid kits and computers, and ride the lifts between levels.
-The graphical HUD, sound, menus, save points, the guide robot and the mission
-ending are still available only on Windows. Plain text shows health, lives,
-ammunition, keys and messages. After dying you restart the level as you entered
-it, and after the last life the whole world.
+The HUD matches the OpenGL view on Windows. Recovery stations save your progress:
+after dying you continue from the last one, or from the start. Sound, menus, the
+guide robot and the mission ending are still available only on Windows.
 
 On Ubuntu 26.04:
 
 ```bash
-sudo apt install g++ cmake ninja-build libsdl3-dev libopengl-dev libgl-dev libstb-dev
+sudo apt install g++ cmake ninja-build libsdl3-dev libopengl-dev libgl-dev libstb-dev fonts-dejavu-core
 cmake --preset linux-x64
 cmake --build --preset linux-x64
 ctest --test-dir out/build/linux-x64
@@ -185,7 +184,8 @@ The Linux build does not generate the coastal demo. Pass the path of the
 
 Arrows move and turn, **Shift** runs and strafes, **Page Up/Down** look up and
 down, **Space** fires, **R** reloads and **1-9** switch weapons. In a lift, choose
-the floor with **1-9** or with the arrows and **Enter**, or press **Esc** to stay.
+the floor with a click, **1-9** or the arrows and **Enter**, or press **Esc** to stay.
+At a recovery station press **Enter** to save or **Esc** to refuse.
 **F1-F9** jump to a level, **H** advances the clock by one hour and **F11** or
 **Esc** toggles fullscreen. Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`,
 `--immortal`, `--quality=fast` or `--screenshot=file.bmp` to choose the starting view.

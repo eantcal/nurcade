@@ -38,7 +38,10 @@ public:
 
     explicit SceneAssets(const std::filesystem::path& worldFile);
 
+    const std::string& worldFile() const noexcept { return m_worldFile; }
     const nlohmann::json& world() const noexcept { return m_document; }
+    // The folder of the world file, ending with a separator unless empty.
+    std::string directory() const;
 
     // Level identifiers in file order. Empty for worlds without levels.
     const std::vector<std::string>& layers() const noexcept { return m_layers; }

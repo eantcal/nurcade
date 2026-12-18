@@ -17,10 +17,12 @@ add_library(nuRCADESdlSupport STATIC
     src/render/OpenGLRenderer.h
     src/render/OpenGLSurface.h
     src/render/TextureLoader.h
+    src/sdl/SdlHudCanvas.cpp
+    src/sdl/SdlHudCanvas.h
     src/sdl/SdlSurface.cpp
     src/sdl/StbTextureLoader.cpp)
 target_include_directories(nuRCADESdlSupport
-    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/render"
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/render" "${CMAKE_CURRENT_SOURCE_DIR}/src/sdl"
     PRIVATE "${NURCADE_STB_INCLUDE_DIR}")
 target_link_libraries(nuRCADESdlSupport PUBLIC nuRCADEEngine SDL3::SDL3 OpenGL::OpenGL)
 
