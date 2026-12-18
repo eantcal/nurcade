@@ -43,6 +43,12 @@ struct WorldModelVertex {
 	std::array<float, 2> uv;
 };
 
+struct WallMaterial {
+	float roughness;
+	float relief;
+	int panels;
+};
+
 struct WorldModelMaterial {
 	float metallic = 0;
 	float roughness = 1;
@@ -383,6 +389,15 @@ public:
 		return m_playerInteriorOverride;
 	}
 
+	const WallMaterial* wallMaterial(MapCell::TextureResourceKey key) const noexcept {
+		const auto it = m_wallMaterials.find(key);
+		return it == m_wallMaterials.end() ? nullptr : &it->second;
+	}
+
+	void setWallMaterials(std::map<MapCell::TextureResourceKey, WallMaterial> materials) {
+		m_wallMaterials = std::move(materials);
+	}
+
 	const TextureList& getTextureList() const noexcept {
 		return m_textureList;
 	}
@@ -541,6 +556,7 @@ private:
 		std::vector<std::shared_ptr<Texture>>(256);
 
 	TextureList m_textureList;
+	std::map<MapCell::TextureResourceKey, WallMaterial> m_wallMaterials;
 
 	nu::rcade::BlockDefinition m_blocks[256]{};
 	bool m_blockPresent[256]{};

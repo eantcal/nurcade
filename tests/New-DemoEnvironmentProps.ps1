@@ -124,6 +124,23 @@ for ($index = 0; $index -lt $entries.Count; ++$index) {
     $world.textures[$textureId] = @{ name = $entry.name; file = "props/$textureFile" }
 }
 
+# Painted surfaces are dielectric. Roughness, relief strength and panel count
+# drive the renderer's packed tangent-normal and roughness texture.
+$finishes = @{
+    panel   = @(0.48, 0.65, 4)
+    lockers = @(0.32, 1.35, 3)
+    worn    = @(0.72, 0.95, 4)
+    blue    = @(0.55, 1.10, 4)
+    ochre   = @(0.59, 1.20, 4)
+    medical = @(0.62, 1.00, 4)
+}
+foreach ($finish in $finishes.Keys) {
+    $roughness, $relief, $panels = $finishes[$finish]
+    $world.textures[$textureKeys["armory-$finish"]].wallMaterial = @{
+        roughness = $roughness; relief = $relief; panels = $panels
+    }
+}
+
 $world.modelAssets = [ordered]@{}
 foreach ($entry in $modelEntries) {
     $mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable

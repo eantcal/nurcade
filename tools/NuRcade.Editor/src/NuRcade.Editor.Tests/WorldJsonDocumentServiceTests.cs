@@ -415,6 +415,15 @@ public sealed class WorldJsonDocumentServiceTests
         Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(json, out var reloaded, out var errors),
             string.Join(Environment.NewLine, errors));
         Assert.AreEqual("wood", reloaded?.Blocks["01"].Floor?.FootstepMaterial);
+
+        var finish = new WorldWallMaterial(0.52, 1.1, 4);
+        map.WallMaterials[1] = finish;
+        var detailed = LegacyWorldConverter.FromEditorMap(map);
+        Assert.AreEqual(3, detailed.Version);
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(WorldJsonDocumentService.Serialize(detailed),
+            out var parsed, out var issues), string.Join(Environment.NewLine, issues));
+        Assert.AreEqual(finish, LegacyWorldConverter.ToEditorMap(parsed!).WallMaterials[1]);
+        Assert.IsNull(LegacyWorldConverter.FromEditorMap(map, exportVersion2: true).Textures["01"].WallMaterial);
     }
 
     [TestMethod]

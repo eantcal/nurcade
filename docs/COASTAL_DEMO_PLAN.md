@@ -12,6 +12,14 @@ The coastal generator adds ten straight sections, three corners, one T and two e
 
 The eight original AI-generated armory textures in `tests/fixtures/environment-props/armory-*.png` are color maps. Worn returns and ochre junctions mark traffic, blue panels distinguish the service passage, and a single olive panel with a white cross marks the pickup. The epoxy uses tile footsteps. The lighting pass adds three ceiling fixtures. No global shader changes were made.
 
+## Armory prototype · Surface detail
+
+[OpenGL material comparison](coastal-review/armory-pbr.jpg) against `9eede46`, with the same ceiling lights and 960 × 540 cameras. From top to bottom the positions (x, y, facing in degrees) are (3.3, 9.5, 228), (11.86, 1.48, 119) and (13.48, 1.75, 344).
+
+Version 3 textures may specify `"wallMaterial": {"roughness": 0.48, "relief": 0.65, "panels": 4}`. Roughness ranges from 0.07 to 1, relief strength from 0 to 2, and the number of vertical panels from 0 to 32. Zero panels disables the regular seams. The editor preserves these settings and strips them on v2 export. Change the coastal presets in `tests/New-DemoEnvironmentProps.ps1`.
+
+OpenGL builds one mipmapped detail texture at first upload per configured finish. RG stores the tangent normal XY, B the cavity factor and A roughness. The reference relief comes from panel spacing and local color contrast. Painted graphics can therefore pick up shallow relief. Treat this as an approximation until measured material maps are available. Painted steel behaves as a dielectric. No panorama reflection is applied to interior panels. Floor, ceiling, cutouts, animated overlays and unconfigured surfaces keep their previous shading.
+
 ## Decision
 
 Start with the walk from the **Armory lift to the green key**. It is the first indoor impression, the least consistent mix of finishes on the main route and a good test of thin partitions, medical glass, enemy sight lines and the guide. Make this short walk convincing before reworking eight more floors. Preserve fast movement, readable sprite silhouettes, the white guide and the view of the sea.

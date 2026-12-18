@@ -1074,6 +1074,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 	// Texture mapping (textureKey hex -> file name without .bmp)
 	auto& textureList = target.getTextureList();
 	textureList.clear();
+	std::map<MapCell::TextureResourceKey, WallMaterial> wallMaterials;
 	std::array<FootstepMaterial, 256> footstepMaterials;
 	footstepMaterials.fill(FootstepMaterial::Stone);
 	footstepMaterials[0] = FootstepMaterial::Silent;
@@ -1091,6 +1092,17 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			BlockId textureKey = 0;
 			if (tryParseHexByte(key, textureKey) && textureKey && !MapCell::isTransparentTexture(textureKey)) {
 				footstepMaterials[textureKey] = inferFootstepMaterial(resolved);
+				if (const auto it = entry.value().find("wallMaterial"); it != entry.value().end() && !it->is_null()) {
+					const auto roughness = readDouble(*it, "roughness", -1);
+					const auto relief = readDouble(*it, "relief", -1);
+					const auto panels = readDouble(*it, "panels", -1);
+					if (result.version != 3 || roughness < 0.07 || roughness > 1 || relief < 0 || relief > 2
+						|| panels < 0 || panels > 32 || panels != std::floor(panels)) {
+						result.errors.push_back("Invalid v3 wall material for texture " + key + ".");
+						return result;
+					}
+					wallMaterials[textureKey] = { static_cast<float>(roughness), static_cast<float>(relief), static_cast<int>(panels) };
+				}
 			}
 			textureList[key] = normalizeTextureResource(std::move(resolved));
 		}
@@ -1606,6 +1618,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			target.setBlockId(row, column, blockIds[row][column]);
 		}
 	}
+	target.setWallMaterials(std::move(wallMaterials));
 	target.setModels(std::move(models));
 	target.setSpriteModels(std::move(spriteModels));
 

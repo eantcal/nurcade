@@ -8,6 +8,7 @@
 #include "RenderSceneView.h"
 #include "ViewWeapon.h"
 #include "WorldMap.h"
+#include "WallDetail.h"
 #include "WorldMeshBuilder.h"
 
 #ifndef NOMINMAX
@@ -267,6 +268,7 @@ struct OpenGLFunctions {
 
 struct GpuTexture {
     GLuint name = 0;
+    GLuint wallDetail = 0;
     bool hasAlpha = false;
     bool hasPartialAlpha = false;
 };
@@ -381,6 +383,7 @@ struct DrawResources {
     {
         for (const auto& entry : textures) {
             glDeleteTextures(1, &entry.second.name);
+            glDeleteTextures(1, &entry.second.wallDetail);
         }
         textures.clear();
     }
@@ -677,8 +680,10 @@ float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
     return lit / 9.0;
 }
 
-vec3 materialLight(vec3 base) {
-    if (pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
+// modelMaterial.w selects no normals (0), glTF normals (1) or packed wall detail (2).
+vec3 materialLight(vec3 base, out float cavity) {
+    cavity = 1.0;
+    if (modelMaterial.w < 1.5 && pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
         return vec3(0.0);
     }
 
@@ -710,7 +715,13 @@ vec3 materialLight(vec3 base) {
             if (abs(det) > 1.0e-9) {
                 vec3 tangent = normalize((dx * uvDy.y - dy * uvDx.y) * sign(det));
                 vec3 bitangent = cross(normal, tangent) * sign(det);
-                vec3 mapped = textureGrad(normalMap, texcoord, uvDx, uvDy).rgb * 2.0 - 1.0;
+                vec4 detail = textureGrad(normalMap, texcoord, uvDx, uvDy);
+                vec3 mapped = detail.rgb * 2.0 - 1.0;
+                if (modelMaterial.w > 1.5) {
+                    mapped.z = sqrt(max(0.0, 1.0 - dot(mapped.xy, mapped.xy)));
+                    cavity = detail.b;
+                    parameters.y = max(detail.a, 0.07);
+                }
                 normal = normalize(mat3(tangent, bitangent, normal) * mapped);
             }
         }
@@ -801,7 +812,8 @@ void main() {
 
     bool pbr = modelMaterial.x >= 0.0;
     vec3 base = pbr ? pow(texel.rgb, vec3(2.2)) : texel.rgb;
-    vec3 localLight = materialLight(base);
+    float cavity;
+    vec3 localLight = materialLight(base, cavity);
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
     }
@@ -809,8 +821,12 @@ void main() {
         float ambient = brightness * surfaceLight;
         if (inverseDepthShading > 0.0) ambient *= distanceLight();
         vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
+        // Match the surrounding legacy walls' ambient gain in linear space.
+        // Keep the existing glTF exposure and add direct highlights in linear light.
+        vec3 fill = ambient * ambientColor;
+        if (modelMaterial.w > 1.5) fill = pow(fill, vec3(2.2)) * cavity;
         if (emissive > 0.0) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * emissive;
-        texel.rgb = pow(clamp(base * ambient * ambientColor + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
+        texel.rgb = pow(clamp(base * fill + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
     } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
         float light = brightness * surfaceLight;
@@ -1034,6 +1050,17 @@ const GpuTexture* loadWorldTexture(
         kBgra, GL_UNSIGNED_BYTE, texture->pixels()); // The Windows texture loader stores BGRA.
     if (detailedModel) {
         resources.gl.generateMipmap(GL_TEXTURE_2D);
+    }
+    if (const auto* finish = map.wallMaterial(key)) {
+        const auto detail = buildWallDetail(*texture, *finish);
+        glGenTextures(1, &cached.wallDetail);
+        glBindTexture(GL_TEXTURE_2D, cached.wallDetail);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture->width(), texture->height(), 0,
+            GL_RGBA, GL_UNSIGNED_BYTE, detail.data());
+        resources.gl.generateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, cached.name);
     }
     return &cached;
 }
@@ -1946,6 +1973,9 @@ struct OpenGLRenderer::Impl {
             auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             if (quad.modelIndex) {
                 applyModelMaterial(scene.map, *scene.map.getModels()[*quad.modelIndex].mesh, material, reflectionPanorama);
+            } else if (base->wallDetail && shadingDistance == ShadingDistance::Wall && !quad.cutout && !overlay) {
+                material.pbr = { 0.0f, 1.0f, 0.0f, 2.0f };
+                material.normal = base->wallDetail;
             }
             bindMaterial(material);
             const auto* pose = findPose(scene, quad);

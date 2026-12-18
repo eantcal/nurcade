@@ -1,5 +1,6 @@
 #include "WorldJsonLoader.h"
 #include "WorldMap.h"
+#include "WallDetail.h"
 
 #include <gtest/gtest.h>
 
@@ -778,4 +779,43 @@ TEST(WorldJsonLoaderTests, ShippedDemoWorldDeclaresSelfContainedSpriteAssets)
     EXPECT_EQ(
         "explosion_512",
         (*hoverSentinel)["explosionSpriteSet"].get<std::string>());
+}
+
+TEST(WorldJsonLoaderTests, WallFinishIsOptionalValidatedAndClearedOnReload)
+{
+    auto doc = nlohmann::json::parse(R"({
+        "format":"nurcade.world", "version":3,
+        "grid":{"columns":1,"rows":1,"cellWidth":512,"cellDepth":512,"defaultWallHeight":512},
+        "textures":{"01":{"file":"wall.png","wallMaterial":{"roughness":0.45,"relief":1.2,"panels":4}}},
+        "blocks":{"00":{"name":"empty"}},"cells":[["00"]]
+    })");
+    WorldJsonLoader loader;
+    WorldMap map;
+    ASSERT_TRUE(loader.loadFromDocument(doc, map, {}).success);
+    ASSERT_NE(nullptr, map.wallMaterial(1));
+    EXPECT_FLOAT_EQ(0.45f, map.wallMaterial(1)->roughness);
+    EXPECT_FLOAT_EQ(1.2f, map.wallMaterial(1)->relief);
+    EXPECT_EQ(4, map.wallMaterial(1)->panels);
+    auto& texture = doc["textures"]["01"];
+    texture["wallMaterial"]["roughness"] = 1.1;
+    EXPECT_FALSE(loader.loadFromDocument(doc, map, {}).success);
+    texture.erase("wallMaterial");
+    ASSERT_TRUE(loader.loadFromDocument(doc, map, {}).success);
+    EXPECT_EQ(nullptr, map.wallMaterial(1));
+}
+
+TEST(WallDetailTests, JointHasOpposingNormalsAndRougherRecess)
+{
+    Texture paint(32, 1);
+    std::fill_n(paint.pixels(), 32, 0xff404040u);
+    const auto detail = buildWallDetail(paint, {0.4f, 1.0f, 2});
+    EXPECT_GT(detail[14][0], 128);
+    EXPECT_LT(detail[17][0], 128);
+    EXPECT_EQ(detail[14][1], 128);
+    EXPECT_LT(detail[15][2], detail[8][2]);
+    EXPECT_GT(detail[15][3], detail[8][3]);
+    const auto flat = buildWallDetail(paint, {0.4f, 0.0f, 0});
+    EXPECT_EQ(flat[15], flat[8]);
+    EXPECT_EQ(255, flat[8][2]);
+    EXPECT_EQ(102, flat[8][3]);
 }

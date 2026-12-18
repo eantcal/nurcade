@@ -114,6 +114,14 @@ public static class WorldJsonDocumentService
             errors.Add($"Unsupported world version: {document.Version} (expected 2 or 3).");
         }
 
+        foreach (var (id, texture) in document.Textures) {
+            if (texture.WallMaterial is { } finish && (document.Version != 3
+                || finish.Roughness is < 0.07 or > 1 || finish.Relief is < 0 or > 2
+                || finish.Panels is < 0 or > 32)) {
+                errors.Add($"Invalid v3 wall material for texture {id}.");
+            }
+        }
+
         if (document.Grid.Columns <= 0 || document.Grid.Rows <= 0) {
             errors.Add("World grid rows and columns must be positive.");
         }

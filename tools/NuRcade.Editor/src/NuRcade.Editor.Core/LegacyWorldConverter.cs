@@ -46,6 +46,7 @@ public static class LegacyWorldConverter
         foreach (var texture in map.TextureMap.OrderBy(item => item.Key)) {
             var key = TextureKey(texture.Key);
             world.Textures[key] = new WorldTextureDefinition {
+                WallMaterial = exportVersion2 ? null : map.WallMaterials.GetValueOrDefault(texture.Key),
                 Name = texture.Value,
                 File = HasSupportedImageExtension(texture.Value)
                     ? texture.Value
@@ -168,7 +169,7 @@ public static class LegacyWorldConverter
     }
 
     public static int GetWorldVersion(EditorMapDocument map) =>
-        map.Columns.Count > 0 || map.Models.Count > 0 || map.ModelAssets.Count > 0 || map.SpriteModels.Count > 0 || map.SolarSkyMask is not null
+        map.WallMaterials.Count > 0 || map.Columns.Count > 0 || map.Models.Count > 0 || map.ModelAssets.Count > 0 || map.SpriteModels.Count > 0 || map.SolarSkyMask is not null
         || map.Layers.Any(layer => layer.Columns is { Count: > 0 } || layer.Models is { Count: > 0 } || layer.SolarSkyMask is not null)
         || map.Blocks.Values.Any(block => block.Ramp is not null || block.WallSegments is { Count: > 0 }
             || block.Walls.Any(wall => wall.Footprint is not null))
@@ -674,6 +675,7 @@ public static class LegacyWorldConverter
 
             textureKeys[texture.Key] = key;
             map.TextureMap[key] = TextureName(texture.Value);
+            if (texture.Value.WallMaterial is { } finish) map.WallMaterials[key] = finish;
         }
 
         return textureKeys;
