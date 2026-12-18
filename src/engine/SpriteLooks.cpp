@@ -3,6 +3,7 @@
 
 #include "SpriteLooks.h"
 
+#include "AssetPath.h"
 #include "SpriteMetadataLoader.h"
 #include "WorldMap.h"
 
@@ -12,19 +13,6 @@
 #include <utility>
 
 namespace {
-
-std::string directoryOf(const std::string& path)
-{
-    const auto slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
-}
-
-std::string joinPath(const std::string& base, const std::string& relative)
-{
-    const bool absolute = (relative.size() > 1 && relative[1] == ':')
-        || (!relative.empty() && (relative[0] == '/' || relative[0] == '\\'));
-    return absolute ? relative : base + relative;
-}
 
 std::uint32_t pickResolution(const SpriteSet& set)
 {

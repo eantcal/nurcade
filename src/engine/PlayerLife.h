@@ -20,6 +20,7 @@ enum class PlayerLifeState {
 // Health, death and recovery attempts of the player, with the matching screen effects.
 struct PlayerLife {
     static constexpr int initialLives = 3;
+    static constexpr double energyDrainPerSecond = 0.35;
     static constexpr double deathFadeSeconds = 2.0;
     static constexpr double deathHoldSeconds = 1.25;
 
@@ -71,14 +72,14 @@ struct PlayerLife {
         }
     }
 
-    Event update(double deltaSeconds, double energyDrainPerSecond)
+    Event update(double deltaSeconds, double drainPerSecond)
     {
         if (deltaSeconds <= 0.0 || gameOver) {
             return Event::None;
         }
         if (alive()) {
             if (!immortal) {
-                stats.health = (std::max)(0.0, stats.health - energyDrainPerSecond * deltaSeconds);
+                stats.health = (std::max)(0.0, stats.health - drainPerSecond * deltaSeconds);
             }
             if (stats.health <= 0.0) {
                 beginDeath();

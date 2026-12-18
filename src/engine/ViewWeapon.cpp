@@ -453,6 +453,13 @@ const Texture* ViewWeapon::currentFrame() const noexcept
     return currentFrameTexture().get();
 }
 
+const Texture* ViewWeapon::idleFrame() const noexcept
+{
+    const auto idle = std::find_if(m_animations.begin(), m_animations.end(),
+        [](const Animation& animation) { return animation.name == "idle"; });
+    return idle == m_animations.end() || idle->frames.empty() ? nullptr : idle->frames.front().get();
+}
+
 std::shared_ptr<const Texture> ViewWeapon::currentFrameTexture() const noexcept
 {
     const auto* animation = activeAnimation();

@@ -10,10 +10,13 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(nuRCADETests
     tests/ActorSystemTests.cpp
+    tests/ArsenalTests.cpp
     tests/ColumnDepthBufferTests.cpp
     tests/CombatTests.cpp
     tests/FrameBufferTests.cpp
+    tests/LiftTests.cpp
     tests/MapCellTests.cpp
+    tests/PickupTests.cpp
     tests/RayCasterTests.cpp
     tests/RaycastEngineSpriteTests.cpp
     tests/RenderRegressionTests.cpp

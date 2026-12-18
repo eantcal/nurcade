@@ -7,13 +7,17 @@
 
 #include "SpriteMetadataLoader.h"
 
+#include "AssetPath.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
 #include <sstream>
+#include <system_error>
 
 namespace {
 const std::map<std::string, double> kExpectedDirections = {
@@ -34,34 +38,29 @@ const std::set<std::string> kSupportedFormats = {
 
 constexpr uint32_t kMaxSupportedSpriteResolution = 1024;
 
-bool fileExists(const std::string& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    return file.good();
-}
-
-std::string directoryOf(const std::string& path)
-{
-    const auto slash = path.find_last_of("/\\");
-    if (slash == std::string::npos) {
-        return {};
+// Looks for many files in few folders. Listing a folder once is much faster than
+// opening every file, above all on the Windows drives that WSL reads over a network protocol.
+class FileFinder {
+public:
+    bool exists(const std::string& path)
+    {
+        const auto directory = directoryOf(path);
+        const auto [entry, added] = m_folders.try_emplace(directory);
+        if (added) {
+            std::error_code error;
+            for (std::filesystem::directory_iterator file(directory.empty() ? "." : directory, error), end;
+                !error && file != end; file.increment(error)) {
+                entry->second.insert(file->path().filename());
+            }
+        }
+        // Opening the file settles other spellings, such as another letter case on Windows.
+        return entry->second.contains(std::filesystem::path(path.substr(directory.size())))
+            || std::ifstream(path, std::ios::binary).good();
     }
 
-    return path.substr(0, slash + 1);
-}
-
-std::string joinPath(const std::string& base, const std::string& relative)
-{
-    if (relative.size() > 1 && relative[1] == ':') {
-        return relative;
-    }
-
-    if (!relative.empty() && (relative[0] == '/' || relative[0] == '\\')) {
-        return relative;
-    }
-
-    return base + relative;
-}
+private:
+    std::map<std::string, std::set<std::filesystem::path>> m_folders;
+};
 
 void addError(std::vector<std::string>& errors, const std::string& error)
 {
@@ -85,6 +84,7 @@ std::vector<SpriteDirectionDefinition> parseDirections(
     const std::string& ownerName,
     const std::set<uint32_t>& supportedResolutionSet,
     const std::string& metadataDirectory,
+    FileFinder& files,
     std::vector<std::string>& errors)
 {
     std::vector<SpriteDirectionDefinition> directions;
@@ -164,7 +164,7 @@ std::vector<SpriteDirectionDefinition> parseDirections(
 
             const auto filePath = fileItem.value().get<std::string>();
             const auto fullPath = joinPath(metadataDirectory, filePath);
-            if (!fileExists(fullPath)) {
+            if (!files.exists(fullPath)) {
                 addError(errors, "Missing sprite image file: " + fullPath);
                 continue;
             }
@@ -304,6 +304,7 @@ SpriteMetadataLoader::Result SpriteMetadataLoader::loadFromFile(
     }
 
     const auto metadataDirectory = directoryOf(metadataPath);
+    FileFinder files;
     std::vector<SpriteAnimationDefinition> animations;
 
     if (document.contains("animations")) {
@@ -371,6 +372,7 @@ SpriteMetadataLoader::Result SpriteMetadataLoader::loadFromFile(
                             "Animation " + animation.name + " frame",
                             supportedResolutionSet,
                             metadataDirectory,
+                            files,
                             result.errors);
                         if (!frameDirections.empty()) {
                             animation.frames.push_back(std::move(frameDirections));
@@ -397,6 +399,7 @@ SpriteMetadataLoader::Result SpriteMetadataLoader::loadFromFile(
                         "Animation " + animation.name,
                         supportedResolutionSet,
                         metadataDirectory,
+                        files,
                         result.errors);
 
                     if (!animation.directions.empty()) {
@@ -432,6 +435,7 @@ SpriteMetadataLoader::Result SpriteMetadataLoader::loadFromFile(
             "Sprite metadata",
             supportedResolutionSet,
             metadataDirectory,
+            files,
             result.errors);
         spriteSet.setDirections(directions);
 

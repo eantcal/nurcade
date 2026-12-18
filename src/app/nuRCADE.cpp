@@ -55,8 +55,14 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "nuRCADE-resource.h"
 #include "ActorSounds.h"
 #include "ActorSystem.h"
+#include "Arsenal.h"
+#include "AssetPath.h"
 #include "Combat.h"
+#include "EventText.h"
 #include "GuideRoute.h"
+#include "JsonFields.h"
+#include "Lifts.h"
+#include "Pickups.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
 #include "VirtualClock.h"
@@ -243,33 +249,12 @@ static ActorSounds g_actorSounds{ [](const std::string& file, int volumePercent,
 static Combat g_combat{ g_playerLife, g_actorSounds };
 bool g_resetSimulationClock = false;
 bool g_playerMovingThisFrame = false;
-bool g_weaponFireWasPressed = false;
-bool g_weaponReloadWasPressed = false;
-bool g_weaponAutoReloadPending = false;
 
-struct RuntimePlayerWeapon {
-	std::string file;
-	ViewWeapon weapon;
-	bool unlocked = true;
-};
-
-std::vector<RuntimePlayerWeapon> g_playerWeapons;
-std::unique_ptr<ViewWeapon> g_activeViewWeapon;
-size_t g_activePlayerWeaponIndex = 0;
-bool g_weaponSwitchWasPressed[9] = {};
-
-std::vector<std::string> g_playerKeyIds;
+Arsenal g_arsenal;
+PlayerKit g_playerKit;
 std::map<std::string, std::shared_ptr<Texture>> g_keyHudTextures;
 
 
-
-struct PlayerWeaponCheckpoint {
-	std::string file;
-	bool unlocked = true;
-	int ammoInMagazine = 0;
-	int reserveAmmo = 0;
-	bool usesAmmo = false;
-};
 
 struct GameCheckpoint {
 	bool valid = false;
@@ -280,13 +265,9 @@ struct GameCheckpoint {
 	int playerSlope = 0;
 	double playerCenterProj = 0.5;
 	PlayerCombatStats combatStats;
-	std::vector<std::string> keyIds;
-	bool minimapUnlocked = false;
-	bool minimapActorsUnlocked = false;
-	bool minimapSuppliesUnlocked = false;
+	PlayerKit kit;
 	SpriteLedger ledger;
-	std::vector<PlayerWeaponCheckpoint> weapons;
-	std::string activeWeaponFile;
+	Arsenal::State weapons;
 };
 
 struct GameCompletionStats {
@@ -360,50 +341,6 @@ bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
 CompletionSummaryState g_completionSummary;
 
-struct LayerTransition {
-	std::string fromLayer;
-	std::string toLayer;
-	std::string requiredKey;
-	std::string triggerBlockId;
-	int triggerRow = -1;
-	int triggerColumn = -1;
-	bool hasTriggerCell = false;
-	double waitSeconds = 1.5;
-	SceneLoader::PlayerStart targetPlayerStart;
-	bool hasTargetPlayerStart = false;
-};
-
-struct PendingLayerTransition {
-	bool active = false;
-	std::string targetLayer;
-	double elapsedSeconds = 0.0;
-	double waitSeconds = 1.5;
-	double boardingSeconds = 0;
-	SceneLoader::PlayerStart targetPlayerStart;
-	bool hasTargetPlayerStart = false;
-	int triggerRow = -1;
-	int triggerColumn = -1;
-};
-
-struct ElevatorSelectionPanel {
-	bool visible = false;
-	int row = -1;
-	int column = -1;
-	uint8_t blockId = 0;
-	std::vector<size_t> transitionIndices;
-	std::vector<std::pair<RECT, size_t>> buttons;
-	size_t selectedIndex = 0;
-};
-
-struct ElevatorShake {
-	bool active = false;
-	double elapsedSeconds = 0.0;
-	double totalSeconds = 0.0;
-	int baseSlope = 0;
-	double baseCenterProj = 0.5;
-	bool hasBaseline = false;
-};
-
 struct GameGoal {
 	std::string layerId;
 	std::string requiredKey;
@@ -441,14 +378,10 @@ std::string g_currentWorldPath;
 std::string g_currentWorldDir;
 std::string g_currentProjectDir;
 std::string g_activeLayerId;
-std::vector<LayerTransition> g_layerTransitions;
+Lifts g_lifts;
+// The floor buttons as last drawn, for the mouse.
+std::vector<std::pair<RECT, size_t>> g_liftButtons;
 GameGoal g_gameGoal;
-PendingLayerTransition g_pendingLayerTransition;
-ElevatorSelectionPanel g_elevatorPanel;
-bool g_layerTransitionArmed = true;
-ElevatorShake g_elevatorShake;
-std::map<std::string, std::string> g_layerDisplayNames;
-std::vector<std::string> g_layerOrder;
 std::vector<std::string> g_developerLayerMenuIds;
 HMENU g_developerLayerMenu = nullptr;
 BackgroundMusicPlayer g_backgroundMusicPlayer;
@@ -466,9 +399,6 @@ bool g_soundEffectsEnabled = true;
 bool g_eventSpeechEnabled = false;
 bool g_guideSpeechEnabled = true;
 bool g_developerMode = false;
-bool g_minimapUnlocked = false;
-bool g_minimapActorsUnlocked = false;
-bool g_minimapSuppliesUnlocked = false;
 double g_projectionWindowScale = 1.0;
 bool g_projectionWindowFitToScreen = false;
 std::string g_activeSavePointPromptKey;
@@ -528,11 +458,6 @@ inline void emaUpdate(double& accumulator, double sample) noexcept {
 
 namespace {
 	constexpr double kPi = 3.14159265358979323846;
-	constexpr const char* kKeyPickupSoundPath = "effects/pickups/bling1.mp3";
-	constexpr const char* kAmmoPickupSoundPath = "effects/pickups/beep4.mp3";
-	constexpr const char* kMedikitPickupSoundPath = "effects/pickups/beep5.mp3";
-	constexpr const char* kComputerPickupSoundPath = "effects/pickups/beep6.mp3";
-	constexpr double kPlayerEnergyDrainPerSecond = 0.35;
 
 	constexpr const char* kAboutText =
 		"nuRCADE Player by antonino.calderone@gmail.com\r\n"
@@ -559,41 +484,10 @@ namespace {
 		"See res/worlds/demo_embedded/ASSET_ATTRIBUTIONS.md for the same list.";
 
 	std::string formatDouble(double value, int decimals);
-	bool tryParseBlockId(const std::string& text, uint8_t& blockId) noexcept;
 
 	int clampInt(int value, int minValue, int maxValue) noexcept
 	{
 		return (std::min)(maxValue, (std::max)(minValue, value));
-	}
-
-	void replaceAllInPlace(std::string& text, const std::string& from, const std::string& to)
-	{
-		if (from.empty()) {
-			return;
-		}
-
-		size_t pos = 0;
-		while ((pos = text.find(from, pos)) != std::string::npos) {
-			text.replace(pos, from.size(), to);
-			pos += to.size();
-		}
-	}
-
-	std::string prettifyEventName(std::string name)
-	{
-		std::replace(name.begin(), name.end(), '_', ' ');
-		return name;
-	}
-
-	// Fills {name}/{amount} placeholders in a world-configured message template.
-	std::string formatEventMessage(
-		std::string templateText,
-		const std::string& name,
-		const std::string& amount)
-	{
-		replaceAllInPlace(templateText, "{name}", name);
-		replaceAllInPlace(templateText, "{amount}", amount);
-		return templateText;
 	}
 
 	enum class SpeechSource { Event, Guide, Test };
@@ -694,17 +588,6 @@ namespace {
 				return std::tolower(static_cast<unsigned char>(lhs))
 					== std::tolower(static_cast<unsigned char>(rhs));
 			});
-	}
-
-	std::string normalizeResourcePathForCompare(std::string value)
-	{
-		std::replace(value.begin(), value.end(), '\\', '/');
-		value = lowerCopy(value);
-		while (value.rfind("./", 0) == 0) {
-			value.erase(0, 2);
-		}
-
-		return value;
 	}
 
 	bool looksLikeWorldJson(const std::string& path)
@@ -877,33 +760,6 @@ namespace {
 		}
 
 		return options;
-	}
-
-	std::string directoryOf(const std::string& path)
-	{
-		const auto slash = path.find_last_of("/\\");
-		if (slash == std::string::npos) {
-			return {};
-		}
-
-		return path.substr(0, slash + 1);
-	}
-
-	std::string joinPath(const std::string& base, const std::string& relative)
-	{
-		if (relative.size() > 1 && relative[1] == ':') {
-			return relative;
-		}
-
-		if (!relative.empty() && (relative[0] == '/' || relative[0] == '\\')) {
-			return relative;
-		}
-
-		if (base.empty()) {
-			return relative;
-		}
-
-		return base + relative;
 	}
 
 	std::string findBundledDemoFile(const std::string& name)
@@ -1246,10 +1102,10 @@ namespace {
 			return;
 		}
 
-		if (!g_layerDisplayNames.empty()) {
+		if (!g_lifts.layerNames().empty()) {
 			g_developerLayerMenu = CreatePopupMenu();
 			if (g_developerLayerMenu != nullptr) {
-				for (const auto& [layerId, displayName] : g_layerDisplayNames) {
+				for (const auto& [layerId, displayName] : g_lifts.layerNames()) {
 					if (g_developerLayerMenuIds.size()
 						>= ID_DEV_LEVEL_LAST - ID_DEV_LEVEL_FIRST + 1) {
 						break;
@@ -1702,38 +1558,14 @@ namespace {
 		}
 	}
 
-	bool startViewWeaponReload(ViewWeapon& weapon) noexcept
+	void announceWeaponReload()
 	{
-		if (weapon.activeAnimationName() != "idle" || !weapon.canReload()) {
-			return false;
-		}
-
-		g_weaponAutoReloadPending = false;
-		weapon.setAnimationOrFallback("reload", "idle");
-		const auto reloaded = weapon.reload();
-		if (reloaded && theWorldMap != nullptr) {
-			const auto weaponName = weapon.name().empty() ? "weapon" : weapon.name();
+		const auto* weapon = g_arsenal.active();
+		if (weapon != nullptr && theWorldMap != nullptr) {
 			pushEventMessage(formatEventMessage(
 				theWorldMap->messageLog().weaponReload,
-				prettifyEventName(weaponName),
-				std::string()));
+				prettifyEventName(weapon->name().empty() ? "weapon" : weapon->name())));
 		}
-
-		return reloaded;
-	}
-
-	void updatePendingViewWeaponReload() noexcept
-	{
-		if (!g_weaponAutoReloadPending || !g_activeViewWeapon) {
-			return;
-		}
-
-		auto* weapon = g_activeViewWeapon.get();
-		if (weapon->activeAnimationName() != "idle") {
-			return;
-		}
-
-		startViewWeaponReload(*weapon);
 	}
 
 	bool pollKey(int virtualKey) noexcept
@@ -1916,71 +1748,11 @@ namespace {
 			: 0;
 	}
 
-	bool isComputerPickup(const RuntimeSpriteInfo& info) noexcept
-	{
-		return info.unlocksMap
-			|| containsIgnoreCase(info.spriteSet, "computer")
-			|| containsIgnoreCase(info.name, "computer");
-	}
-
-	bool isMedikitPickup(const RuntimeSpriteInfo& info) noexcept
-	{
-		return info.pickupHealth > 0.0
-			|| containsIgnoreCase(info.spriteSet, "medikit")
-			|| containsIgnoreCase(info.spriteSet, "medic")
-			|| containsIgnoreCase(info.name, "medikit")
-			|| containsIgnoreCase(info.name, "medic");
-	}
-
-	bool isAmmoPickup(const RuntimeSpriteInfo& info) noexcept
-	{
-		return containsIgnoreCase(info.spriteSet, "ammo")
-			|| containsIgnoreCase(info.name, "ammo");
-	}
-
-	bool isKeyPickup(const RuntimeSpriteInfo& info) noexcept
-	{
-		return containsIgnoreCase(info.spriteSet, "item_key")
-			|| containsIgnoreCase(info.spriteSet, "key_")
-			|| containsIgnoreCase(info.name, "key");
-	}
-
-	bool isKeyPickupIdentity(
-		const std::string& name,
-		const std::string& spriteSet) noexcept
-	{
-		return containsIgnoreCase(spriteSet, "item_key")
-			|| containsIgnoreCase(spriteSet, "key_")
-			|| containsIgnoreCase(name, "key");
-	}
-
-	bool playerHasKeyId(const std::string& keyId) noexcept
-	{
-		if (keyId.empty()) {
-			return false;
-		}
-
-		return std::find(
-			g_playerKeyIds.begin(),
-			g_playerKeyIds.end(),
-			keyId) != g_playerKeyIds.end();
-	}
-
 	void syncWorldDoorKeyring()
 	{
 		if (theWorldMap) {
-			theWorldMap->setDoorKeyring(g_playerKeyIds);
+			theWorldMap->setDoorKeyring(g_playerKit.keys);
 		}
-	}
-
-	void addPlayerKeyId(const std::string& keyId)
-	{
-		if (keyId.empty() || playerHasKeyId(keyId)) {
-			return;
-		}
-
-		g_playerKeyIds.push_back(keyId);
-		syncWorldDoorKeyring();
 	}
 
 	bool isValidSpriteIndex(size_t spriteIndex) noexcept
@@ -2029,8 +1801,7 @@ namespace {
 
 	void updatePlayerPropViewLift() noexcept
 	{
-		if (!g_player || g_elevatorShake.active
-			|| g_pendingLayerTransition.active) {
+		if (!g_player || g_lifts.shaking() || g_lifts.ride()) {
 			return;
 		}
 
@@ -2045,17 +1816,6 @@ namespace {
 		player.setCenterProj(currentCenter
 			+ (targetCenter - currentCenter) * kPlayerPropLiftEase);
 	}
-
-	bool hasEquippedPlayerWeapon() noexcept;
-	bool activatePlayerWeapon(size_t weaponIndex, bool syncCurrent);
-	bool equipFirstUnlockedPlayerWeapon();
-	bool playerWeaponFileMatches(
-		const std::string& configuredFile,
-		const std::string& requestedFile);
-	bool unlockPlayerWeaponByFile(
-		const std::string& weaponFile,
-		size_t* unlockedIndex);
-	void syncEquippedWeaponToInventory() noexcept;
 
 	COLORREF colorForKeyId(
 		const std::string& keyId,
@@ -2279,7 +2039,6 @@ namespace {
 
 		g_combat.syncActorStates(g_sceneSprites);
 		g_combat.syncPropStates();
-		syncEquippedWeaponToInventory();
 
 		const auto& player = *g_player;
 		GameCheckpoint checkpoint;
@@ -2291,28 +2050,9 @@ namespace {
 		checkpoint.playerSlope = player.getSlope();
 		checkpoint.playerCenterProj = player.getCenterProj();
 		checkpoint.combatStats = g_playerLife.stats;
-		checkpoint.keyIds = g_playerKeyIds;
-		checkpoint.minimapUnlocked = g_minimapUnlocked;
-		checkpoint.minimapActorsUnlocked = g_minimapActorsUnlocked;
-		checkpoint.minimapSuppliesUnlocked = g_minimapSuppliesUnlocked;
+		checkpoint.kit = g_playerKit;
 		checkpoint.ledger = g_combat.ledger;
-
-		checkpoint.weapons.reserve(g_playerWeapons.size());
-		for (const auto& playerWeapon : g_playerWeapons) {
-			PlayerWeaponCheckpoint weapon;
-			weapon.file = playerWeapon.file;
-			weapon.unlocked = playerWeapon.unlocked;
-			weapon.usesAmmo = playerWeapon.weapon.usesAmmo();
-			if (weapon.usesAmmo) {
-				weapon.ammoInMagazine = playerWeapon.weapon.ammoInMagazine();
-				weapon.reserveAmmo = playerWeapon.weapon.reserveAmmo();
-			}
-			checkpoint.weapons.push_back(weapon);
-		}
-
-		if (g_activePlayerWeaponIndex < g_playerWeapons.size()) {
-			checkpoint.activeWeaponFile = g_playerWeapons[g_activePlayerWeaponIndex].file;
-		}
+		checkpoint.weapons = g_arsenal.state();
 
 		g_autoCheckpoint = std::move(checkpoint);
 		if (announce) {
@@ -2537,10 +2277,7 @@ namespace {
 		player.setCenterProj(checkpoint.playerCenterProj);
 
 		g_playerLife.stats = checkpoint.combatStats;
-		g_playerKeyIds = checkpoint.keyIds;
-		g_minimapUnlocked = checkpoint.minimapUnlocked;
-		g_minimapActorsUnlocked = checkpoint.minimapActorsUnlocked;
-		g_minimapSuppliesUnlocked = checkpoint.minimapSuppliesUnlocked;
+		g_playerKit = checkpoint.kit;
 		g_combat.ledger = checkpoint.ledger;
 		syncWorldDoorKeyring();
 
@@ -2584,34 +2321,7 @@ namespace {
 			}
 		}
 
-		for (const auto& savedWeapon : checkpoint.weapons) {
-			for (auto& playerWeapon : g_playerWeapons) {
-				if (!playerWeaponFileMatches(playerWeapon.file, savedWeapon.file)) {
-					continue;
-				}
-
-				playerWeapon.unlocked = savedWeapon.unlocked;
-				if (savedWeapon.usesAmmo && playerWeapon.weapon.usesAmmo()) {
-					playerWeapon.weapon.setAmmoCounts(
-						savedWeapon.ammoInMagazine,
-						savedWeapon.reserveAmmo);
-				}
-				break;
-			}
-		}
-
-		size_t activeWeaponIndex = g_activePlayerWeaponIndex;
-		for (size_t index = 0; index < g_playerWeapons.size(); ++index) {
-			if (playerWeaponFileMatches(
-				g_playerWeapons[index].file,
-				checkpoint.activeWeaponFile)) {
-				activeWeaponIndex = index;
-				break;
-			}
-		}
-		if (!activatePlayerWeapon(activeWeaponIndex, false)) {
-			equipFirstUnlockedPlayerWeapon();
-		}
+		g_arsenal.restore(checkpoint.weapons);
 	}
 
 	void restoreAutoCheckpoint() noexcept
@@ -2654,7 +2364,7 @@ namespace {
 			return;
 		}
 
-		switch (g_playerLife.update(deltaSeconds, kPlayerEnergyDrainPerSecond)) {
+		switch (g_playerLife.update(deltaSeconds, PlayerLife::energyDrainPerSecond)) {
 		case PlayerLife::Event::None:
 			break;
 		case PlayerLife::Event::RespawnDue:
@@ -2675,7 +2385,7 @@ namespace {
 		}
 
 		if (!g_gameGoal.requiredKey.empty()
-			&& !playerHasKeyId(g_gameGoal.requiredKey)) {
+			&& !g_playerKit.hasKey(g_gameGoal.requiredKey)) {
 			return;
 		}
 
@@ -2697,20 +2407,20 @@ namespace {
 
 	std::string essentialSaveStateSignature()
 	{
-		auto keys = g_playerKeyIds;
+		auto keys = g_playerKit.keys;
 		std::sort(keys.begin(), keys.end());
 		std::string signature = "keys:";
 		for (const auto& key : keys) {
 			signature += key + ",";
 		}
 
-		signature += g_minimapUnlocked ? "|map:1" : "|map:0";
-		signature += g_minimapActorsUnlocked ? "|actors:1" : "|actors:0";
-		signature += g_minimapSuppliesUnlocked ? "|supplies:1" : "|supplies:0";
+		signature += g_playerKit.mapUnlocked ? "|map:1" : "|map:0";
+		signature += g_playerKit.mapShowsActors ? "|actors:1" : "|actors:0";
+		signature += g_playerKit.mapShowsSupplies ? "|supplies:1" : "|supplies:0";
 		const auto completion = currentCompletionStats();
 		signature += "|kills:" + std::to_string(completion.killedEnemies);
 		signature += "|weapons:";
-		for (const auto& weapon : g_playerWeapons) {
+		for (const auto& weapon : g_arsenal.entries()) {
 			if (weapon.unlocked) {
 				signature += lowerCopy(weapon.file) + ",";
 			}
@@ -2808,158 +2518,14 @@ namespace {
 
 	void updatePlayerPickups()
 	{
-		if (!g_player || !theWorldMap || g_combat.props.empty()) {
+		if (!g_player || !theWorldMap) {
 			return;
 		}
 
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-
-		const auto& log = theWorldMap->messageLog();
-
-		for (auto& info : g_combat.props) {
-			if (info.consumed) {
-				continue;
-			}
-
-			auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - playerX;
-			const auto dy = sprite->y - playerY;
-			const auto distance = std::sqrt(dx * dx + dy * dy);
-			const auto pickupRadius = maxDouble(
-				cellSize * 0.32,
-				maxDouble(sprite->collisionRadius, sprite->scale * 0.34));
-			if (distance > pickupRadius) {
-				continue;
-			}
-
-			const auto itemName = prettifyEventName(info.spriteSet);
-
-			if (isKeyPickup(info)) {
-				addPlayerKeyId(info.keyId);
-				playWorldSoundEffect(kKeyPickupSoundPath);
-				const auto keyName = prettifyEventName(
-					info.keyId.empty() ? std::string("access") : info.keyId);
-				pushEventMessage(formatEventMessage(
-					log.keyPickup,
-					keyName,
-					std::string()));
-				sprite->visible = false;
-				info.consumed = true;
-				g_combat.markConsumed(info);
-				continue;
-			}
-
-			if (!info.pickupWeapon.empty()) {
-				syncEquippedWeaponToInventory();
-				size_t weaponIndex = g_playerWeapons.size();
-				const auto wasNewlyUnlocked =
-					unlockPlayerWeaponByFile(info.pickupWeapon, &weaponIndex);
-				if (weaponIndex < g_playerWeapons.size()) {
-					auto& pickedWeapon = g_playerWeapons[weaponIndex];
-					const auto weaponName = prettifyEventName(
-						pickedWeapon.weapon.name().empty()
-						? std::string("weapon")
-						: pickedWeapon.weapon.name());
-					const auto ammoRefilled = !wasNewlyUnlocked
-						&& pickedWeapon.weapon.usesAmmo()
-						&& pickedWeapon.weapon.refillAmmoToMax();
-					if (!wasNewlyUnlocked
-						&& weaponIndex == g_activePlayerWeaponIndex
-						&& g_player != nullptr) {
-						g_activeViewWeapon = std::make_unique<ViewWeapon>(pickedWeapon.weapon);
-						g_weaponAutoReloadPending = false;
-					}
-
-					playWorldSoundEffect(kAmmoPickupSoundPath);
-					pushEventMessage(
-						wasNewlyUnlocked
-						? "Weapon acquired: " + weaponName
-						: weaponName + (ammoRefilled
-							? " ammunition replenished"
-							: " ammunition already full"));
-					if (wasNewlyUnlocked && !hasEquippedPlayerWeapon()) {
-						activatePlayerWeapon(weaponIndex, true);
-					}
-
-					sprite->visible = false;
-					info.consumed = true;
-					g_combat.markConsumed(info);
-				}
-
-				continue;
-			}
-
-			if (isComputerPickup(info)) {
-				if (g_minimapActorsUnlocked) {
-					if (!g_minimapSuppliesUnlocked) {
-						g_minimapSuppliesUnlocked = true;
-						pushEventMessage("Map updated. Green crosses show first aid kits. Cyan triangles show weapons.");
-					}
-				}
-				else if (g_minimapUnlocked) {
-					g_minimapActorsUnlocked = true;
-					pushEventMessage(formatEventMessage(log.mapActorsUnlocked, itemName, std::string()));
-				}
-				else {
-					g_minimapUnlocked = true;
-					pushEventMessage(formatEventMessage(log.mapUnlocked, itemName, std::string()));
-				}
-
-				playWorldSoundEffect(kComputerPickupSoundPath);
-				sprite->visible = false;
-				info.consumed = true;
-				g_combat.markConsumed(info);
-				continue;
-			}
-
-			if (isAmmoPickup(info)) {
-				auto* weapon = g_activeViewWeapon.get();
-				if (weapon != nullptr
-					&& weapon->usesAmmo()
-					&& weapon->totalAmmo() < weapon->maxAmmo()) {
-					weapon->refillAmmoToMax();
-					g_weaponAutoReloadPending = false;
-					playWorldSoundEffect(kAmmoPickupSoundPath);
-					pushEventMessage(formatEventMessage(
-						log.ammoPickup,
-						itemName,
-						std::to_string(weapon->totalAmmo())));
-					sprite->visible = false;
-					info.consumed = true;
-					g_combat.markConsumed(info);
-				}
-
-				continue;
-			}
-
-			if (isMedikitPickup(info)
-				&& g_playerLife.stats.health
-				< g_playerLife.stats.maxHealth - 0.5) {
-				const auto healAmount = info.pickupHealth > 0.0
-					? info.pickupHealth
-					: g_playerLife.stats.maxHealth * 0.35;
-				g_playerLife.stats.health = clampDouble(
-					g_playerLife.stats.health + healAmount,
-					0.0,
-					g_playerLife.stats.maxHealth);
-				playWorldSoundEffect(kMedikitPickupSoundPath);
-				pushEventMessage(formatEventMessage(
-					log.healthPickup,
-					itemName,
-					formatDouble(healAmount, 0)));
-				sprite->visible = false;
-				info.consumed = true;
-				g_combat.markConsumed(info);
-			}
+		for (const auto& notice : collectPickups(*g_player, *theWorldMap, g_sceneSprites,
+			g_combat, g_playerLife, g_playerKit, g_arsenal)) {
+			playWorldSoundEffect(notice.sound);
+			pushEventMessage(notice.message);
 		}
 	}
 
@@ -3031,31 +2597,7 @@ namespace {
 
 	bool isLayerTransitionCell(int row, int column) noexcept
 	{
-		if (!theWorldMap) {
-			return false;
-		}
-
-		const auto blockId = theWorldMap->blockIdAt(row, column);
-		for (const auto& transition : g_layerTransitions) {
-			if (!g_activeLayerId.empty()
-				&& transition.fromLayer != g_activeLayerId) {
-				continue;
-			}
-
-			if (transition.hasTriggerCell
-				&& (transition.triggerRow != row
-					|| transition.triggerColumn != column)) {
-				continue;
-			}
-
-			uint8_t triggerBlockId = 0;
-			if (tryParseBlockId(transition.triggerBlockId, triggerBlockId)
-				&& triggerBlockId == blockId) {
-				return true;
-			}
-		}
-
-		return false;
+		return theWorldMap && g_lifts.startsAt(g_activeLayerId, *theWorldMap, row, column);
 	}
 
 	void drawMinimapDoorMarker(
@@ -3232,7 +2774,7 @@ namespace {
 					* static_cast<double>(mapHeight)));
 			};
 
-		if (g_minimapActorsUnlocked) {
+		if (g_playerKit.mapShowsActors) {
 			BrushHandle actorBrush(CreateSolidBrush(RGB(255, 118, 36)));
 			PenHandle actorPen(CreatePen(PS_SOLID, 1, RGB(40, 8, 0)));
 			if (actorBrush && actorPen) {
@@ -3256,8 +2798,8 @@ namespace {
 			}
 
 			for (const auto& info : g_combat.props) {
-				const bool health = g_minimapSuppliesUnlocked && isMedikitPickup(info);
-				const bool weapon = g_minimapSuppliesUnlocked && !info.pickupWeapon.empty();
+				const bool health = g_playerKit.mapShowsSupplies && isMedikitPickup(info);
+				const bool weapon = g_playerKit.mapShowsSupplies && !info.pickupWeapon.empty();
 				if (info.consumed || (!health && !weapon && !isKeyPickup(info))) {
 					continue;
 				}
@@ -3403,7 +2945,7 @@ namespace {
 		const auto activeBorder = RGB(255, 205, 82);
 
 		drawTextLine(hdc, contentLeft, cursorY, "KEYS", label);
-		if (g_playerKeyIds.empty()) {
+		if (g_playerKit.keys.empty()) {
 			drawTextLine(hdc, contentLeft + 48, cursorY, "none", muted);
 			cursorY += 24;
 		}
@@ -3412,7 +2954,7 @@ namespace {
 			const auto gap = 6;
 			auto x = contentLeft;
 			auto y = cursorY + 18;
-			for (const auto& keyId : g_playerKeyIds) {
+			for (const auto& keyId : g_playerKit.keys) {
 				if (x != contentLeft && x + slotSize > contentLeft + contentWidth) {
 					x = contentLeft;
 					y += slotSize + gap;
@@ -3439,8 +2981,8 @@ namespace {
 		auto weaponY = cursorY + 18;
 		auto visibleWeapons = 0;
 
-		for (size_t index = 0; index < g_playerWeapons.size(); ++index) {
-			const auto& runtimeWeapon = g_playerWeapons[index];
+		for (size_t index = 0; index < g_arsenal.entries().size(); ++index) {
+			const auto& runtimeWeapon = g_arsenal.entries()[index];
 			if (!runtimeWeapon.unlocked) {
 				continue;
 			}
@@ -3451,7 +2993,7 @@ namespace {
 				weaponY += weaponSlotHeight + weaponGap;
 			}
 
-			const auto active = index == g_activePlayerWeaponIndex;
+			const auto active = index == g_arsenal.activeIndex();
 			RECT slot{
 				weaponX,
 				weaponY,
@@ -3464,7 +3006,7 @@ namespace {
 				active ? activeBorder : normalBorder,
 				active);
 
-			if (const auto* texture = runtimeWeapon.weapon.currentFrame()) {
+			if (const auto* texture = runtimeWeapon.weapon.idleFrame()) {
 				drawHudTextureIcon(hdc, *texture, slot);
 			}
 
@@ -3486,16 +3028,6 @@ namespace {
 		else {
 			cursorY = weaponY + weaponSlotHeight + 16;
 		}
-	}
-
-	std::string elevatorLayerDisplayName(const std::string& layerId)
-	{
-		const auto it = g_layerDisplayNames.find(layerId);
-		if (it != g_layerDisplayNames.end() && !it->second.empty()) {
-			return it->second;
-		}
-
-		return "Uncharted destination";
 	}
 
 	struct GuideTarget {
@@ -3526,7 +3058,7 @@ namespace {
 		std::string key;
 		for (const auto* color : { "green", "red", "blue" }) {
 			const auto found = g_missionObjectives.keyLayers.find(color);
-			if (found != g_missionObjectives.keyLayers.end() && !playerHasKeyId(color)) {
+			if (found != g_missionObjectives.keyLayers.end() && !g_playerKit.hasKey(color)) {
 				key = color;
 				destination = found->second;
 				break;
@@ -3545,9 +3077,9 @@ namespace {
 				}
 			}
 		}
-		for (const auto& trip : g_layerTransitions) {
+		for (const auto& trip : g_lifts.transitions()) {
 			if (trip.fromLayer != g_activeLayerId || trip.toLayer != destination || !trip.hasTriggerCell) continue;
-			const auto floor = elevatorLayerDisplayName(destination);
+			const auto floor = g_lifts.displayName(destination);
 			std::string message = "Take the lift to " + floor + ".";
 			if (g_activeLayerId == "level_roof"
 				&& theWorldMap->groundHeightAt(g_player->getX(), g_player->getY()) > 0) {
@@ -3568,24 +3100,24 @@ namespace {
 
 	void offerGuideTip()
 	{
-		if (g_companion.speechDelay > 0 || g_actorSounds.speechSecondsRemaining > 0 || g_elevatorPanel.visible) return;
+		if (g_companion.speechDelay > 0 || g_actorSounds.speechSecondsRemaining > 0 || g_lifts.panel().visible) return;
 		if (!g_guideTips.health && g_playerLife.stats.health < g_playerLife.stats.maxHealth - 0.5) {
 			g_guideTips.health = true;
 			guideSays("You're hurt. Walk over a first aid kit to restore energy.");
 		}
-		else if (!g_guideTips.weapons && hasEquippedPlayerWeapon()) {
+		else if (!g_guideTips.weapons && g_arsenal.active()) {
 			g_guideTips.weapons = true;
 			guideSays("Walk over weapons to collect them. Use the number keys to switch weapons.");
 		}
-		else if (!g_minimapUnlocked && !g_guideTips.map) {
+		else if (!g_playerKit.mapUnlocked && !g_guideTips.map) {
 			g_guideTips.map = true;
 			guideSays("Walk up to a computer to unlock the floor map. It appears automatically.");
 		}
-		else if (g_minimapUnlocked && !g_minimapActorsUnlocked && !g_guideTips.radar) {
+		else if (g_playerKit.mapUnlocked && !g_playerKit.mapShowsActors && !g_guideTips.radar) {
 			g_guideTips.radar = true;
 			guideSays("Find a second computer to show enemies and keys on your map.");
 		}
-		else if (g_minimapActorsUnlocked && !g_minimapSuppliesUnlocked && !g_guideTips.supplies) {
+		else if (g_playerKit.mapShowsActors && !g_playerKit.mapShowsSupplies && !g_guideTips.supplies) {
 			g_guideTips.supplies = true;
 			guideSays("A third computer will show first aid kits and weapons on your map.");
 		}
@@ -3594,7 +3126,7 @@ namespace {
 	std::optional<GuideLift> findGuideLift()
 	{
 		const auto cell = static_cast<double>(theWorldMap->getCellDx());
-		for (const auto& trip : g_layerTransitions) {
+		for (const auto& trip : g_lifts.transitions()) {
 			if (trip.fromLayer != g_activeLayerId || !trip.hasTriggerCell) continue;
 			const auto* block = theWorldMap->blockAtCell(trip.triggerRow, trip.triggerColumn);
 			if (!block || !block->door.enabled || block->walls.empty()) continue;
@@ -3866,28 +3398,15 @@ namespace {
 		return angle > 0 ? "Turn right" : "Turn left";
 	}
 
-	const LayerTransition* elevatorTransitionTo(std::string_view layerId)
-	{
-		const LayerTransition* locked = nullptr;
-		for (const auto index : g_elevatorPanel.transitionIndices) {
-			const auto& transition = g_layerTransitions[index];
-			if (transition.toLayer == layerId) {
-				if (transition.requiredKey.empty() || playerHasKeyId(transition.requiredKey)) {
-					return &transition;
-				}
-				locked = &transition;
-			}
-		}
-		return locked;
-	}
-
 	void drawElevatorSelectionPanel(
 		HDC hdc,
 		const RECT& viewport) noexcept
 	{
-		g_elevatorPanel.buttons.clear();
-		if (!hdc || !g_elevatorPanel.visible
-			|| g_layerOrder.empty()
+		g_liftButtons.clear();
+		const auto& panelState = g_lifts.panel();
+		const auto& layerOrder = g_lifts.layerOrder();
+		if (!hdc || !panelState.visible
+			|| layerOrder.empty()
 			|| viewport.right - viewport.left < 240
 			|| viewport.bottom - viewport.top < 180) {
 			return;
@@ -3903,8 +3422,8 @@ namespace {
 		const auto panelWidth = (std::min)(560, static_cast<int>(viewportWidth - 48));
 		constexpr int rowHeight = 29;
 		constexpr int chromeHeight = 84;
-		const auto visible = (std::min)(g_layerOrder.size(), static_cast<size_t>((viewportHeight - chromeHeight - 12) / rowHeight));
-		const auto first = (std::min)(g_elevatorPanel.selectedIndex, g_layerOrder.size() - visible);
+		const auto visible = (std::min)(layerOrder.size(), static_cast<size_t>((viewportHeight - chromeHeight - 12) / rowHeight));
+		const auto first = (std::min)(panelState.selectedIndex, layerOrder.size() - visible);
 		const auto panelHeight = chromeHeight + static_cast<int>(visible) * rowHeight;
 		RECT panel{
 			viewport.left + (viewportWidth - panelWidth) / 2,
@@ -3923,18 +3442,17 @@ namespace {
 		drawTextLine(hdc, panel.left + 18, panel.top + 12, "ELEVATOR", RGB(255, 220, 88));
 		auto y = panel.top + 45;
 		for (size_t option = first; option < first + visible; ++option) {
-			const auto& layerId = g_layerOrder[option];
+			const auto& layerId = layerOrder[option];
 			const bool current = layerId == g_activeLayerId;
-			const bool selected = option == g_elevatorPanel.selectedIndex;
-			const auto* transition = elevatorTransitionTo(layerId);
-			const bool locked = transition && !transition->requiredKey.empty()
-				&& !playerHasKeyId(transition->requiredKey);
+			const bool selected = option == panelState.selectedIndex;
+			const auto* transition = g_lifts.routeTo(layerId, g_playerKit);
+			const bool locked = transition && !g_playerKit.opens(transition->requiredKey);
 			const RECT button{ panel.left + 10, y, panel.right - 10, y + rowHeight - 3 };
-			g_elevatorPanel.buttons.emplace_back(button, option);
+			g_liftButtons.emplace_back(button, option);
 			fillRect(hdc, button, selected ? RGB(54, 43, 92) : RGB(32, 38, 49));
 			const auto suffix = current ? "  [Current floor]" :
 				(!transition ? "  [No direct route]" : (locked ? "  [" + transition->requiredKey + " key]" : ""));
-			const auto label = std::to_string(option + 1) + ". " + elevatorLayerDisplayName(layerId) + suffix;
+			const auto label = std::to_string(option + 1) + ". " + g_lifts.displayName(layerId) + suffix;
 			RECT bounds{ button.left + 8, button.top, button.right - 8, button.bottom };
 			SetBkMode(hdc, TRANSPARENT);
 			SetTextColor(hdc, current ? RGB(130, 220, 185) : locked ? RGB(235, 130, 110) :
@@ -4130,9 +3648,9 @@ namespace {
 		}
 		else if (g_gameGoal.configured) {
 			const auto& key = g_gameGoal.requiredKey;
-			const auto objective = !key.empty() && !playerHasKeyId(key)
+			const auto objective = !key.empty() && !g_playerKit.hasKey(key)
 				? "Find the " + key + " key"
-				: "Reach " + elevatorLayerDisplayName(g_gameGoal.layerId);
+				: "Reach " + g_lifts.displayName(g_gameGoal.layerId);
 			drawOverlayLabel(hdc, { left, top, left + panelWidth, top + lineHeight }, objective, accentColor);
 			diagnosticTop += lineHeight + 4;
 		}
@@ -4145,7 +3663,7 @@ namespace {
 				performance, labelColor);
 		}
 		LONG clockTop = top;
-		if (g_minimapUnlocked) {
+		if (g_playerKit.mapUnlocked) {
 			const auto size = (std::min)(panelWidth, std::clamp(height / 6, 90, 180));
 			const auto clip = SaveDC(hdc);
 			if (clip != 0) {
@@ -4189,8 +3707,8 @@ namespace {
 		}
 
 		auto keyBottom = bottom;
-		if (g_activeViewWeapon && g_activeViewWeapon->usesAmmo()) {
-			const auto& weapon = *g_activeViewWeapon;
+		if (const auto* active = g_arsenal.active(); active != nullptr && active->usesAmmo()) {
+			const auto& weapon = *active;
 			drawOverlayLabel(hdc, { right - panelWidth, bottom - lineHeight, right, bottom },
 				"AMMO " + std::to_string(weapon.ammoInMagazine()) + "/" + std::to_string(weapon.totalAmmo()),
 				weapon.ammoInMagazine() > 0 ? labelColor : RGB(255, 170, 70), true);
@@ -4198,7 +3716,7 @@ namespace {
 		}
 		constexpr LONG keySize = 26;
 		constexpr LONG keySpacing = keySize + 4;
-		const auto keyCount = g_playerKeyIds.size();
+		const auto keyCount = g_playerKit.keys.size();
 		if (keyCount > static_cast<size_t>(panelWidth / keySpacing)) {
 			drawOverlayLabel(hdc, { right - panelWidth, keyBottom - lineHeight, right, keyBottom },
 				"KEYS " + std::to_string(keyCount), accentColor, true);
@@ -4206,7 +3724,7 @@ namespace {
 		}
 		auto keyX = right - static_cast<LONG>(keyCount) * keySpacing + 4;
 		for (size_t i = 0; i < keyCount; ++i) {
-			const auto& keyId = g_playerKeyIds[i];
+			const auto& keyId = g_playerKit.keys[i];
 			const RECT slot{ keyX, keyBottom - keySize, keyX + keySize, keyBottom };
 			const auto color = colorForKeyId(keyId);
 			drawHudIconSlot(hdc, slot, color, false);
@@ -4389,7 +3907,7 @@ namespace {
 		const auto minimapTop = rightPanel.top + margin;
 		if (rightPanelWidth >= minimapSize + margin * 2) {
 			const auto minimapLeft = rightPanel.left + margin;
-			if (g_minimapUnlocked) {
+			if (g_playerKit.mapUnlocked) {
 				drawTextLine(
 					hdc,
 					minimapLeft,
@@ -4409,7 +3927,7 @@ namespace {
 					minimapTop + minimapSize + 10,
 					"LIFTS",
 					RGB(160, 130, 245));
-				if (g_minimapActorsUnlocked) {
+				if (g_playerKit.mapShowsActors) {
 					drawTextLine(
 						hdc,
 						minimapLeft + 164,
@@ -4533,7 +4051,7 @@ namespace {
 		const auto yCell = static_cast<double>(player.getY())
 			/ maxDouble(1.0, static_cast<double>(theWorldMap->getCellDy()));
 		const auto facing = cameraFacingDegrees(player);
-		const auto* weapon = g_activeViewWeapon.get();
+		const auto* weapon = g_arsenal.active();
 		const auto weaponName =
 			weapon != nullptr && !weapon->name().empty() ? weapon->name() : "none";
 
@@ -4619,15 +4137,15 @@ namespace {
 		cursorY += lineStep;
 
 		if (!g_activeLayerId.empty()) {
-			const auto layerText = g_pendingLayerTransition.active
-				? "LAYER " + g_activeLayerId + " -> " + g_pendingLayerTransition.targetLayer
+			const auto layerText = g_lifts.ride()
+				? "LAYER " + g_activeLayerId + " -> " + g_lifts.ride()->transition.toLayer
 				: "LAYER " + g_activeLayerId;
 			drawTextLine(
 				hdc,
 				contentLeft,
 				cursorY,
 				layerText,
-				g_pendingLayerTransition.active ? RGB(255, 190, 72) : RGB(230, 230, 230));
+				g_lifts.ride() ? RGB(255, 190, 72) : RGB(230, 230, 230));
 			cursorY += lineStep;
 		}
 
@@ -4715,70 +4233,6 @@ namespace {
 		const auto facingRay = static_cast<int>(
 			std::round(normalized * static_cast<double>(player.deg360()) / 360.0));
 		return facingRay - player.degHalfVisual();
-	}
-
-	double readJsonDouble(
-		const nlohmann::json& node,
-		const char* name,
-		double fallback)
-	{
-		if (!node.contains(name) || !node[name].is_number()) {
-			return fallback;
-		}
-
-		return node[name].get<double>();
-	}
-
-	int readJsonInt(
-		const nlohmann::json& node,
-		const char* name,
-		int fallback)
-	{
-		if (!node.contains(name) || !node[name].is_number_integer()) {
-			return fallback;
-		}
-
-		return node[name].get<int>();
-	}
-
-	bool readJsonBool(
-		const nlohmann::json& node,
-		const char* name,
-		bool fallback)
-	{
-		if (!node.contains(name) || !node[name].is_boolean()) {
-			return fallback;
-		}
-
-		return node[name].get<bool>();
-	}
-
-	std::string readJsonString(
-		const nlohmann::json& node,
-		const char* name,
-		const std::string& fallback)
-	{
-		if (!node.contains(name) || !node[name].is_string()) {
-			return fallback;
-		}
-
-		return node[name].get<std::string>();
-	}
-
-	SceneLoader::PlayerStart readPlayerStart(
-		const nlohmann::json& node,
-		const SceneLoader::PlayerStart& fallback)
-	{
-		SceneLoader::PlayerStart playerStart = fallback;
-		if (!node.is_object()) {
-			return playerStart;
-		}
-
-		playerStart.xCell = readJsonDouble(node, "xCell", playerStart.xCell);
-		playerStart.yCell = readJsonDouble(node, "yCell", playerStart.yCell);
-		playerStart.facingDegrees =
-			readJsonDouble(node, "facingDegrees", playerStart.facingDegrees);
-		return playerStart;
 	}
 
 	void appendMissionSpriteObjectives(
@@ -4914,18 +4368,12 @@ namespace {
 		}
 	}
 
-	void loadLayerTransitionsFromWorldDocument(
+	void loadWorldRules(
 		const std::string& worldPath, const nlohmann::json& document)
 	{
-		g_layerTransitions.clear();
+		g_lifts.load(document);
 		g_gameGoal = {};
-		g_pendingLayerTransition = {};
-		g_elevatorPanel = {};
-		g_layerDisplayNames.clear();
-		g_layerOrder.clear();
 		g_missionObjectives = {};
-		g_layerTransitionArmed = true;
-		g_elevatorShake = {};
 
 		if (!document.is_object()) {
 			return;
@@ -4942,22 +4390,9 @@ namespace {
 				&& g_gameGoal.row >= 0 && g_gameGoal.column >= 0;
 		}
 
-		if (!document.is_object() || !document.contains("layers")) {
+		if (!document.contains("layers")) {
 			g_activeLayerId.clear();
 			return;
-		}
-
-		if (document["layers"].is_array()) {
-			for (const auto& layer : document["layers"]) {
-				if (!layer.is_object()) {
-					continue;
-				}
-
-				const auto id = readJsonString(layer, "id", std::string());
-				if (!id.empty() && g_layerDisplayNames.try_emplace(id, readJsonString(layer, "name", id)).second) {
-					g_layerOrder.push_back(id);
-				}
-			}
 		}
 
 		if (g_activeLayerId.empty()) {
@@ -4974,375 +4409,6 @@ namespace {
 			&& document["layers"].front().is_object()) {
 			g_activeLayerId =
 				readJsonString(document["layers"].front(), "id", std::string());
-		}
-
-		if (!document.contains("layerTransitions")
-			|| !document["layerTransitions"].is_array()) {
-			return;
-		}
-
-		SceneLoader::PlayerStart defaultStart;
-		if (document.contains("playerStart") && document["playerStart"].is_object()) {
-			defaultStart = readPlayerStart(document["playerStart"], defaultStart);
-		}
-
-		for (const auto& entry : document["layerTransitions"]) {
-			if (!entry.is_object()) {
-				continue;
-			}
-
-			LayerTransition transition;
-			transition.fromLayer = readJsonString(entry, "fromLayer", std::string());
-			transition.toLayer = readJsonString(entry, "toLayer", std::string());
-			transition.requiredKey = readJsonString(entry, "requiredKey", std::string());
-			transition.triggerBlockId =
-				readJsonString(entry, "triggerBlockId", std::string());
-			transition.waitSeconds = readJsonDouble(entry, "waitSeconds", 1.5);
-
-			if (entry.contains("trigger") && entry["trigger"].is_object()) {
-				const auto& trigger = entry["trigger"];
-				if (transition.triggerBlockId.empty()) {
-					transition.triggerBlockId =
-						readJsonString(trigger, "blockId", std::string());
-				}
-
-				transition.triggerRow = readJsonInt(trigger, "row", -1);
-				transition.triggerColumn = readJsonInt(trigger, "column", -1);
-				transition.hasTriggerCell =
-					transition.triggerRow >= 0 && transition.triggerColumn >= 0;
-			}
-
-			if (entry.contains("targetPlayerStart")
-				&& entry["targetPlayerStart"].is_object()) {
-				transition.targetPlayerStart =
-					readPlayerStart(entry["targetPlayerStart"], defaultStart);
-				transition.hasTargetPlayerStart = true;
-			}
-
-			if (!transition.fromLayer.empty()
-				&& !transition.toLayer.empty()
-				&& !transition.triggerBlockId.empty()) {
-				g_layerTransitions.push_back(std::move(transition));
-			}
-		}
-	}
-
-	bool tryParseBlockId(const std::string& text, uint8_t& blockId) noexcept
-	{
-		if (text.empty() || text.size() > 2) {
-			return false;
-		}
-
-		for (char ch : text) {
-			if (!std::isxdigit(static_cast<unsigned char>(ch))) {
-				return false;
-			}
-		}
-
-		try {
-			const auto value = std::stoul(text, nullptr, 16);
-			if (value > 0xff) {
-				return false;
-			}
-
-			blockId = static_cast<uint8_t>(value);
-			return true;
-		}
-		catch (...) {
-			return false;
-		}
-	}
-
-	std::unique_ptr<ViewWeapon> loadViewWeaponFromMetadata(
-		const std::string& metadataPath)
-	{
-		std::ifstream input(metadataPath);
-		if (!input.is_open()) {
-			return {};
-		}
-
-		nlohmann::json document;
-		try {
-			input >> document;
-		}
-		catch (...) {
-			return {};
-		}
-
-		if (!document.is_object() || !document.contains("animations")
-			|| !document["animations"].is_object()) {
-			return {};
-		}
-
-		const auto metadataDir = directoryOf(metadataPath);
-		const auto frameWidth = readJsonInt(document, "frameWidth", 320);
-		const auto frameHeight = readJsonInt(document, "frameHeight", 220);
-		if (frameWidth <= 0 || frameHeight <= 0) {
-			return {};
-		}
-
-		auto weapon = std::make_unique<ViewWeapon>();
-		weapon->setName(readJsonString(document, "weapon", "view_weapon"));
-		weapon->setScreenHeightFraction(
-			readJsonDouble(document, "screenHeightFraction", 0.45));
-		weapon->setDamage(readJsonDouble(document, "damage", 0.0));
-		weapon->setRangeCells(readJsonDouble(document, "rangeCells", 8.0));
-		if (document.contains("fireBehavior")
-			&& document["fireBehavior"].is_object()) {
-			const auto& fireBehavior = document["fireBehavior"];
-			weapon->setFireBehavior(
-				readJsonBool(fireBehavior, "automatic", false),
-				readJsonDouble(fireBehavior, "intervalMs", 0.0),
-				readJsonDouble(fireBehavior, "soundIntervalMs", 0.0));
-		}
-		else {
-			weapon->setFireBehavior(
-				readJsonBool(document, "automaticFire", false),
-				readJsonDouble(document, "fireIntervalMs", 0.0));
-		}
-
-		if (document.contains("sounds") && document["sounds"].is_object()) {
-			const auto fireSound =
-				readJsonString(document["sounds"], "fire", std::string());
-			if (!fireSound.empty()) {
-				weapon->setFireSoundPath(joinPath(metadataDir, fireSound));
-			}
-		}
-
-		if (document.contains("ammo") && document["ammo"].is_object()) {
-			const auto& ammo = document["ammo"];
-			weapon->setAmmo(
-				readJsonInt(ammo, "magazineSize", 0),
-				readJsonInt(ammo, "maxAmmo", 0),
-				readJsonInt(ammo, "initialAmmo", -1));
-		}
-
-		if (document.contains("anchor") && document["anchor"].is_object()) {
-			weapon->setAnchor(
-				readJsonDouble(document["anchor"], "x", 0.5),
-				readJsonDouble(document["anchor"], "y", 1.0));
-		}
-
-		if (document.contains("baseOffset") && document["baseOffset"].is_object()) {
-			weapon->setBaseOffset(
-				readJsonDouble(document["baseOffset"], "x", 0.0),
-				readJsonDouble(document["baseOffset"], "y", 0.0));
-		}
-
-		if (document.contains("bob") && document["bob"].is_object()) {
-			weapon->setBob(
-				readJsonBool(document["bob"], "enabled", true),
-				readJsonDouble(document["bob"], "amount", 1.0),
-				readJsonDouble(document["bob"], "amplitudeX", 6.0),
-				readJsonDouble(document["bob"], "amplitudeY", 4.0),
-				readJsonDouble(document["bob"], "frequencyHz", 3.0));
-		}
-
-		for (const auto& animationItem : document["animations"].items()) {
-			if (!animationItem.value().is_object()
-				|| !animationItem.value().contains("files")
-				|| !animationItem.value()["files"].is_array()) {
-				continue;
-			}
-
-			ViewWeapon::Animation animation;
-			animation.name = animationItem.key();
-			animation.frameDurationMs =
-				readJsonDouble(animationItem.value(), "frameDurationMs", 100.0);
-			animation.loop = readJsonBool(animationItem.value(), "loop", true);
-
-			for (const auto& fileEntry : animationItem.value()["files"]) {
-				if (!fileEntry.is_string()) {
-					continue;
-				}
-
-				const auto framePath = joinPath(metadataDir, fileEntry.get<std::string>());
-				auto texture = loadTextureFromFile(framePath, frameWidth, frameHeight);
-				if (texture) {
-					texture->setHasAlpha(true);
-					animation.frames.push_back(std::move(texture));
-				}
-			}
-
-			weapon->addAnimation(std::move(animation));
-		}
-
-		if (!weapon->setAnimation("idle")) {
-			return {};
-		}
-
-		return weapon;
-	}
-
-	void syncEquippedWeaponToInventory() noexcept
-	{
-		if (!g_activeViewWeapon
-			|| g_activePlayerWeaponIndex >= g_playerWeapons.size()) {
-			return;
-		}
-
-		g_playerWeapons[g_activePlayerWeaponIndex].weapon =
-			*g_activeViewWeapon;
-	}
-
-	bool playerWeaponFileMatches(
-		const std::string& lhs,
-		const std::string& rhs)
-	{
-		return normalizeResourcePathForCompare(lhs)
-			== normalizeResourcePathForCompare(rhs);
-	}
-
-	size_t findPlayerWeaponIndexByFile(const std::string& weaponFile)
-	{
-		if (weaponFile.empty()) {
-			return g_playerWeapons.size();
-		}
-
-		for (size_t index = 0; index < g_playerWeapons.size(); ++index) {
-			if (playerWeaponFileMatches(g_playerWeapons[index].file, weaponFile)) {
-				return index;
-			}
-		}
-
-		return g_playerWeapons.size();
-	}
-
-	bool hasEquippedPlayerWeapon() noexcept
-	{
-		return g_activeViewWeapon != nullptr;
-	}
-
-	bool activatePlayerWeapon(size_t weaponIndex, bool syncCurrent = true)
-	{
-		if (!g_player || weaponIndex >= g_playerWeapons.size()) {
-			return false;
-		}
-
-		if (!g_playerWeapons[weaponIndex].unlocked) {
-			return false;
-		}
-
-		if (syncCurrent) {
-			syncEquippedWeaponToInventory();
-		}
-		g_activePlayerWeaponIndex = weaponIndex;
-		g_activeViewWeapon = std::make_unique<ViewWeapon>(g_playerWeapons[weaponIndex].weapon);
-		g_weaponFireWasPressed = false;
-		g_weaponReloadWasPressed = false;
-		g_weaponAutoReloadPending = false;
-		return true;
-	}
-
-	bool equipFirstUnlockedPlayerWeapon()
-	{
-		for (size_t index = 0; index < g_playerWeapons.size(); ++index) {
-			if (g_playerWeapons[index].unlocked) {
-				return activatePlayerWeapon(index, false);
-			}
-		}
-
-		g_activeViewWeapon.reset();
-
-		return false;
-	}
-
-	bool unlockPlayerWeaponByFile(
-		const std::string& weaponFile,
-		size_t* unlockedIndex = nullptr)
-	{
-		const auto weaponIndex = findPlayerWeaponIndexByFile(weaponFile);
-		if (weaponIndex >= g_playerWeapons.size()) {
-			return false;
-		}
-
-		const auto wasUnlocked = g_playerWeapons[weaponIndex].unlocked;
-		g_playerWeapons[weaponIndex].unlocked = true;
-		if (unlockedIndex != nullptr) {
-			*unlockedIndex = weaponIndex;
-		}
-
-		return !wasUnlocked;
-	}
-
-	void restorePlayerWeaponAmmo(
-		const std::map<std::string, std::pair<int, int>>& ammoByWeaponFile)
-	{
-		for (auto& playerWeapon : g_playerWeapons) {
-			const auto ammo = ammoByWeaponFile.find(playerWeapon.file);
-			if (ammo != ammoByWeaponFile.end()
-				&& playerWeapon.weapon.usesAmmo()) {
-				playerWeapon.weapon.setAmmoCounts(
-					ammo->second.first,
-					ammo->second.second);
-			}
-		}
-	}
-
-	void restorePlayerWeaponUnlockedState(
-		const std::map<std::string, bool>& unlockedByWeaponFile)
-	{
-		for (auto& playerWeapon : g_playerWeapons) {
-			for (const auto& item : unlockedByWeaponFile) {
-				if (playerWeaponFileMatches(playerWeapon.file, item.first)) {
-					playerWeapon.unlocked = item.second;
-					break;
-				}
-			}
-		}
-	}
-
-	void loadPlayerWeaponsForScene(
-		const SceneLoader::Scene& scene,
-		const std::string& projectDir)
-	{
-		g_playerWeapons.clear();
-		g_activePlayerWeaponIndex = 0;
-
-		auto weaponConfigs = scene.playerWeapons;
-		if (weaponConfigs.empty() && !scene.playerWeapon.file.empty()) {
-			weaponConfigs.push_back(scene.playerWeapon);
-		}
-
-		size_t activeWeaponIndex = 0;
-		for (const auto& weaponConfig : weaponConfigs) {
-			if (!weaponConfig.visible || weaponConfig.file.empty()) {
-				continue;
-			}
-
-			const auto weaponPath = joinPath(projectDir, weaponConfig.file);
-			auto viewWeapon = loadViewWeaponFromMetadata(weaponPath);
-			if (!viewWeapon) {
-				MessageBox(
-					g_hWnd,
-					("Failed to load player weapon metadata:\n" + weaponPath).c_str(),
-					g_szAppTitle,
-					MB_OK | MB_ICONWARNING);
-				continue;
-			}
-
-			if (weaponConfig.screenHeightFraction > 0.0) {
-				viewWeapon->setScreenHeightFraction(
-					weaponConfig.screenHeightFraction);
-			}
-
-			if (weaponConfig.file == scene.playerWeapon.file) {
-				activeWeaponIndex = g_playerWeapons.size();
-			}
-
-			RuntimePlayerWeapon playerWeapon;
-			playerWeapon.file = weaponConfig.file;
-			playerWeapon.weapon = std::move(*viewWeapon);
-			playerWeapon.unlocked = weaponConfig.unlocked;
-			g_playerWeapons.push_back(std::move(playerWeapon));
-		}
-
-		if (!g_playerWeapons.empty()) {
-			g_activePlayerWeaponIndex =
-				(std::min)(activeWeaponIndex, g_playerWeapons.size() - 1);
-			if (!activatePlayerWeapon(g_activePlayerWeaponIndex, false)) {
-				equipFirstUnlockedPlayerWeapon();
-			}
 		}
 	}
 }
@@ -5361,9 +4427,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
 		g_guideTips = {};
-		g_minimapUnlocked = false;
-		g_minimapActorsUnlocked = false;
-		g_minimapSuppliesUnlocked = false;
+		g_playerKit.forgetMap();
 		g_keyHudTextures.clear();
 	}
 
@@ -5503,7 +4567,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 
 	SpriteCollection sceneSprites;
 	g_player = std::move(camera);
-	g_activeViewWeapon.reset();
+	g_arsenal = {};
 
 	if (scene == nullptr) {
 		std::vector<SpriteFrame> spriteViews;
@@ -5555,7 +4619,13 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			if (guide.collisionRadius <= 0) guide.collisionRadius = guide.scale * 0.43;
 		}
 
-		loadPlayerWeaponsForScene(*scene, projectDir);
+		g_arsenal.load(*scene, {
+			.directory = projectDir,
+			.loadTexture = loadTextureFromFile,
+			.reportError = [](const std::string& message) {
+				MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONWARNING);
+			}
+		});
 	}
 
 	theWorldMap = std::move(worldMap);
@@ -5571,13 +4641,6 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	syncWorldDoorKeyring();
 	g_resetSimulationClock = true;
 	g_playerMovingThisFrame = false;
-	g_weaponFireWasPressed = false;
-	g_weaponReloadWasPressed = false;
-	g_weaponAutoReloadPending = false;
-	std::fill(
-		g_weaponSwitchWasPressed,
-		g_weaponSwitchWasPressed + 9,
-		false);
 	g_playerLife.damageFlashSeconds = 0.0;
 	g_soundEffectWarningShown = false;
 	g_lastDoorEffectTimeMs = 0;
@@ -5671,14 +4734,14 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	if (loadingDifferentProject) {
 		g_activeLayerId.clear();
 		g_combat.ledger = {};
-		g_playerKeyIds.clear();
+		g_playerKit.keys.clear();
 		g_autoCheckpoint = {};
 		g_playerLife.revive();
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
 	}
 
-	loadLayerTransitionsFromWorldDocument(worldPath, worldDocument);
+	loadWorldRules(worldPath, worldDocument);
 	if (!g_activeLayerId.empty()) {
 		sceneResult = sceneLoader.loadFromDocument(assets.project, g_activeLayerId);
 		if (!sceneResult.success) {
@@ -5701,7 +4764,6 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousPlayer = std::move(g_player);
-	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!SetupWorld(assets,
 		worldPath,
@@ -5711,7 +4773,6 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_activeLayerId)) {
 		theWorldMap = std::move(previousWorldMap);
 		g_player = std::move(previousPlayer);
-		g_activeViewWeapon = std::move(previousViewWeapon);
 		return false;
 	}
 
@@ -5906,15 +4967,13 @@ void GivePlayerAllKeys()
 		"yellow"
 	};
 
-	const auto previousCount = g_playerKeyIds.size();
+	auto changed = false;
 	for (const auto* keyId : kAllKeyIds) {
-		addPlayerKeyId(keyId);
+		changed = g_playerKit.addKey(keyId) || changed;
 	}
+	syncWorldDoorKeyring();
 
-	pushEventMessage(
-		g_playerKeyIds.size() == previousCount
-		? "All keys already enabled"
-		: "All keys enabled");
+	pushEventMessage(changed ? "All keys enabled" : "All keys already enabled");
 }
 
 static
@@ -5924,18 +4983,7 @@ void GivePlayerAllWeapons()
 		return;
 	}
 
-	syncEquippedWeaponToInventory();
-	auto changed = false;
-	for (auto& playerWeapon : g_playerWeapons) {
-		changed = !playerWeapon.unlocked || changed;
-		playerWeapon.unlocked = true;
-	}
-
-	if (!hasEquippedPlayerWeapon()) {
-		equipFirstUnlockedPlayerWeapon();
-	}
-
-	pushEventMessage(changed
+	pushEventMessage(g_arsenal.unlockAll()
 		? "All weapons available"
 		: "All weapons already available");
 }
@@ -5947,31 +4995,17 @@ void RefillPlayerAmmo()
 		return;
 	}
 
-	syncEquippedWeaponToInventory();
-
-	auto changed = false;
-	auto hadAmmoWeapon = false;
-	for (auto& playerWeapon : g_playerWeapons) {
-		if (!playerWeapon.unlocked || !playerWeapon.weapon.usesAmmo()) {
-			continue;
-		}
-
-		hadAmmoWeapon = true;
-		changed = playerWeapon.weapon.refillAmmoToMax() || changed;
+	switch (g_arsenal.refillAll()) {
+	case Arsenal::Refill::NoAmmoWeapon:
+		pushEventMessage("No ammo-based weapon available");
+		break;
+	case Arsenal::Refill::Full:
+		pushEventMessage("Ammo already full");
+		break;
+	case Arsenal::Refill::Refilled:
+		pushEventMessage("Ammo refilled");
+		break;
 	}
-
-	if (g_activePlayerWeaponIndex < g_playerWeapons.size()
-		&& g_playerWeapons[g_activePlayerWeaponIndex].unlocked
-		&& g_player) {
-		g_activeViewWeapon = std::make_unique<ViewWeapon>(
-			g_playerWeapons[g_activePlayerWeaponIndex].weapon);
-	}
-
-	g_weaponAutoReloadPending = false;
-	pushEventMessage(
-		hadAmmoWeapon
-		? (changed ? "Ammo refilled" : "Ammo already full")
-		: "No ammo-based weapon available");
 }
 
 static
@@ -6013,10 +5047,7 @@ void JumpToDeveloperLayer(size_t menuIndex)
 		return;
 	}
 
-	g_pendingLayerTransition = {};
-	g_elevatorShake = {};
-	g_layerTransitionArmed = true;
-	hideElevatorSelectionPanel();
+	g_lifts.reset();
 	hideSavePointPanel();
 	if (g_developerLayerMenu != nullptr) {
 		CheckMenuRadioItem(
@@ -6026,7 +5057,7 @@ void JumpToDeveloperLayer(size_t menuIndex)
 			ID_DEV_LEVEL_FIRST + static_cast<UINT>(menuIndex),
 			MF_BYCOMMAND);
 	}
-	pushEventMessage("Arrived at " + elevatorLayerDisplayName(targetLayerId));
+	pushEventMessage("Arrived at " + g_lifts.displayName(targetLayerId));
 }
 
 static
@@ -6245,32 +5276,10 @@ bool SwitchToActiveLayer(
 	const auto previousStats = g_playerLife.stats;
 	g_combat.syncActorStates(g_sceneSprites);
 	g_combat.syncPropStates();
-	syncEquippedWeaponToInventory();
-	std::map<std::string, std::pair<int, int>> previousWeaponAmmoByFile;
-	std::map<std::string, bool> previousWeaponUnlockedByFile;
-	std::string previousActiveWeaponFile;
-	if (g_activePlayerWeaponIndex < g_playerWeapons.size()) {
-		previousActiveWeaponFile =
-			g_playerWeapons[g_activePlayerWeaponIndex].file;
-	}
-
-	for (const auto& playerWeapon : g_playerWeapons) {
-		previousWeaponUnlockedByFile[playerWeapon.file] =
-			playerWeapon.unlocked;
-		if (playerWeapon.weapon.usesAmmo()) {
-			previousWeaponAmmoByFile[playerWeapon.file] = {
-				playerWeapon.weapon.ammoInMagazine(),
-				playerWeapon.weapon.reserveAmmo()
-			};
-		}
-	}
-
-	auto previousPlayerWeapons = g_playerWeapons;
-	const auto previousActivePlayerWeaponIndex = g_activePlayerWeaponIndex;
+	const auto previousWeapons = g_arsenal.state();
 
 	auto previousWorldMap = std::move(theWorldMap);
 	auto previousPlayer = std::move(g_player);
-	auto previousViewWeapon = std::move(g_activeViewWeapon);
 
 	if (!SetupWorld(g_projectAssets,
 		g_currentWorldPath,
@@ -6282,34 +5291,14 @@ bool SwitchToActiveLayer(
 		preservePlayerStats)) {
 		theWorldMap = std::move(previousWorldMap);
 		g_player = std::move(previousPlayer);
-		g_activeViewWeapon = std::move(previousViewWeapon);
 		g_playerLife.stats = previousStats;
-		g_playerWeapons = std::move(previousPlayerWeapons);
-		g_activePlayerWeaponIndex = previousActivePlayerWeaponIndex;
 		return false;
 	}
 
 	cancelLandingIntro();
 	if (preservePlayerStats) {
 		g_playerLife.stats = previousStats;
-		restorePlayerWeaponUnlockedState(previousWeaponUnlockedByFile);
-		restorePlayerWeaponAmmo(previousWeaponAmmoByFile);
-
-		size_t restoredWeaponIndex = g_activePlayerWeaponIndex;
-		if (!previousActiveWeaponFile.empty()) {
-			for (size_t index = 0; index < g_playerWeapons.size(); ++index) {
-				if (g_playerWeapons[index].file == previousActiveWeaponFile) {
-					restoredWeaponIndex = index;
-					break;
-				}
-			}
-		}
-
-		if (restoredWeaponIndex < g_playerWeapons.size()) {
-			if (!activatePlayerWeapon(restoredWeaponIndex, false)) {
-				equipFirstUnlockedPlayerWeapon();
-			}
-		}
+		g_arsenal.restore(previousWeapons);
 	}
 
 	return true;
@@ -6318,148 +5307,26 @@ bool SwitchToActiveLayer(
 
 /* -------------------------------------------------------------------------- */
 
-static
-bool layerTransitionMatchesCell(
-	const LayerTransition& transition,
-	int row,
-	int column,
-	uint8_t blockId) noexcept
-{
-	if (transition.fromLayer != g_activeLayerId) {
-		return false;
-	}
-
-	if (transition.hasTriggerCell
-		&& (transition.triggerRow != row || transition.triggerColumn != column)) {
-		return false;
-	}
-
-	uint8_t triggerBlockId = 0;
-	return tryParseBlockId(transition.triggerBlockId, triggerBlockId)
-		&& triggerBlockId == blockId;
-}
-
-static
-std::vector<size_t> layerTransitionsForElevatorCell(
-	int row,
-	int column,
-	uint8_t blockId)
-{
-	std::vector<size_t> matches;
-	for (size_t index = 0; index < g_layerTransitions.size(); ++index) {
-		if (layerTransitionMatchesCell(
-			g_layerTransitions[index],
-			row,
-			column,
-			blockId)) {
-			matches.push_back(index);
-		}
-	}
-
-	return matches;
-}
-
-static
-void hideElevatorSelectionPanel() noexcept
-{
-	g_elevatorPanel = {};
-}
-
-static
-void showElevatorSelectionPanel(
-	int row,
-	int column,
-	uint8_t blockId,
-	std::vector<size_t> transitionIndices)
-{
-	if (transitionIndices.empty() || g_layerOrder.empty()) {
-		hideElevatorSelectionPanel();
-		return;
-	}
-
-	if (g_elevatorPanel.visible
-		&& g_elevatorPanel.row == row
-		&& g_elevatorPanel.column == column
-		&& g_elevatorPanel.blockId == blockId
-		&& g_elevatorPanel.transitionIndices == transitionIndices) {
-		return;
-	}
-
-	g_elevatorPanel.visible = true;
-	g_elevatorPanel.row = row;
-	g_elevatorPanel.column = column;
-	g_elevatorPanel.blockId = blockId;
-	g_elevatorPanel.transitionIndices = std::move(transitionIndices);
-	const auto current = std::find(g_layerOrder.begin(), g_layerOrder.end(), g_activeLayerId);
-	g_elevatorPanel.selectedIndex = current == g_layerOrder.end() ? 0 : current - g_layerOrder.begin();
-	pushEventMessage("Choose destination");
-}
-
-static
-void beginLayerTransition(
-	const LayerTransition& transition,
-	int row,
-	int column)
-{
-	if (!transition.requiredKey.empty()
-		&& !playerHasKeyId(transition.requiredKey)) {
-		pushEventMessage(
-			"Access denied: " + transition.requiredKey + " key required");
-		return;
-	}
-
-	hideElevatorSelectionPanel();
-
-	g_pendingLayerTransition.active = true;
-	g_pendingLayerTransition.targetLayer = transition.toLayer;
-	g_pendingLayerTransition.waitSeconds =
-		maxDouble(0.0, transition.waitSeconds);
-	g_pendingLayerTransition.elapsedSeconds = 0.0;
-	g_pendingLayerTransition.targetPlayerStart =
-		transition.targetPlayerStart;
-	g_pendingLayerTransition.hasTargetPlayerStart =
-		transition.hasTargetPlayerStart;
-	g_pendingLayerTransition.triggerRow = row;
-	g_pendingLayerTransition.triggerColumn = column;
-
-	g_layerTransitionArmed = false;
-
-	g_elevatorShake.active = true;
-	g_elevatorShake.elapsedSeconds = 0.0;
-	g_elevatorShake.totalSeconds =
-		g_pendingLayerTransition.waitSeconds + 1.1;
-	g_elevatorShake.hasBaseline = false;
-	playDoorOpeningEffectAt(row, column);
-}
-
 static void selectElevatorFloor(size_t floor)
 {
-	if (floor >= g_layerOrder.size()) {
-		return;
+	const auto refusal = g_lifts.selectFloor(floor, g_activeLayerId, g_playerKit);
+	if (!refusal.empty()) {
+		pushEventMessage(refusal);
 	}
-	g_elevatorPanel.selectedIndex = floor;
-	const auto& layerId = g_layerOrder[floor];
-	if (layerId == g_activeLayerId) {
-		hideElevatorSelectionPanel();
-		g_layerTransitionArmed = false;
-	}
-	else if (const auto* transition = elevatorTransitionTo(layerId)) {
-		beginLayerTransition(*transition, g_elevatorPanel.row, g_elevatorPanel.column);
-	}
-	else {
-		pushEventMessage("No direct route to " + elevatorLayerDisplayName(layerId));
+	if (const auto& ride = g_lifts.ride()) {
+		playDoorOpeningEffectAt(ride->row, ride->column);
 	}
 }
 
 static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 {
-	if (!g_elevatorPanel.visible) {
+	if (!g_lifts.panel().visible) {
 		return false;
 	}
 
 	const auto number = key >= '1' && key <= '9' ? key - '1'
-		: key >= VK_NUMPAD1 && key <= VK_NUMPAD9 ? key - VK_NUMPAD1 : g_layerOrder.size();
-	if (number < g_layerOrder.size()) {
+		: key >= VK_NUMPAD1 && key <= VK_NUMPAD9 ? key - VK_NUMPAD1 : g_lifts.layerOrder().size();
+	if (number < g_lifts.layerOrder().size()) {
 		if (!repeated) {
 			selectElevatorFloor(number);
 		}
@@ -6468,27 +5335,24 @@ static bool handleElevatorSelectionKey(WPARAM key, bool repeated)
 
 	switch (key) {
 	case VK_ESCAPE:
-		hideElevatorSelectionPanel();
-		g_layerTransitionArmed = false;
+		g_lifts.cancelSelection();
 		pushEventMessage("Destination selection cancelled");
 		return true;
 	case VK_UP:
 	case 'W':
 		if (!repeated) {
-			const auto count = g_layerOrder.size();
-			g_elevatorPanel.selectedIndex = (g_elevatorPanel.selectedIndex + count - 1) % count;
+			g_lifts.moveSelection(-1);
 		}
 		return true;
 	case VK_DOWN:
 	case 'S':
 		if (!repeated) {
-			g_elevatorPanel.selectedIndex =
-				(g_elevatorPanel.selectedIndex + 1) % g_layerOrder.size();
+			g_lifts.moveSelection(1);
 		}
 		return true;
 	case VK_RETURN:
 		if (!repeated) {
-			selectElevatorFloor(g_elevatorPanel.selectedIndex);
+			selectElevatorFloor(g_lifts.panel().selectedIndex);
 		}
 		return true;
 	default:
@@ -6505,142 +5369,32 @@ void UpdateLayerTransition(double deltaSeconds)
 		return;
 	}
 
-	auto& player = *g_player;
-
-	// Apply elevator tremor: wobble vertical slope and horizontal projection center.
-	if (g_elevatorShake.active) {
-		if (!g_elevatorShake.hasBaseline) {
-			g_elevatorShake.baseSlope = player.getSlope();
-			g_elevatorShake.baseCenterProj = player.getCenterProj();
-			g_elevatorShake.hasBaseline = true;
-		}
-
-		g_elevatorShake.elapsedSeconds += deltaSeconds;
-		const auto total = g_elevatorShake.totalSeconds > 0.01
-			? g_elevatorShake.totalSeconds
-			: 0.01;
-		const auto progress = g_elevatorShake.elapsedSeconds / total;
-
-		if (progress >= 1.0) {
-			player.setSlope(g_elevatorShake.baseSlope);
-			player.setCenterProj(g_elevatorShake.baseCenterProj);
-			g_elevatorShake = {};
-		}
-		else {
-			const auto easing = 1.0 - progress;
-			const auto t = g_elevatorShake.elapsedSeconds;
-			const auto verticalAmp = 14.0 * easing;
-			const auto horizontalAmp = 0.06 * easing;
-			const auto slopeOffset =
-				std::sin(t * 36.0) * verticalAmp
-				+ std::sin(t * 22.0 + 0.7) * verticalAmp * 0.45;
-			const auto centerOffset =
-				std::sin(t * 19.0 + 0.3) * horizontalAmp;
-			player.setSlope(
-				g_elevatorShake.baseSlope
-				+ static_cast<int>(std::round(slopeOffset)));
-			player.setCenterProj(
-				g_elevatorShake.baseCenterProj + centerOffset);
-		}
+	// Give the guide time to clear the threshold even on immediate floor selection.
+	const auto* robot = g_companion.lift ? g_sceneSprites.get(g_companion.index) : nullptr;
+	const auto guideBoarding = robot && robot->visible
+		&& !g_companion.lift->readyToDepart({ robot->x, robot->y });
+	const auto update = g_lifts.update(g_activeLayerId, *g_player, *theWorldMap, deltaSeconds, guideBoarding);
+	if (update.panelOpened) {
+		pushEventMessage("Choose destination");
 	}
-
-	if (g_layerTransitions.empty() || g_activeLayerId.empty()) {
+	if (!update.arrival) {
 		return;
 	}
 
-	if (g_pendingLayerTransition.active) {
-		// Give the guide time to clear the threshold even on immediate floor selection.
-		// Bound the wait in case an enemy is blocking its approach.
-		if (g_companion.lift && g_pendingLayerTransition.boardingSeconds < 1.0) {
-			const auto* robot = g_sceneSprites.get(g_companion.index);
-			if (robot && robot->visible && !g_companion.lift->readyToDepart({ robot->x, robot->y })) {
-				g_pendingLayerTransition.boardingSeconds += deltaSeconds;
-				return;
-			}
-		}
-		if (g_pendingLayerTransition.triggerRow >= 0
-			&& g_pendingLayerTransition.triggerColumn >= 0) {
-			theWorldMap->forceDoorClosingAt(
-				g_pendingLayerTransition.triggerRow,
-				g_pendingLayerTransition.triggerColumn,
-				deltaSeconds);
-		}
-
-		g_pendingLayerTransition.elapsedSeconds += deltaSeconds;
-		if (g_pendingLayerTransition.elapsedSeconds
-			< g_pendingLayerTransition.waitSeconds) {
-			return;
-		}
-
-		const auto targetLayer = g_pendingLayerTransition.targetLayer;
-		const auto targetPlayerStart = g_pendingLayerTransition.targetPlayerStart;
-		const auto hasTargetPlayerStart =
-			g_pendingLayerTransition.hasTargetPlayerStart;
-
-		g_activeLayerId = targetLayer;
-		g_pendingLayerTransition = {};
-		g_layerTransitionArmed = false;
-		const auto cabinSide = g_companion.cabinSide;
-		const auto switched = SwitchToActiveLayer(
-			hasTargetPlayerStart ? &targetPlayerStart : nullptr,
-			true);
-		if (switched && hasTargetPlayerStart && theWorldMap != nullptr) {
-			g_companion.cabinSide = cabinSide;
-			const auto targetColumn =
-				static_cast<int>(std::floor(targetPlayerStart.xCell));
-			const auto targetRow =
-				static_cast<int>(std::floor(targetPlayerStart.yCell));
-			theWorldMap->forceDoorOpenAt(targetRow, targetColumn);
-			playDoorOpeningEffectAt(targetRow, targetColumn);
-		}
-		if (g_elevatorShake.active) {
-			g_elevatorShake.hasBaseline = false;
-		}
+	const auto& arrival = *update.arrival;
+	const auto* start = arrival.hasTargetPlayerStart ? &arrival.targetPlayerStart : nullptr;
+	const auto cabinSide = g_companion.cabinSide;
+	g_activeLayerId = arrival.toLayer;
+	if (!SwitchToActiveLayer(start, true)) {
 		return;
 	}
-
-	const auto row = player.getRow(theWorldMap->getCellDy());
-	const auto column = player.getCol(theWorldMap->getCellDx());
-	if (row < 0
-		|| column < 0
-		|| row >= theWorldMap->getRowCount()
-		|| column >= theWorldMap->getColCount()) {
-		return;
+	g_lifts.arrive(arrival, *theWorldMap);
+	if (start != nullptr) {
+		g_companion.cabinSide = cabinSide;
+		playDoorOpeningEffectAt(
+			static_cast<int>(std::floor(start->yCell)),
+			static_cast<int>(std::floor(start->xCell)));
 	}
-
-	const auto currentBlockId = theWorldMap->blockIdAt(row, column);
-	auto availableTransitions =
-		layerTransitionsForElevatorCell(row, column, currentBlockId);
-	const auto playerOnAnyTriggerOfActiveLayer =
-		!availableTransitions.empty();
-
-	if (!playerOnAnyTriggerOfActiveLayer) {
-		if (g_elevatorPanel.visible) {
-			hideElevatorSelectionPanel();
-		}
-		g_layerTransitionArmed = true;
-	}
-
-	if (!g_layerTransitionArmed || g_elevatorPanel.visible) {
-		return;
-	}
-
-	if (availableTransitions.empty()) {
-		return;
-	}
-
-	const auto* block = theWorldMap->blockAtCell(row, column);
-	if (block != nullptr
-		&& block->door.enabled
-		&& !theWorldMap->isDoorOpenAt(row, column)) {
-		return;
-	}
-
-	showElevatorSelectionPanel(
-		row,
-		column,
-		currentBlockId,
-		std::move(availableTransitions));
 }
 
 
@@ -6693,10 +5447,9 @@ void UpdateActors(double deltaSeconds)
 		g_combat.update(currentActorScene(), deltaSeconds);
 	}
 	g_combat.advanceAnimations(g_sceneSprites, deltaSeconds);
-	if (g_activeViewWeapon) {
-		g_activeViewWeapon->advance(deltaSeconds, g_playerMovingThisFrame);
+	if (g_arsenal.advance(deltaSeconds, g_playerMovingThisFrame)) {
+		announceWeaponReload();
 	}
-	updatePendingViewWeaponReload();
 	updateGameCompletionState();
 	updateCompletionSummary(deltaSeconds);
 }
@@ -6713,11 +5466,7 @@ void MovePlayer(double deltaSeconds)
 		return;
 	}
 
-	if (g_pendingLayerTransition.active) {
-		return;
-	}
-
-	if (g_elevatorPanel.visible) {
+	if (g_lifts.ride() || g_lifts.panel().visible) {
 		return;
 	}
 
@@ -6840,52 +5589,21 @@ void MovePlayer(double deltaSeconds)
 		g_player->setCenterProj(double(0.10));
 	}
 
-	for (size_t weaponIndex = 0;
-		weaponIndex < g_playerWeapons.size() && weaponIndex < 9;
-		++weaponIndex) {
-		const bool switchPressed = pollKey('1' + static_cast<int>(weaponIndex));
-		if (switchPressed && !g_weaponSwitchWasPressed[weaponIndex]) {
-			activatePlayerWeapon(weaponIndex);
-		}
-
-		g_weaponSwitchWasPressed[weaponIndex] = switchPressed;
+	Arsenal::Controls controls{ .fire = pollKey(VK_SPACE), .reload = pollKey('R') };
+	for (size_t index = 0; index < controls.select.size(); ++index) {
+		controls.select[index] = pollKey('1' + static_cast<int>(index));
 	}
-
-	if (auto* weapon = g_activeViewWeapon.get()) {
-		const bool firePressed = pollKey(VK_SPACE);
-		const bool reloadPressed = pollKey('R');
-
-		const auto automaticFire = weapon->automaticFire();
-		const auto shouldFire = automaticFire
-			? firePressed && weapon->fireEventReady()
-			: firePressed && !g_weaponFireWasPressed;
-		if (shouldFire) {
-			const auto weaponReady = weapon->activeAnimationName() == "idle"
-				|| (automaticFire && weapon->activeAnimationName() == "fire");
-			if (weaponReady && weapon->canFire() && weapon->consumeRound()) {
-				weapon->restartAnimationOrFallback("fire", "idle");
-				weapon->markFireEventStarted();
-				if (weapon->fireSoundReady()) {
-					playViewWeaponFireSound(*weapon);
-					weapon->markFireSoundStarted();
-				}
-				g_combat.alertActors(currentActorScene(), *weapon);
-				g_combat.firePlayerWeapon(currentActorScene(), *weapon);
-				if (weapon->needsReload()) {
-					g_weaponAutoReloadPending = true;
-				}
-			}
-			else if (weaponReady) {
-				startViewWeaponReload(*weapon);
-			}
+	const auto action = g_arsenal.operate(controls);
+	if (action.fired) {
+		const auto& weapon = *g_arsenal.active();
+		if (action.fireSound) {
+			playViewWeaponFireSound(weapon);
 		}
-
-		if (reloadPressed && !g_weaponReloadWasPressed) {
-			startViewWeaponReload(*weapon);
-		}
-
-		g_weaponFireWasPressed = firePressed;
-		g_weaponReloadWasPressed = reloadPressed;
+		g_combat.alertActors(currentActorScene(), weapon);
+		g_combat.firePlayerWeapon(currentActorScene(), weapon);
+	}
+	if (action.reloaded) {
+		announceWeaponReload();
 	}
 }
 
@@ -7012,7 +5730,7 @@ void Render3DEnvironment() {
 			g_landingIntro ? g_landingIntro->camera : *g_player,
 			*theWorldMap,
 			g_sceneSprites.all(),
-			g_landingIntro ? nullptr : g_activeViewWeapon.get(),
+			g_landingIntro ? nullptr : g_arsenal.active(),
 			std::span(poses).first(poseCount)
 		};
 		const auto renderBegin = Clock::now();
@@ -7317,11 +6035,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_LBUTTONUP:
-		if (g_elevatorPanel.visible) {
+		if (g_lifts.panel().visible) {
 			const POINT cursor{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
-			const auto button = std::find_if(g_elevatorPanel.buttons.begin(), g_elevatorPanel.buttons.end(),
+			const auto button = std::find_if(g_liftButtons.begin(), g_liftButtons.end(),
 				[cursor](const auto& entry) { return PtInRect(&entry.first, cursor) != FALSE; });
-			if (button != g_elevatorPanel.buttons.end()) {
+			if (button != g_liftButtons.end()) {
 				selectElevatorFloor(button->second);
 			}
 			return 0L;
@@ -7479,7 +6197,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		g_softwareRenderer.reset();
 		g_openGLRenderer.reset();
 		g_player.reset();
-		g_activeViewWeapon.reset();
+		g_arsenal = {};
 		cancelLandingIntro();
 		g_sceneSprites.clear();
 		g_backgroundMusicPlayer.stop();

@@ -104,6 +104,8 @@ public:
 
     void advance(double deltaSeconds, bool playerIsMoving) noexcept;
     const Texture* currentFrame() const noexcept;
+    // The resting look, for inventory icons.
+    const Texture* idleFrame() const noexcept;
     std::optional<FramePlacement> framePlacement(int viewportWidth, int viewportHeight) const noexcept;
 
 private:

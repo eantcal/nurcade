@@ -162,10 +162,12 @@ You can also pass a world package directly:
 ### Linux (work in progress)
 
 The engine, its tests and a first Linux player build with GCC. The player opens
-an SDL 3 window and lets you walk through the levels in OpenGL, where enemies
-chase and attack you. Weapons, pickups, HUD, sound, lifts and menus are still
-available only on Windows. The window title shows health and lives; after dying
-you restart the level, and after the last life the whole world.
+an SDL 3 window and renders in OpenGL. You can shoot and reload, collect weapons,
+ammunition, keys, first aid kits and computers, and ride the lifts between levels.
+The graphical HUD, sound, menus, save points, the guide robot and the mission
+ending are still available only on Windows. Plain text shows health, lives,
+ammunition, keys and messages. After dying you restart the level as you entered
+it, and after the last life the whole world.
 
 On Ubuntu 26.04:
 
@@ -182,7 +184,9 @@ The Linux build does not generate the coastal demo. Pass the path of the
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 Arrows move and turn, **Shift** runs and strafes, **Page Up/Down** look up and
-down, **1-9** change level, **H** advances the clock by one hour and **F11** or
+down, **Space** fires, **R** reloads and **1-9** switch weapons. In a lift, choose
+the floor with **1-9** or with the arrows and **Enter**, or press **Esc** to stay.
+**F1-F9** jump to a level, **H** advances the clock by one hour and **F11** or
 **Esc** toggles fullscreen. Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`,
 `--immortal`, `--quality=fast` or `--screenshot=file.bmp` to choose the starting view.
 

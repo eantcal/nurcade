@@ -47,7 +47,10 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(NURCADE_ENGINE_SOURCES
     src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
+    src/engine/Arsenal.cpp
     src/engine/Combat.cpp
+    src/engine/Lifts.cpp
+    src/engine/Pickups.cpp
     src/engine/Player.cpp
     src/engine/RayCaster.cpp
     src/engine/RaycastEngine.cpp
@@ -65,10 +68,16 @@ set(NURCADE_ENGINE_SOURCES
 set(NURCADE_ENGINE_HEADERS
     src/engine/ActorSounds.h
     src/engine/ActorSystem.h
+    src/engine/Arsenal.h
+    src/engine/AssetPath.h
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
     src/engine/Combat.h
+    src/engine/EventText.h
     src/engine/FrameBuffer.h
+    src/engine/JsonFields.h
+    src/engine/Lifts.h
+    src/engine/Pickups.h
     src/engine/Player.h
     src/engine/PlayerLife.h
     src/engine/MapCell.h

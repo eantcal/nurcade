@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Arsenal.h"
 #include "Combat.h"
 #include "OpenGLRenderer.h"
 #include "Player.h"
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -36,15 +38,23 @@ public:
 
     explicit SceneAssets(const std::filesystem::path& worldFile);
 
+    const nlohmann::json& world() const noexcept { return m_document; }
+
     // Level identifiers in file order. Empty for worlds without levels.
     const std::vector<std::string>& layers() const noexcept { return m_layers; }
     const std::string& startLayer() const noexcept { return m_startLayer; }
 
-    // Also fills the combat with the level's actors and props, as its ledger remembers them.
-    // Throws when the level cannot be loaded.
-    LoadedScene load(const std::string& layerId, Combat& combat);
+    // Also fills the combat with the level's actors and props, as its ledger remembers them,
+    // and the arsenal with the weapons as the world defines them. A start replaces the one of
+    // the level. Throws when the level cannot be loaded.
+    LoadedScene load(const std::string& layerId, const std::optional<SceneLoader::PlayerStart>& start,
+        Combat& combat, Arsenal& arsenal);
 
 private:
+    using ImageKey = std::tuple<std::string, int, int>; // File, width and height.
+    static ImageKey imageKey(const std::filesystem::path& file, int width, int height);
+    // Decodes the images that are not in memory yet, several at a time.
+    void preload(const std::vector<ImageKey>& images);
     std::shared_ptr<Texture> texture(const std::filesystem::path& file, int width, int height);
 
     std::string m_worldFile;
@@ -52,5 +62,5 @@ private:
     nlohmann::json m_document;
     std::vector<std::string> m_layers;
     std::string m_startLayer;
-    std::map<std::tuple<std::string, int, int>, std::shared_ptr<Texture>> m_textures;
+    std::map<ImageKey, std::shared_ptr<Texture>> m_textures;
 };

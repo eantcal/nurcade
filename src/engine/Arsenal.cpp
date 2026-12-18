@@ -1,0 +1,333 @@
+// This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
+// Licensed under the MIT License. See COPYING file in the project root.
+
+#include "Arsenal.h"
+
+#include "AssetPath.h"
+#include "EventText.h"
+#include "JsonFields.h"
+#include "Texture.h"
+
+#include <algorithm>
+#include <fstream>
+#include <utility>
+
+std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalSource& source)
+{
+    std::ifstream input(file);
+    const auto document = input ? nlohmann::json::parse(input, nullptr, false) : nlohmann::json();
+    if (!document.is_object() || !document.contains("animations") || !document["animations"].is_object()) {
+        return std::nullopt;
+    }
+    const auto frameWidth = readJsonInt(document, "frameWidth", 320);
+    const auto frameHeight = readJsonInt(document, "frameHeight", 220);
+    if (frameWidth <= 0 || frameHeight <= 0) {
+        return std::nullopt;
+    }
+
+    const auto directory = directoryOf(file);
+    const auto section = [&document](const char* name) {
+        const auto node = document.find(name);
+        return node != document.end() && node->is_object() ? &*node : nullptr;
+    };
+
+    ViewWeapon weapon;
+    weapon.setName(readJsonString(document, "weapon", "view_weapon"));
+    weapon.setScreenHeightFraction(readJsonDouble(document, "screenHeightFraction", 0.45));
+    weapon.setDamage(readJsonDouble(document, "damage", 0.0));
+    weapon.setRangeCells(readJsonDouble(document, "rangeCells", 8.0));
+    if (const auto* fire = section("fireBehavior")) {
+        weapon.setFireBehavior(
+            readJsonBool(*fire, "automatic", false),
+            readJsonDouble(*fire, "intervalMs", 0.0),
+            readJsonDouble(*fire, "soundIntervalMs", 0.0));
+    }
+    else {
+        weapon.setFireBehavior(
+            readJsonBool(document, "automaticFire", false),
+            readJsonDouble(document, "fireIntervalMs", 0.0));
+    }
+    if (const auto* sounds = section("sounds")) {
+        if (const auto sound = readJsonString(*sounds, "fire", {}); !sound.empty()) {
+            weapon.setFireSoundPath(joinPath(directory, sound));
+        }
+    }
+    if (const auto* ammo = section("ammo")) {
+        weapon.setAmmo(
+            readJsonInt(*ammo, "magazineSize", 0),
+            readJsonInt(*ammo, "maxAmmo", 0),
+            readJsonInt(*ammo, "initialAmmo", -1));
+    }
+    if (const auto* anchor = section("anchor")) {
+        weapon.setAnchor(readJsonDouble(*anchor, "x", 0.5), readJsonDouble(*anchor, "y", 1.0));
+    }
+    if (const auto* offset = section("baseOffset")) {
+        weapon.setBaseOffset(readJsonDouble(*offset, "x", 0.0), readJsonDouble(*offset, "y", 0.0));
+    }
+    if (const auto* bob = section("bob")) {
+        weapon.setBob(
+            readJsonBool(*bob, "enabled", true),
+            readJsonDouble(*bob, "amount", 1.0),
+            readJsonDouble(*bob, "amplitudeX", 6.0),
+            readJsonDouble(*bob, "amplitudeY", 4.0),
+            readJsonDouble(*bob, "frequencyHz", 3.0));
+    }
+
+    for (const auto& [name, node] : document["animations"].items()) {
+        if (!node.is_object() || !node.contains("files") || !node["files"].is_array()) {
+            continue;
+        }
+        ViewWeapon::Animation animation;
+        animation.name = name;
+        animation.frameDurationMs = readJsonDouble(node, "frameDurationMs", 100.0);
+        animation.loop = readJsonBool(node, "loop", true);
+        for (const auto& image : node["files"]) {
+            if (!image.is_string()) {
+                continue;
+            }
+            if (auto texture = source.loadTexture(
+                    joinPath(directory, image.get<std::string>()), frameWidth, frameHeight)) {
+                texture->setHasAlpha(true);
+                animation.frames.push_back(std::move(texture));
+            }
+        }
+        weapon.addAnimation(std::move(animation));
+    }
+    return weapon.setAnimation("idle") ? std::optional(std::move(weapon)) : std::nullopt;
+}
+
+void Arsenal::load(const SceneLoader::Scene& scene, const ArsenalSource& source)
+{
+    *this = {};
+    auto configs = scene.playerWeapons;
+    if (configs.empty() && !scene.playerWeapon.file.empty()) {
+        configs.push_back(scene.playerWeapon);
+    }
+
+    std::size_t preferred = 0;
+    for (const auto& config : configs) {
+        if (!config.visible || config.file.empty()) {
+            continue;
+        }
+        const auto path = joinPath(source.directory, config.file);
+        auto weapon = loadViewWeapon(path, source);
+        if (!weapon) {
+            source.reportError("Failed to load player weapon metadata:\n" + path);
+            continue;
+        }
+        if (config.screenHeightFraction > 0.0) {
+            weapon->setScreenHeightFraction(config.screenHeightFraction);
+        }
+        if (config.file == scene.playerWeapon.file) {
+            preferred = m_entries.size();
+        }
+        m_entries.push_back({ config.file, std::move(*weapon), config.unlocked });
+    }
+    if (!equip(preferred)) {
+        equipFirstUnlocked();
+    }
+}
+
+const ViewWeapon* Arsenal::active() const noexcept
+{
+    return m_active < m_entries.size() ? &m_entries[m_active].weapon : nullptr;
+}
+
+ViewWeapon* Arsenal::hand() noexcept
+{
+    return m_active < m_entries.size() ? &m_entries[m_active].weapon : nullptr;
+}
+
+std::size_t Arsenal::find(const std::string& file) const
+{
+    const auto entry = std::find_if(m_entries.begin(), m_entries.end(),
+        [&file](const Entry& candidate) { return !file.empty() && sameAssetFile(candidate.file, file); });
+    return entry == m_entries.end() ? kNone : static_cast<std::size_t>(entry - m_entries.begin());
+}
+
+bool Arsenal::equip(std::size_t index) noexcept
+{
+    if (index >= m_entries.size() || !m_entries[index].unlocked) {
+        return false;
+    }
+    m_active = index;
+    // Keys that are still held count as new presses for the new weapon.
+    m_previous.fire = false;
+    m_previous.reload = false;
+    m_reloadPending = false;
+    return true;
+}
+
+bool Arsenal::equipFirstUnlocked() noexcept
+{
+    m_active = kNone;
+    const auto entry = std::find_if(m_entries.begin(), m_entries.end(),
+        [](const Entry& candidate) { return candidate.unlocked; });
+    return equip(static_cast<std::size_t>(entry - m_entries.begin()));
+}
+
+Arsenal::State Arsenal::state() const
+{
+    State state;
+    for (const auto& entry : m_entries) {
+        state.entries.push_back({ entry.file, entry.unlocked,
+            entry.weapon.ammoInMagazine(), entry.weapon.reserveAmmo() });
+    }
+    if (m_active < m_entries.size()) {
+        state.activeFile = m_entries[m_active].file;
+    }
+    return state;
+}
+
+void Arsenal::restore(const State& state)
+{
+    for (const auto& saved : state.entries) {
+        const auto index = find(saved.file);
+        if (index == kNone) {
+            continue;
+        }
+        auto& entry = m_entries[index];
+        entry.unlocked = saved.unlocked;
+        if (entry.weapon.usesAmmo()) {
+            entry.weapon.setAmmoCounts(saved.ammoInMagazine, saved.reserveAmmo);
+        }
+    }
+    const auto saved = find(state.activeFile);
+    if (!equip(saved == kNone ? m_active : saved)) {
+        equipFirstUnlocked();
+    }
+}
+
+Arsenal::Pickup Arsenal::pickUp(const std::string& file)
+{
+    const auto index = find(file);
+    if (index == kNone) {
+        return Pickup::Unknown;
+    }
+    auto& entry = m_entries[index];
+    if (!entry.unlocked) {
+        entry.unlocked = true;
+        if (!active()) {
+            equip(index);
+        }
+        return Pickup::Unlocked;
+    }
+    if (index == m_active) {
+        m_reloadPending = false;
+    }
+    return entry.weapon.usesAmmo() && entry.weapon.refillAmmoToMax() ? Pickup::Refilled : Pickup::Full;
+}
+
+std::string Arsenal::displayName(const std::string& file) const
+{
+    const auto index = find(file);
+    if (index == kNone) {
+        return {};
+    }
+    const auto& name = m_entries[index].weapon.name();
+    return name.empty() ? "weapon" : prettifyEventName(name);
+}
+
+bool Arsenal::refillActive() noexcept
+{
+    auto* weapon = hand();
+    if (!weapon || !weapon->usesAmmo() || weapon->totalAmmo() >= weapon->maxAmmo()) {
+        return false;
+    }
+    weapon->refillAmmoToMax();
+    m_reloadPending = false;
+    return true;
+}
+
+bool Arsenal::unlockAll() noexcept
+{
+    bool changed = false;
+    for (auto& entry : m_entries) {
+        changed = !entry.unlocked || changed;
+        entry.unlocked = true;
+    }
+    if (!active()) {
+        equipFirstUnlocked();
+    }
+    return changed;
+}
+
+Arsenal::Refill Arsenal::refillAll() noexcept
+{
+    auto result = Refill::NoAmmoWeapon;
+    for (auto& entry : m_entries) {
+        if (entry.unlocked && entry.weapon.usesAmmo()) {
+            if (entry.weapon.refillAmmoToMax()) {
+                result = Refill::Refilled;
+            }
+            else if (result == Refill::NoAmmoWeapon) {
+                result = Refill::Full;
+            }
+        }
+    }
+    m_reloadPending = false;
+    return result;
+}
+
+bool Arsenal::reload() noexcept
+{
+    auto& weapon = *hand();
+    if (weapon.activeAnimationName() != "idle" || !weapon.canReload()) {
+        return false;
+    }
+    m_reloadPending = false;
+    weapon.setAnimationOrFallback("reload", "idle");
+    return weapon.reload();
+}
+
+Arsenal::Action Arsenal::operate(const Controls& controls)
+{
+    for (std::size_t index = 0; index < controls.select.size() && index < m_entries.size(); ++index) {
+        if (controls.select[index] && !m_previous.select[index]) {
+            equip(index);
+        }
+        m_previous.select[index] = controls.select[index];
+    }
+
+    Action action;
+    auto* weapon = hand();
+    if (!weapon) {
+        return action;
+    }
+    const bool automatic = weapon->automaticFire();
+    if (controls.fire && (automatic ? weapon->fireEventReady() : !m_previous.fire)) {
+        const auto& animation = weapon->activeAnimationName();
+        const bool ready = animation == "idle" || (automatic && animation == "fire");
+        if (ready && weapon->canFire() && weapon->consumeRound()) {
+            weapon->restartAnimationOrFallback("fire", "idle");
+            weapon->markFireEventStarted();
+            action.fired = true;
+            action.fireSound = weapon->fireSoundReady();
+            if (action.fireSound) {
+                weapon->markFireSoundStarted();
+            }
+            if (weapon->needsReload()) {
+                m_reloadPending = true;
+            }
+        }
+        else if (ready) {
+            action.reloaded = reload();
+        }
+    }
+    if (controls.reload && !m_previous.reload) {
+        action.reloaded = reload() || action.reloaded;
+    }
+    m_previous.fire = controls.fire;
+    m_previous.reload = controls.reload;
+    return action;
+}
+
+bool Arsenal::advance(double deltaSeconds, bool playerIsMoving) noexcept
+{
+    auto* weapon = hand();
+    if (!weapon) {
+        return false;
+    }
+    weapon->advance(deltaSeconds, playerIsMoving);
+    return m_reloadPending && reload();
+}
