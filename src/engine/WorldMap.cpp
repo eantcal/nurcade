@@ -471,6 +471,22 @@ bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	const auto width = static_cast<double>(getCellDx());
 	const auto depth = static_cast<double>(getCellDy());
+	// Going down is always possible. Going up is, as long as the ledge is low where the mover meets it.
+	const auto highest = std::min(width, depth) / 8.0;
+	// Both are the heights at the two ends of the edge, on either side of it.
+	// Positions are across the edge and along it, the latter as a fraction.
+	const auto tooHigh = [highest](std::array<double, 2> before, std::array<double, 2> after,
+		double edge, double fromAcross, double toAcross, double fromAlong, double toAlong) {
+		const auto& mine = fromAcross < edge ? before : after;
+		const auto& other = fromAcross < edge ? after : before;
+		const auto climb = [&](double along) {
+			return std::lerp(other[0] - mine[0], other[1] - mine[1], std::clamp(along, 0.0, 1.0));
+		};
+		if ((fromAcross < edge) != (toAcross < edge)) {
+			return climb(std::lerp(fromAlong, toAlong, (edge - fromAcross) / (toAcross - fromAcross))) > highest;
+		}
+		return std::max(climb(fromAlong), climb(toAlong)) > highest;
+	};
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
 			const auto current = floorCornerHeights(row, col);
@@ -478,10 +494,14 @@ bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius
 			const auto south = floorCornerHeights(row + 1, col);
 			const Point2d corner{ (col + 1) * width, (row + 1) * depth };
 			if (col + 1 < getColCount() && (current[3] != east[0] || current[2] != east[1])
+				&& tooHigh({ current[3], current[2] }, { east[0], east[1] }, corner.first, from.first, to.first,
+					from.second / depth - row, to.second / depth - row)
 				&& wallBlocksPath(from, to, { corner.first, row * depth }, corner, radius)) {
 				return true;
 			}
 			if (row + 1 < getRowCount() && (current[1] != south[0] || current[2] != south[3])
+				&& tooHigh({ current[1], current[2] }, { south[0], south[3] }, corner.second, from.second, to.second,
+					from.first / width - col, to.first / width - col)
 				&& wallBlocksPath(from, to, { col * width, corner.second }, corner, radius)) {
 				return true;
 			}

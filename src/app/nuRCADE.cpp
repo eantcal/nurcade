@@ -60,6 +60,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 #include "Checkpoint.h"
 #include "Combat.h"
 #include "EventText.h"
+#include "Footing.h"
 #include "GuideRoute.h"
 #include "GuideYield.h"
 #include "Hud.h"
@@ -107,10 +108,6 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow);
 static constexpr double kTurnBaseDegPerSec = 90.0;    // initial rate for precise small turns
 static constexpr double kTurnMaxDegPerSec = 300.0;    // cap reached after holding the key
 static constexpr double kTurnAccelDegPerSec2 = 360.0; // ramp-up acceleration (~0.6s to cap)
-static constexpr double kPlayerBaseViewCenter = 0.5;
-static constexpr double kPlayerPropLiftViewCenter = 0.64;
-static constexpr double kPlayerPropLiftEase = 0.28;
-static constexpr double kPlayerPropStandRadiusCells = 0.58;
 
 #define RENDER_X_RES 1024
 #define RENDER_Y_RES 1024
@@ -1489,8 +1486,8 @@ namespace {
 			4.0,
 			(std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0);
 		// The guide moves out of the way. It never stops the player, not even in a corner.
-		return g_sceneSprites.bodyBlocksPath({ previousX, previousY }, { destinationX, destinationY }, playerRadius,
-			g_sceneSprites.get(g_companion.index), false);
+		return g_sceneSprites.bodyBlocksPlayer({ previousX, previousY }, { destinationX, destinationY }, playerRadius,
+			g_sceneSprites.get(g_companion.index));
 	}
 
 	Player::Cell movePlayerRespectingDestructibleProps(int offset, int degrees = 0)
@@ -1508,6 +1505,7 @@ namespace {
 			previousPosition.second,
 			destinationPosition.first,
 			destinationPosition.second)) {
+			softenStep(player, *theWorldMap, previousPosition);
 			return destinationCell;
 		}
 
@@ -1536,58 +1534,13 @@ namespace {
 	}
 
 
-	bool isPlayerStandingOnProp(const char* spriteIdentity, double radiusCells) noexcept
-	{
-		if (!g_player || !theWorldMap || spriteIdentity == nullptr) {
-			return false;
-		}
-
-		const auto& player = *g_player;
-		const auto playerX = static_cast<double>(player.getX());
-		const auto playerY = static_cast<double>(player.getY());
-		const auto cellSize =
-			(static_cast<double>(theWorldMap->getCellDx())
-				+ static_cast<double>(theWorldMap->getCellDy())) * 0.5;
-		const auto radius = maxDouble(1.0, radiusCells * cellSize);
-
-		for (const auto& info : g_combat.props) {
-			if (info.consumed
-				|| (!containsIgnoreCase(info.spriteSet, spriteIdentity)
-					&& !containsIgnoreCase(info.name, spriteIdentity))) {
-				continue;
-			}
-
-			const auto* sprite = g_sceneSprites.get(info.spriteIndex);
-			if (sprite == nullptr || !sprite->visible) {
-				continue;
-			}
-
-			const auto dx = sprite->x - playerX;
-			const auto dy = sprite->y - playerY;
-			if (std::sqrt(dx * dx + dy * dy) <= radius) {
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	void updatePlayerPropViewLift() noexcept
 	{
-		if (!g_player || g_lifts.shaking() || g_lifts.ride()) {
+		if (!g_player || !theWorldMap || g_lifts.shaking() || g_lifts.ride()) {
 			return;
 		}
 
-		auto& player = *g_player;
-		auto targetCenter = kPlayerBaseViewCenter;
-		if (isPlayerStandingOnProp("supply_crate", kPlayerPropStandRadiusCells)
-			|| isPlayerStandingOnProp("toolbox", kPlayerPropStandRadiusCells)) {
-			targetCenter = kPlayerPropLiftViewCenter;
-		}
-
-		const auto currentCenter = player.getCenterProj();
-		player.setCenterProj(currentCenter
-			+ (targetCenter - currentCenter) * kPlayerPropLiftEase);
+		easeViewHeight(*g_player, *theWorldMap, g_sceneSprites, g_combat);
 	}
 
 	std::shared_ptr<Texture> loadHudImage(const std::string& file)

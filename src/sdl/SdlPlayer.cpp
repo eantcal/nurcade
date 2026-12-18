@@ -9,6 +9,7 @@
 #include "Checkpoint.h"
 #include "Combat.h"
 #include "EventText.h"
+#include "Footing.h"
 #include "FrameBuffer.h"
 #include "Hud.h"
 #include "Lifts.h"
@@ -161,8 +162,11 @@ void walk(LoadedScene& scene, int offset, int rays = 0)
     auto& camera = *scene.camera;
     const auto previous = camera.getPosition();
     camera.moveTo(offset, *scene.map, rays);
-    if (scene.sprites.bodyBlocksPath(previous, camera.getPosition(), playerRadius(*scene.map))) {
+    if (scene.sprites.bodyBlocksPlayer(previous, camera.getPosition(), playerRadius(*scene.map))) {
         camera.setPos(previous);
+    }
+    else {
+        softenStep(camera, *scene.map, previous);
     }
 }
 
@@ -311,6 +315,9 @@ public:
         if (m_life.alive() && m_savePoints.update(camera, map, m_scene.sprites, m_combat, m_kit, m_arsenal,
                 m_mission.stats(m_combat).killedEnemies)) {
             say("Recovery station ready");
+        }
+        if (!m_lifts.ride() && !m_lifts.shaking()) {
+            easeViewHeight(camera, map, m_scene.sprites, m_combat);
         }
         m_scene.sprites.setPlayerBody(camera.getPosition(), playerRadius(map));
         for (const auto& notice : collectPickups(

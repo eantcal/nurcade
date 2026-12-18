@@ -54,6 +54,9 @@ public:
     bool bodyBlocksPath(Point from, Point to, double radius, const Sprite* mover = nullptr,
         bool includePlayer = true) const noexcept;
 
+    // The same for the player, who steps over low props. One sprite can be left out.
+    bool bodyBlocksPlayer(Point from, Point to, double radius, const Sprite* ignored = nullptr) const noexcept;
+
     bool move(
         std::size_t index,
         double dx,

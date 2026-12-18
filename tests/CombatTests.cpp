@@ -1,4 +1,5 @@
 #include "Combat.h"
+#include "Footing.h"
 #include "Player.h"
 #include "SpriteCollection.h"
 #include "WorldMap.h"
@@ -97,6 +98,27 @@ TEST_F(CombatTests, RangedDamageFallsWithTheSquareOfTheDistance)
     EXPECT_NEAR(life.stats.health, 100.0 - 20.0 / 4.0, 1e-9);
     EXPECT_GT(life.damageFlashOpacity(), 0.0);
     EXPECT_EQ(played, std::vector<std::string>{ Combat::rangedAttackSound });
+}
+
+TEST_F(CombatTests, ThePlayerStepsOverAnAmmunitionBoxButNotABarrel)
+{
+    auto box = barrel("ammo_box", 2.5);
+    const auto boxSprite = spawn(box);
+    spawn(barrel("barrel", 4.5));
+    const auto at = [](double column) { return SpriteCollection::Point{ column * kCell, 1.5 * kCell }; };
+    EXPECT_FALSE(sprites.bodyBlocksPlayer(at(2.0), at(3.0), kCell / 8));
+    EXPECT_TRUE(sprites.bodyBlocksPlayer(at(4.0), at(5.0), kCell / 8));
+    EXPECT_TRUE(sprites.bodyBlocksPath(at(2.0), at(3.0), kCell / 8)) << "Enemies still walk around it.";
+
+    const auto look = [this](double column) {
+        player.setPos({ column * kCell, 1.5 * kCell });
+        for (int i = 0; i < 60; ++i) easeViewHeight(player, map, sprites, combat);
+        return player.getCenterProj();
+    };
+    EXPECT_NEAR(0.64, look(2.5), 1e-6);
+    EXPECT_NEAR(0.5, look(3.5), 1e-6);
+    sprites.get(boxSprite)->visible = false;
+    EXPECT_NEAR(0.5, look(2.5), 1e-6);
 }
 
 TEST_F(CombatTests, MeleeNeedsToBeCloseAndWaitsForItsCooldown)

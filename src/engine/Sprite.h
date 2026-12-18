@@ -138,6 +138,7 @@ struct Sprite {
     size_t animationFrameIndex = 0;
     double verticalOffset = 0.0;
     bool followsGround = false;
+    bool stepsOver = false; // A solid body so low that the player walks over it.
     bool solidBody = false; // Live actors and physical props only. Pickups remain walkable.
     std::shared_ptr<const SpriteModel> model; // OpenGL draws this instead of the billboard.
     double modelTimeSeconds = std::numeric_limits<double>::infinity(); // Debris is settled by default.

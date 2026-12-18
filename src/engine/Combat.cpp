@@ -3,6 +3,7 @@
 
 #include "Combat.h"
 
+#include "Pickups.h"
 #include "Player.h"
 #include "SpriteCollection.h"
 #include "TextCompare.h"
@@ -317,6 +318,7 @@ std::optional<std::size_t> Combat::spawn(
     // Appending the effect sprites above may reallocate the collection.
     auto& sprite = *sprites.get(index);
     sprite.solidBody = info.blocksPlayer || isActor;
+    sprite.stepsOver = !isActor && isAmmoPickup(info); // Full pockets must not turn it into a wall.
     if (isActor || (info.blocksPlayer && sprite.collisionRadius <= 0.0)) {
         sprite.collisionRadius = (std::max)(sprite.collisionRadius, sprite.scale * 0.28);
     }

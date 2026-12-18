@@ -296,7 +296,7 @@ void verifyRamp()
         }
     }
 
-    const WorldMap::Point2d side{ 320, 80 };
+    const WorldMap::Point2d side{ 352, 80 }; // Near the top. The low half can be climbed from the side.
     camera.setPos(side);
     camera.setAlpha(camera.deg90() - camera.degHalfVisual());
     camera.moveTo(100, map, 0);

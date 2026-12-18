@@ -50,6 +50,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Arsenal.cpp
     src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
+    src/engine/Footing.cpp
     src/engine/Hud.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
@@ -79,6 +80,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/ColumnDepthBuffer.h
     src/engine/Combat.h
     src/engine/EventText.h
+    src/engine/Footing.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
     src/engine/GuideRoute.h

@@ -1,4 +1,5 @@
 #include "ActorSystem.h"
+#include "Footing.h"
 #include "GuideRoute.h"
 #include "GuideYield.h"
 #include "Player.h"
@@ -374,6 +375,54 @@ TEST(ActorSystemTests, GuideStepsAwayFromAnApproachingPlayer)
     // A lift moves the player. That is not a speed.
     yield.observe({ 2000, 100 }, 1.0 / 60);
     EXPECT_DOUBLE_EQ(0, yield.playerSpeed());
+}
+
+TEST(ActorSystemTests, RampsCanBeLeftEverywhereAndClimbedWhereTheyAreLow)
+{
+    // Two slopes and a landing in the middle row, 32 units high. One eighth of a cell is 16.
+    constexpr auto world = R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 5, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "floor.png"}},
+        "blocks": {
+            "00": {"floor": {"texture": "01", "height": 0}},
+            "01": {"floor": {"texture": "01", "height": 0}, "ramp": {"uphill": "east", "rise": 32}},
+            "02": {"floor": {"texture": "01", "height": 32}},
+            "03": {"floor": {"texture": "01", "height": 0}, "ramp": {"uphill": "west", "rise": 32}},
+            "04": {"floor": {"texture": "01", "height": 12}}
+        },
+        "cells": [["00","00","00","00","00"], ["00","01","02","03","04"], ["00","00","00","00","00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    const auto blocked = [&map](WorldMap::Point2d from, WorldMap::Point2d to) { return map.blocksMovement(from, to, 16); };
+
+    // Over the top along the slopes, both ways.
+    EXPECT_FALSE(blocked({ 100, 192 }, { 320, 192 }));
+    EXPECT_FALSE(blocked({ 320, 192 }, { 100, 192 }));
+    EXPECT_FALSE(blocked({ 500, 192 }, { 320, 192 }));
+    // The landing is a wall from below and a ledge from above, on both sides.
+    for (const auto outside : { 64.0, 320.0 }) {
+        EXPECT_TRUE(blocked({ 320, outside }, { 320, 192 }));
+        EXPECT_FALSE(blocked({ 320, 192 }, { 320, outside }));
+    }
+    // After the fall, right below the ledge, only the way back up is closed.
+    EXPECT_FALSE(blocked({ 320, 125 }, { 330, 125 }));
+    EXPECT_FALSE(blocked({ 320, 125 }, { 320, 115 }));
+    EXPECT_TRUE(blocked({ 320, 125 }, { 320, 130 }));
+    // The side of a slope is open where it is low.
+    EXPECT_FALSE(blocked({ 160, 100 }, { 160, 160 }));
+    EXPECT_TRUE(blocked({ 240, 100 }, { 240, 160 }));
+    EXPECT_FALSE(blocked({ 240, 160 }, { 240, 100 }));
+    EXPECT_FALSE(blocked({ 576, 100 }, { 576, 160 })) << "A low step.";
+
+    // The eyes do not jump down with the feet.
+    Player player(320, 125, 60, 320, 200, 0, 0.5);
+    softenStep(player, map, { 320, 135 });
+    EXPECT_DOUBLE_EQ(0.75, player.getCenterProj());
+    softenStep(player, map, { 320, 120 });
+    EXPECT_DOUBLE_EQ(0.75, player.getCenterProj());
 }
 
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
