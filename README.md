@@ -43,6 +43,8 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `Space` | Fire the active weapon |
 | `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
+| `F2` | Save the current scene as a PNG (Windows player) |
+| `F3` | Start or stop an animated GIF (Windows player) |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F6` | Toggle performance diagnostics |
 | `F7` | Toggle immortality |
@@ -51,6 +53,8 @@ What started as a single-frame rendering demo has grown into a small but complet
 | `F10` / `F11` | Background music volume down / up |
 | `Esc` | Leave fullscreen or quit from the window |
 | `F12` | Quit |
+
+Windows captures go to `Pictures\nuRCADE` in your user folder, even when OneDrive redirects Pictures. F2 saves the rendered view at its native resolution without HUD or notifications. F3 records a silent looping GIF at up to 10 fps and 640 pixels wide. Stop with F3 or quit to finish saving. Both actions are also available under View.
 
 The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
 

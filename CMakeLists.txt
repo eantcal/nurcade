@@ -51,6 +51,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
     src/engine/Footing.cpp
+    src/engine/GifWriter.cpp
     src/engine/Hud.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
@@ -81,6 +82,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Combat.h
     src/engine/EventText.h
     src/engine/Footing.h
+    src/engine/GifWriter.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
     src/engine/GuideRoute.h
@@ -121,6 +123,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/GdiHudCanvas.cpp
     src/win/LoadingScreen.cpp
     src/win/OggVorbisDecoder.cpp
+    src/win/PlayerCapture.cpp
     src/render/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
     src/win/TextToSpeechPlayer.cpp
@@ -135,6 +138,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/GdiHudCanvas.h
     src/win/LoadingScreen.h
     src/win/OggVorbisDecoder.h
+    src/win/PlayerCapture.h
     src/render/OpenGLDaylight.h
     src/render/OpenGLRenderer.h
     src/render/OpenGLSurface.h
@@ -713,6 +717,8 @@ set_target_properties(nuRCADEFreshPackage PROPERTIES FOLDER "Packaging")
 
 if(BUILD_TESTING)
     include(cmake/EngineTests.cmake)
+    target_sources(nuRCADETests PRIVATE tests/PlayerCaptureTests.cpp)
+    target_link_libraries(nuRCADETests PRIVATE nuRCADEWinSupport)
 
     # Driver-dependent OpenGL rendering probe. Run it explicitly to capture a PNG.
     add_executable(nuRCADEOpenGLPreview tests/OpenGLRoomPreview.cpp tests/OpaqueRoom.h)

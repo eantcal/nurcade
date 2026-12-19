@@ -66,6 +66,8 @@ BEGIN
     END
     POPUP "&View"
     BEGIN
+        MENUITEM "Save screenshot (PNG)\tF2", ID_VIEW_SCREENSHOT
+        MENUITEM "Start / stop recording (GIF)\tF3", ID_VIEW_RECORD_GIF
         MENUITEM "&Fullscreen\tF5",            ID_VIEW_FULLSCREEN
         POPUP "&Renderer"
         BEGIN

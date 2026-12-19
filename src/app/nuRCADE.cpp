@@ -87,6 +87,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "D2dPresenter.h"
 #include "OpenGLRenderer.h"
 #include "WinFramePresenter.h"
+#include "PlayerCapture.h"
 #include "WinTextureLoader.h"
 #include "ViewWeapon.h"
 #include "WorldJsonLoader.h"
@@ -411,6 +412,7 @@ bool g_showPerfHud = false;
 // DirectDraw + GDI StretchDIBits present path; otherwise the legacy path is
 // used for both the regular window and the borderless fullscreen window.
 D2dPresenter g_presenter;
+PlayerCapture g_capture;
 std::unique_ptr<OpenGLRenderer> g_openGLRenderer;
 
 inline void emaUpdate(double& accumulator, double sample) noexcept {
@@ -4651,6 +4653,7 @@ void Render3DEnvironment() {
 			: g_softwareRenderer->lastRenderProfile().totalMs;
 		emaUpdate(g_frameStats.renderMs, renderMs);
 
+		g_capture.submit(*frame, srcWidth, srcHeight);
 		if (g_presenter.ready() && g_presenter.beginFrame()) {
 			// Hardware path: GPU-scaled 3D frame + GDI HUD via Direct2D interop.
 			const auto presentBegin = Clock::now();
@@ -4675,6 +4678,7 @@ void Render3DEnvironment() {
 				drawRuntimeHud(
 					hdc, clientVideoPosX, clientVideoPosY,
 					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
+				g_capture.overlay(hdc, clientVideoPosX, clientVideoPosY);
 				g_presenter.endGdi();
 			}
 			emaUpdate(g_frameStats.hudMs, Ms(Clock::now() - hudBegin).count());
@@ -4711,6 +4715,7 @@ void Render3DEnvironment() {
 				drawRuntimeHud(
 					hdc, screenVideoPosX, screenVideoPosY,
 					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
+				g_capture.overlay(hdc, screenVideoPosX, screenVideoPosY);
 			}
 			emaUpdate(g_frameStats.hudMs, Ms(Clock::now() - hudBegin).count());
 		}
@@ -4794,6 +4799,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			ResetBackgroundMusicVolume();
 			break;
 
+		case ID_VIEW_SCREENSHOT:
+			g_capture.photo();
+			return 0L;
+		case ID_VIEW_RECORD_GIF:
+			g_capture.toggle();
+			return 0L;
 		case ID_VIEW_FULLSCREEN:
 			ToggleFullscreen(hWnd);
 			return 0L;
@@ -4975,6 +4986,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (wParam == VK_ESCAPE && g_escapeConsumedByOverlay) {
 			return 0L;
 		}
+		if (wParam == VK_F2 || wParam == VK_F3) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				if (wParam == VK_F2) g_capture.photo();
+				else g_capture.toggle();
+			}
+			return 0L;
+		}
 		if (wParam == VK_F5) {
 			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
 				ToggleFullscreen(hWnd);
@@ -5099,6 +5117,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_DESTROY:
+		g_capture.finish();
 		if (g_windowedMenu) {
 			DestroyMenu(std::exchange(g_windowedMenu, nullptr));
 		}
