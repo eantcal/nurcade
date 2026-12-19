@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">One iteration of the main loop</title>
+  <desc id="d">Input, zero to six fixed simulation steps, one rendered frame, then presentation with the HUD.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="330" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="90" width="170" height="90" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="105.0" y="131.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Window events</text>
+  <text x="105.0" y="148.0" font-size="12.5" fill="#3a4252" text-anchor="middle">keys, mouse, menu</text>
+  <rect x="235" y="90" width="190" height="90" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="330.0" y="122.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">SimulationClock</text>
+  <text x="330.0" y="139.5" font-size="12.5" fill="#3a4252" text-anchor="middle">elapsed time becomes</text>
+  <text x="330.0" y="156.5" font-size="12.5" fill="#3a4252" text-anchor="middle">whole 1/60 s steps</text>
+  <rect x="470" y="40" width="230" height="190" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="484" y="62" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">0 to 6 steps</text>
+  <rect x="490" y="75" width="190" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="585.0" y="101.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Move and shoot</text>
+  <text x="585.0" y="118.0" font-size="12.5" fill="#3a4252" text-anchor="middle">player and weapon</text>
+  <rect x="490" y="155" width="190" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="585.0" y="181.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Update the world</text>
+  <text x="585.0" y="198.0" font-size="12.5" fill="#3a4252" text-anchor="middle">doors, enemies, rules</text>
+  <path d="M585,135 L585,155" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="745" y="40" width="235" height="80" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="862.5" y="67.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Draw the 3D view</text>
+  <text x="862.5" y="84.5" font-size="12.5" fill="#3a4252" text-anchor="middle">renderer returns a</text>
+  <text x="862.5" y="101.5" font-size="12.5" fill="#3a4252" text-anchor="middle">FrameBuffer</text>
+  <rect x="745" y="150" width="235" height="80" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="862.5" y="186.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Present</text>
+  <text x="862.5" y="203.0" font-size="12.5" fill="#3a4252" text-anchor="middle">frame, red tints, HUD</text>
+  <path d="M190,135 L235,135" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M425,135 L470,135" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M700,80 L745,80" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M862,120 L862,150" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M862,230 L862,290 L105,290 L105,180" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="480" y="282" font-size="12" fill="#4a5262" text-anchor="middle">next iteration</text>
+</svg>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">How a surface fragment gets its color</title>
+  <desc id="d">Texture and alpha test, surface normal, four light contributions, then output.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="440" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="60" width="200" height="80" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="120.0" y="87.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Base color</text>
+  <text x="120.0" y="104.5" font-size="12.5" fill="#3a4252" text-anchor="middle">texture, color key,</text>
+  <text x="120.0" y="121.5" font-size="12.5" fill="#3a4252" text-anchor="middle">door overlay</text>
+  <rect x="20" y="180" width="200" height="80" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="120.0" y="207.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Surface normal</text>
+  <text x="120.0" y="224.5" font-size="12.5" fill="#3a4252" text-anchor="middle">triangle slope, bones</text>
+  <text x="120.0" y="241.5" font-size="12.5" fill="#3a4252" text-anchor="middle">or normal map</text>
+  <rect x="20" y="300" width="200" height="80" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="120.0" y="327.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Finish</text>
+  <text x="120.0" y="344.5" font-size="12.5" fill="#3a4252" text-anchor="middle">metallic, roughness,</text>
+  <text x="120.0" y="361.5" font-size="12.5" fill="#3a4252" text-anchor="middle">occlusion</text>
+  <rect x="290" y="25" width="400" height="385" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="304" y="47" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">Light</text>
+  <rect x="310" y="58" width="360" height="56" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="490.0" y="82.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Ambient</text>
+  <text x="490.0" y="99.0" font-size="12.5" fill="#3a4252" text-anchor="middle">level brightness × sky color × distance</text>
+  <rect x="310" y="127" width="360" height="56" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="490.0" y="151.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Sun</text>
+  <text x="490.0" y="168.0" font-size="12.5" fill="#3a4252" text-anchor="middle">direction and color × 9-tap shadow</text>
+  <rect x="310" y="196" width="360" height="56" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="490.0" y="220.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Point lights</text>
+  <text x="490.0" y="237.0" font-size="12.5" fill="#3a4252" text-anchor="middle">up to 16, soft falloff, one with shadow</text>
+  <rect x="310" y="265" width="360" height="56" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="490.0" y="289.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Panorama reflection</text>
+  <text x="490.0" y="306.0" font-size="12.5" fill="#3a4252" text-anchor="middle">models with that option</text>
+  <rect x="310" y="334" width="360" height="56" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="490.0" y="358.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Emission</text>
+  <text x="490.0" y="375.0" font-size="12.5" fill="#3a4252" text-anchor="middle">eyes, screens, lamps</text>
+  <path d="M220,100 L290,100" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M220,220 L290,220" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M220,340 L290,340" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="745" y="110" width="235" height="80" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="862.5" y="137.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Sum</text>
+  <text x="862.5" y="154.5" font-size="12.5" fill="#3a4252" text-anchor="middle">linear light for PBR,</text>
+  <text x="862.5" y="171.5" font-size="12.5" fill="#3a4252" text-anchor="middle">display values otherwise</text>
+  <rect x="745" y="250" width="235" height="80" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="862.5" y="286.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Fragment</text>
+  <text x="862.5" y="303.0" font-size="12.5" fill="#3a4252" text-anchor="middle">color and coverage</text>
+  <path d="M690,150 L745,150" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M862,190 L862,250" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>

@@ -1,0 +1,322 @@
+# nuRCADE architecture
+
+How the engine is put together: the OpenGL renderer, the game rules and the code that connects them. It is written for people who want to change the engine or build on it.
+
+Two companion documents cover the rest. The [README](../../README.md) explains how to build, play and author worlds. [Making the nuRCADE 3D Engine](../engine-making/README.md) explains the original ray caster and the world format step by step.
+
+## Contents
+
+1. [The main ideas](#1-the-main-ideas)
+2. [Modules](#2-modules)
+3. [The main loop](#3-the-main-loop)
+4. [Loading a level](#4-loading-a-level)
+5. [The world model](#5-the-world-model)
+6. [The OpenGL renderer](#6-the-opengl-renderer)
+7. [Light, shadows and materials](#7-light-shadows-and-materials)
+8. [Sprites and 3D models](#8-sprites-and-3d-models)
+9. [Game rules](#9-game-rules)
+10. [HUD, sound and capture](#10-hud-sound-and-capture)
+11. [Tests](#11-tests)
+12. [Limits and trade-offs](#12-limits-and-trade-offs)
+13. [Where to change things](#13-where-to-change-things)
+
+## 1. The main ideas
+
+- **The level is a grid.** Every cell refers to a block, and the block describes its floor, ceiling and walls. Collision, sight, doors, the minimap and both renderers read the same [`WorldMap`](../../src/engine/WorldMap.h).
+- **The rules do not know who draws.** A renderer receives a [`RenderSceneView`](../../src/engine/RenderSceneView.h), a read-only view of the scene, and returns a [`FrameBuffer`](../../src/engine/FrameBuffer.h).
+- **Time advances in fixed steps.** The rules run 60 times per second of play at any frame rate.
+- **Platform code stays at the edges.** The engine library opens no window, calls no graphics API and plays no sound. Each player supplies those parts.
+
+## 2. Modules
+
+![Two players sit on platform libraries, which share the OpenGL renderer and the engine library](figures/01-modules.svg)
+
+| Folder | Library or program | Role |
+|---|---|---|
+| [`src/engine`](../../src/engine) | `nuRCADEEngine` | World, rules, software renderer, HUD layout |
+| [`src/render`](../../src/render) | part of both support libraries | OpenGL renderer and the interfaces it needs |
+| [`src/win`](../../src/win) | `nuRCADEWinSupport` | Windows graphics, images, audio, speech, capture |
+| [`src/sdl`](../../src/sdl) | `nuRCADESdlSupport` and the Linux player | SDL 3 graphics, images and window |
+| [`src/app`](../../src/app) | Windows player | Window, menus, main loop, guide robot, landing sequence |
+| [`tools/NuRcade.Editor`](../../tools/NuRcade.Editor) | WPF editor | Edits the same world files in C# |
+
+Four small interfaces separate shared code from the platform:
+
+| Interface | Windows | Linux |
+|---|---|---|
+| [`OpenGLSurface`](../../src/render/OpenGLSurface.h), the OpenGL context | `WglSurface` | `SdlSurface` |
+| [`loadTextureFromFile`](../../src/render/TextureLoader.h), image files | Windows Imaging Component | stb |
+| [`HudCanvas`](../../src/engine/HudCanvas.h), 2D drawing | `GdiHudCanvas` | `SdlHudCanvas` |
+| [`ActorSounds`](../../src/engine/ActorSounds.h), enemy sounds | Plays through a callback | Silent for now |
+
+The editor shares the file format with the engine, not its code.
+
+## 3. The main loop
+
+![Events, fixed simulation steps, drawing and presentation, then the next iteration](figures/02-main-loop.svg)
+
+[`SimulationClock`](../../src/app/SimulationClock.h) turns the time since the previous frame into whole steps of 1/60 s and keeps the remainder. After a stall it runs six steps at most, so a slow frame cannot cause an ever longer catch-up.
+
+A fast display may draw several frames between two steps. A slow one runs several steps per frame. Positions are not interpolated between steps.
+
+[`VirtualClock`](../../src/app/VirtualClock.h) advances in the same steps and keeps the time of day. It starts at 08:00, and one game minute lasts five seconds.
+
+Each step follows this order:
+
+![Player, world motion, places, pickups, guide, life, combat, animation and mission](figures/03-simulation-step.svg)
+
+The order matters. Doors move before the enemies, so an enemy tests the door as it is now. The shot comes before the enemies act, so a defeated enemy does not attack in the same step.
+
+On Windows the steps are `MovePlayer` and `UpdateActors` in [`nuRCADE.cpp`](../../src/app/nuRCADE.cpp). On Linux they are `Game::advance` in [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp). Both call the same engine classes.
+
+## 4. Loading a level
+
+![The world file feeds two loaders, which fill the map, sprites, combat state and weapons](figures/04-loading.svg)
+
+A world is one JSON file with one or more levels, called layers. The player parses it once and builds only the current level.
+
+- [`WorldJsonLoader`](../../src/engine/WorldJsonLoader.h) validates the document and fills the `WorldMap`.
+- [`SceneLoader`](../../src/engine/SceneLoader.h) reads what is placed in the level: player start, sprites, weapons, music and lighting.
+- [`loadSpriteLooks`](../../src/engine/SpriteLooks.h) reads the images and clips of each sprite set.
+- `Combat::spawn` creates one sprite per placement. It also applies the [ledger](#lives-and-checkpoints), so a level looks the way the player left it.
+
+Wall and floor images are scaled to 512 × 512 pixels. Panoramas, model textures and scanned materials keep their own size. Linux decodes the images on several threads. Windows decodes them one after another behind a progress bar.
+
+After a level change the player calls `OpenGLRenderer::invalidateWorld`. The next frame uploads the new level.
+
+## 5. The world model
+
+![Cells point to blocks, and a block becomes quads](figures/05-cell-to-mesh.svg)
+
+A block has a floor, a ceiling and a list of wall spans. A span is a piece of wall between two heights, so a window is two spans with a gap. Spans may be solid or transparent, may have a texture per face, and may cover only part of the cell.
+
+| Element | World version | Drawn by |
+|---|---|---|
+| Blocks, wall spans, doors, flat sprites | 2 and 3 | Both renderers |
+| Ramps, diagonal walls, thin walls, columns | 3 | OpenGL |
+| Placed glTF models and their lights | 3 | OpenGL |
+| 360° panorama with sun, wall finishes | 3 | OpenGL |
+
+**Coordinates.** X points east and Y points south on the map. A cell of the demo measures 512 units. In the 3D mesh the same axes are called X and Z, and Y points up.
+
+**Textures.** Walls and floors use 8-bit keys written in the world file. Sprite images use keys from `0x100` upward. Key `ff` is the sky: a surface with that key is not drawn, and the background shows through.
+
+`WorldMap` also answers the questions of the rules:
+
+| Question | Function |
+|---|---|
+| Can this body move from here to there? | `blocksMovement` |
+| Can this shot or attack reach the target? | `blocksAttack` |
+| How high is the ground here, ramps and walkways included? | `groundHeightAt` |
+| How loud is a sound from there? | `actorSoundGain` |
+
+`blocksMovement` tests the whole path and not just its end, so a fast move cannot jump over a thin wall.
+
+## 6. The OpenGL renderer
+
+[`OpenGLRenderer`](../../src/render/OpenGLRenderer.h) uses OpenGL 3.3 core. Its public interface has one main function:
+
+```cpp
+const FrameBuffer& render(const RenderSceneView& scene, int width, int height,
+    OpenGLLighting lighting = {}, OpenGLProjection projection = OpenGLProjection::Legacy);
+```
+
+Everything is drawn offscreen. The context belongs to a hidden window, and the result is read back into memory.
+
+![Cached shadow maps, the world pass, resolve, composition and readback](figures/06-opengl-frame.svg)
+
+### The mesh
+
+[`WorldMeshBuilder`](../../src/engine/WorldMeshBuilder.h) converts the level into one vertex buffer and one index buffer. It also returns a list of surfaces. Each surface is a range of indices with one texture.
+
+A surface that can change its picture, such as a door, remembers its cell and wall span. The renderer asks the map for the current texture at every frame. The geometry never changes after the upload.
+
+The builder belongs to the engine library and needs no graphics card, so its output can be tested directly.
+
+### The camera
+
+The projection reproduces the ray caster: the same eye height, wall height and field of view. Looking up and down moves the horizon instead of tilting the camera, so vertical edges stay vertical.
+
+| Mode | Used for | Columns |
+|---|---|---|
+| `Legacy` | The Windows player in a window | Equal angles, like the ray caster |
+| `Panoramic` | Fullscreen on Windows, always on Linux | Flat perspective. A wider screen shows more on both sides |
+
+In `Legacy` mode the composite pass rearranges the columns of a flat image to match the ray caster.
+
+### Draw order
+
+1. **Level surfaces.** Opaque walls come first, then walls with holes. The depth buffer sorts them.
+2. **Sprite models.** Enemies, props and debris that have a 3D model.
+3. **Billboards.** Flat sprites turned toward the camera. Only their opaque texels are drawn here.
+4. **Translucent surfaces.** Glass and soft sprite edges, sorted from far to near. They test depth but do not write it.
+5. **Hologram.** The floor map projected by the guide.
+
+Steps 1 and 4 may draw the same pane twice: first its opaque texels, then the translucent ones.
+
+### Composition
+
+The world pass leaves transparent pixels where nothing was drawn. The composite pass fills them with the sky, then adds the weapon in hand. It draws one large triangle that covers the screen.
+
+It also flips the image. OpenGL reads the bottom row first, and the presenters expect the top row first.
+
+### Texture units
+
+| Unit | World pass | Composite pass |
+|---|---|---|
+| 0 | Base color | Finished world image |
+| 1 | Door or animation overlay | Sky or panorama |
+| 2 | | Weapon |
+| 3 | Point light shadow cube | |
+| 4 | Occlusion, roughness, metallic | |
+| 5 | Normal map or wall detail | |
+| 6 | Panorama for reflections | |
+| 7 | Sky mask | Sky mask |
+| 8 | Sun shadow map | |
+| 9 | Emission | |
+
+In panoramic mode, opaque surfaces use mipmaps and anisotropic filtering of up to 8×. Cutouts and sprites keep hard texels, because their transparency depends on exact colors.
+
+## 7. Light, shadows and materials
+
+![Base color, normal and finish feed five kinds of light, which add up to the final color](figures/07-surface-shading.svg)
+
+One shader draws every surface of the world. Uniforms select the features that a surface needs.
+
+- **Ambient light** comes from the level's brightness, the color of the sky and the distance from the camera.
+- **Sun.** [`OpenGLDaylight.h`](../../src/render/OpenGLDaylight.h) interpolates direction and color between fixed hours of the day. The same code paints the sky, so the sun disc, the reflections and the shadows agree. It needs a world with a sky mask.
+- **Point lights** belong to placed models. The renderer uses up to 16 and prefers those whose range is closest to the player.
+- **Reflection** samples the panorama. Models opt in.
+- **Emission** makes eyes and screens shine. It does not light other objects.
+
+### Shadows
+
+| | Sun | First light of the level |
+|---|---|---|
+| Map | 1536 × 1536 depth texture | Cube map, 512 × 512 per face |
+| Covers | The whole level | The range of the light |
+| Updated | When the game minute changes, or every frame while a placed model moves | When the level loads, or when a placed model starts or stops moving |
+| Edges | Softened over 9 samples | Hard |
+
+Doors, walls with holes, sprites and sprite models cast no shadow.
+
+### Surface materials
+
+A wall texture without extra data uses the simple light path: color times light. Version 3 worlds can give a texture one of two finishes. The editor offers both under **Library → Material**.
+
+**`wallMaterial`** derives relief from the picture itself:
+
+```json
+"wallMaterial": { "roughness": 0.48, "relief": 0.65, "panels": 4 }
+```
+
+| Field | Range | Meaning |
+|---|---|---|
+| `roughness` | 0.07 to 1 | Lower values shine more |
+| `relief` | 0 to 2 | Depth of the relief |
+| `panels` | 0 to 32 | Vertical panels with seams between them. 0 means none |
+
+Painted graphics also gain a little relief, because the engine reads contrast as depth. The finish applies to walls.
+
+**`surfaceMaterial`** uses scanned maps:
+
+```json
+"surfaceMaterial": { "normalTexture": "ca", "armTexture": "cb", "repeat": 2 }
+```
+
+The texture itself is the base color. The normal map follows the OpenGL orientation. The ARM map packs occlusion, roughness and metallic in red, green and blue. `repeat`, from 1 to 8, tiles the images inside a cell. A texture can have only one of the two finishes.
+
+## 8. Sprites and 3D models
+
+A [`Sprite`](../../src/engine/Sprite.h) holds the position, heading, size, animation and visibility of an enemy or object. Its appearance is separate:
+
+| Appearance | How it moves | Vertices |
+|---|---|---|
+| Flat images | Picks the view that faces the camera and the frame of the clip | Four, sent at every frame |
+| Model with poses | One mesh per frame of the clip | Uploaded with the level |
+| Rigged model | Up to 48 bones. The vertex shader bends one mesh | Uploaded with the level |
+| Debris | Pieces that fly from the object to fixed resting places | Uploaded with the level |
+
+Replacing the images of an enemy with a [`SpriteModel`](../../src/engine/SpriteModel.h) does not change its energy, speed or behavior.
+
+Debris depends only on the time since the object broke. When a level is loaded again, the pieces are already where they came to rest.
+
+Models placed in the level are different from sprites. They are part of the level mesh, they can block movement, and they cast shadows. The landing sequence moves the dropship and its ramp by passing a `ModelPose` with the scene.
+
+## 9. Game rules
+
+| Class | Responsibility |
+|---|---|
+| [`Player`](../../src/engine/Player.h) | Position, heading and movement of the camera |
+| [`Arsenal`](../../src/engine/Arsenal.h) | Weapons, ammunition, reloading |
+| [`Combat`](../../src/engine/Combat.h) | Shots, damage, explosions, enemies and breakable props |
+| [`ActorSystem`](../../src/engine/ActorSystem.h) | Decisions and movement of the enemies |
+| [`PlayerLife`](../../src/engine/PlayerLife.h) | Energy, death, recovery attempts |
+| [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers |
+| [`Lifts`](../../src/engine/Lifts.h) | Floor choice, ride and arrival |
+| [`Mission`](../../src/engine/Mission.h) | Goal, objective text and statistics |
+| [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and saved progress |
+
+### Enemies
+
+![Idle, patrolling, chasing, attacking and returning](figures/09-enemy-states.svg)
+
+An enemy notices the player by sight or by noise. A gunshot alerts the enemies around the player for six seconds, even through walls. How far it carries depends on the weapon and on the enemy.
+
+Melee enemies attack while they chase. Ranged enemies stop, fire a burst and pause. Damage falls with the square of the distance. The first body on the line of fire takes the shot, so enemies can hit each other or a barrel.
+
+Enemies walk straight toward the player and slide along walls. They do not plan a route around obstacles. Only the guide robot does, with an A* search in [`GuideRoute.h`](../../src/engine/GuideRoute.h).
+
+### The player's shot
+
+A shot has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. Explosions damage everything in their radius, the player included, and can set off other barrels.
+
+### Lives and checkpoints
+
+![Alive, dying, respawning and game over, with the checkpoint](figures/08-life-and-checkpoint.svg)
+
+The player has three recovery attempts. Energy also falls by one point every five minutes.
+
+`SpriteLedger` remembers what happened on every level: items taken, objects broken, and the position and energy of each enemy. It keeps the world consistent when the player takes a lift back to an earlier floor.
+
+`GameCheckpoint` adds the player's position, keys and weapons to a copy of the ledger. It is taken at the start and at recovery stations.
+
+## 10. HUD, sound and capture
+
+**HUD.** [`Hud.cpp`](../../src/engine/Hud.cpp) decides what appears and where. It draws through `HudCanvas`, so both players show the same overlays. The HUD is drawn after the 3D image, at the resolution of the window. The classic side panel of the Windows player in a window is still drawn in `nuRCADE.cpp`.
+
+**Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
+
+**Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. The Windows player mixes and plays the result, together with music and speech.
+
+**Capture.** [`PlayerCapture`](../../src/win/PlayerCapture.h) copies the 3D image before the HUD is added. F2 saves a PNG, and F3 records a GIF through [`GifWriter`](../../src/engine/GifWriter.h).
+
+## 11. Tests
+
+| Program | Checks |
+|---|---|
+| `nuRCADETests` | Rules, loaders, mesh, HUD and ray caster. Runs on Windows and Linux without a window |
+| `nuRCADEOpenGLPreview` | Draws small test rooms with OpenGL and exports them as images. Windows only, started by hand |
+| `nuRCADEBenchmark` | Speed of the software renderer |
+
+On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level without opening the game window.
+
+## 12. Limits and trade-offs
+
+- **The image travels through memory.** Reading each frame back costs time, and it grows with the resolution. In return, both renderers, the screenshots and the recordings share one path to the window.
+- **Every surface of the level is drawn at every frame.** There is no visibility test per room and no batching by texture. This suits the small levels of today. Large levels would need both.
+- **Only one lamp per level casts shadows,** and moving characters cast none.
+- **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
+- **Checkpoints live in memory.** Closing the player ends the game.
+- **Linux has no sound, menus, guide robot or mission ending yet.**
+
+## 13. Where to change things
+
+| To do this | Start here |
+|---|---|
+| Add a kind of geometry | `WorldBlock.h` or `WorldMap.h`, then `WorldJsonLoader`, `WorldMeshBuilder` and the collision functions of `WorldMap` |
+| Change how surfaces look | `linkWorldProgram` in [`OpenGLRenderer.cpp`](../../src/render/OpenGLRenderer.cpp) |
+| Change the sky or the hours of the day | `OpenGLDaylight.h` |
+| Add a game rule | A class in `src/engine` with its test, then one call in both simulation steps |
+| Add something to the HUD | `HudView` and `drawHud` |
+| Support another platform | The four interfaces in [section 2](#2-modules) and a main loop like `SdlPlayer.cpp` |

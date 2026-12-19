@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">Module layers</title>
+  <desc id="d">Two players sit on platform libraries, which sit on the shared OpenGL renderer and the platform-neutral engine library.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="560" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="20" width="470" height="175" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="34" y="42" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">Windows</text>
+  <rect x="510" y="20" width="470" height="175" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="524" y="42" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">Linux</text>
+  <rect x="40" y="52" width="430" height="50" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="255.0" y="73.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">nuRCADEPlayer</text>
+  <text x="255.0" y="90.0" font-size="12.5" fill="#3a4252" text-anchor="middle">src/app: window, menus, main loop, guide robot</text>
+  <rect x="530" y="52" width="430" height="50" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="745.0" y="73.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">nuRCADEPlayer</text>
+  <text x="745.0" y="90.0" font-size="12.5" fill="#3a4252" text-anchor="middle">src/sdl: window, main loop, level loading</text>
+  <rect x="40" y="122" width="430" height="60" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="255.0" y="139.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">nuRCADEWinSupport</text>
+  <text x="255.0" y="156.5" font-size="12.5" fill="#3a4252" text-anchor="middle">src/win: WGL, Direct2D, GDI HUD, images, audio,</text>
+  <text x="255.0" y="173.5" font-size="12.5" fill="#3a4252" text-anchor="middle">speech, capture</text>
+  <rect x="530" y="122" width="430" height="60" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="745.0" y="148.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">nuRCADESdlSupport</text>
+  <text x="745.0" y="165.0" font-size="12.5" fill="#3a4252" text-anchor="middle">src/sdl: SDL 3 context, SDL HUD, images</text>
+  <path d="M255,102 L255,122" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M745,102 L745,122" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="20" y="225" width="960" height="90" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="34" y="247" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">src/render</text>
+  <text x="34" y="268" font-size="12" fill="#4a5262" text-anchor="start">compiled into both</text>
+  <text x="34" y="285" font-size="12" fill="#4a5262" text-anchor="start">support libraries</text>
+  <rect x="240" y="245" width="250" height="56" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="365.0" y="269.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">OpenGLRenderer</text>
+  <text x="365.0" y="286.0" font-size="12.5" fill="#3a4252" text-anchor="middle">draws one frame</text>
+  <rect x="510" y="245" width="210" height="56" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="615.0" y="269.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">OpenGLDaylight</text>
+  <text x="615.0" y="286.0" font-size="12.5" fill="#3a4252" text-anchor="middle">sun, sky, shadow matrix</text>
+  <rect x="740" y="245" width="225" height="56" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="852.5" y="269.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">OpenGLSurface, TextureLoader</text>
+  <text x="852.5" y="286.0" font-size="12.5" fill="#3a4252" text-anchor="middle">implemented per platform</text>
+  <path d="M255,182 L255,245" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M745,182 L745,245" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="20" y="345" width="960" height="195" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="34" y="367" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">nuRCADEEngine (src/engine): no window, no graphics API, no audio device</text>
+  <rect x="40" y="380" width="220" height="145" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="150.0" y="423.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">World</text>
+  <text x="150.0" y="440.0" font-size="12.5" fill="#3a4252" text-anchor="middle">WorldMap, WorldBlock</text>
+  <text x="150.0" y="457.0" font-size="12.5" fill="#3a4252" text-anchor="middle">WorldJsonLoader</text>
+  <text x="150.0" y="474.0" font-size="12.5" fill="#3a4252" text-anchor="middle">SceneLoader</text>
+  <text x="150.0" y="491.0" font-size="12.5" fill="#3a4252" text-anchor="middle">SpriteLooks, SpriteModel</text>
+  <rect x="275" y="380" width="220" height="145" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="385.0" y="423.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Rules</text>
+  <text x="385.0" y="440.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Combat, ActorSystem</text>
+  <text x="385.0" y="457.0" font-size="12.5" fill="#3a4252" text-anchor="middle">PlayerLife, Arsenal</text>
+  <text x="385.0" y="474.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Pickups, Lifts</text>
+  <text x="385.0" y="491.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Mission, Checkpoint</text>
+  <rect x="510" y="380" width="220" height="145" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="620.0" y="423.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Geometry and frame</text>
+  <text x="620.0" y="440.0" font-size="12.5" fill="#3a4252" text-anchor="middle">WorldMeshBuilder</text>
+  <text x="620.0" y="457.0" font-size="12.5" fill="#3a4252" text-anchor="middle">RenderSceneView</text>
+  <text x="620.0" y="474.0" font-size="12.5" fill="#3a4252" text-anchor="middle">FrameBuffer</text>
+  <text x="620.0" y="491.0" font-size="12.5" fill="#3a4252" text-anchor="middle">RaycastEngine (software)</text>
+  <rect x="745" y="380" width="220" height="145" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="855.0" y="423.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Interface</text>
+  <text x="855.0" y="440.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Hud on a HudCanvas</text>
+  <text x="855.0" y="457.0" font-size="12.5" fill="#3a4252" text-anchor="middle">MapHologram</text>
+  <text x="855.0" y="474.0" font-size="12.5" fill="#3a4252" text-anchor="middle">ActorSounds</text>
+  <text x="855.0" y="491.0" font-size="12.5" fill="#3a4252" text-anchor="middle">GifWriter</text>
+  <path d="M365,301 L365,330 L620,330 L620,380" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">Passes of one OpenGL frame</title>
+  <desc id="d">Cached shadow maps, the world pass with its draw order, the antialiasing resolve, composition and readback.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="640" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="20" width="290" height="330" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="34" y="42" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">Only when needed</text>
+  <rect x="40" y="55" width="250" height="70" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="165.0" y="77.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">uploadWorld</text>
+  <text x="165.0" y="94.5" font-size="12.5" fill="#3a4252" text-anchor="middle">on a new level</text>
+  <text x="165.0" y="111.5" font-size="12.5" fill="#3a4252" text-anchor="middle">mesh, models, lights</text>
+  <rect x="40" y="145" width="250" height="70" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="165.0" y="167.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Point shadow</text>
+  <text x="165.0" y="184.5" font-size="12.5" fill="#3a4252" text-anchor="middle">new level, or a model starts</text>
+  <text x="165.0" y="201.5" font-size="12.5" fill="#3a4252" text-anchor="middle">or stops moving · 6 × 512²</text>
+  <rect x="40" y="235" width="250" height="90" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="165.0" y="259.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Sun shadow</text>
+  <text x="165.0" y="276.0" font-size="12.5" fill="#3a4252" text-anchor="middle">new game minute, or every frame</text>
+  <text x="165.0" y="293.0" font-size="12.5" fill="#3a4252" text-anchor="middle">while a model moves</text>
+  <text x="165.0" y="310.0" font-size="12.5" fill="#3a4252" text-anchor="middle">depth map, 1536²</text>
+  <path d="M165,125 L165,145" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="350" y="20" width="300" height="440" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="364" y="42" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">World pass: color and depth, up to 4 samples</text>
+  <rect x="370" y="55" width="260" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="81.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">1 · Level surfaces</text>
+  <text x="500.0" y="98.0" font-size="12.5" fill="#3a4252" text-anchor="middle">walls, floors, models, cutouts</text>
+  <rect x="370" y="133" width="260" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="159.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">2 · Sprite models</text>
+  <text x="500.0" y="176.0" font-size="12.5" fill="#3a4252" text-anchor="middle">rigged enemies, props, debris</text>
+  <path d="M500,115 L500,133" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="370" y="211" width="260" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="237.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">3 · Billboards</text>
+  <text x="500.0" y="254.0" font-size="12.5" fill="#3a4252" text-anchor="middle">flat sprites facing the camera</text>
+  <path d="M500,193 L500,211" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="370" y="289" width="260" height="60" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="315.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">4 · Translucent surfaces</text>
+  <text x="500.0" y="332.0" font-size="12.5" fill="#3a4252" text-anchor="middle">far to near, depth read only</text>
+  <path d="M500,271 L500,289" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="370" y="367" width="260" height="60" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="393.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">5 · Hologram</text>
+  <text x="500.0" y="410.0" font-size="12.5" fill="#3a4252" text-anchor="middle">hidden by nearer surfaces</text>
+  <path d="M500,349 L500,367" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M310,180 L350,180" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M310,280 L350,280" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="700" y="60" width="280" height="70" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="840.0" y="91.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Resolve</text>
+  <text x="840.0" y="108.0" font-size="12.5" fill="#3a4252" text-anchor="middle">samples averaged into worldColor</text>
+  <path d="M650,95 L700,95" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="700" y="180" width="280" height="110" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="840.0" y="214.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Composite pass</text>
+  <text x="840.0" y="231.0" font-size="12.5" fill="#3a4252" text-anchor="middle">one full-screen triangle</text>
+  <text x="840.0" y="248.0" font-size="12.5" fill="#3a4252" text-anchor="middle">sky or panorama behind the world</text>
+  <text x="840.0" y="265.0" font-size="12.5" fill="#3a4252" text-anchor="middle">weapon in hand in front</text>
+  <path d="M840,130 L840,180" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="700" y="340" width="280" height="70" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="840.0" y="371.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">glReadPixels</text>
+  <text x="840.0" y="388.0" font-size="12.5" fill="#3a4252" text-anchor="middle">BGRA frame, top row first</text>
+  <path d="M840,290 L840,340" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="700" y="460" width="280" height="70" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="840.0" y="491.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">FrameBuffer</text>
+  <text x="840.0" y="508.0" font-size="12.5" fill="#3a4252" text-anchor="middle">returned to the player</text>
+  <path d="M840,410 L840,460" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="350" y="560" width="300" height="60" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="500.0" y="586.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">HUD</text>
+  <text x="500.0" y="603.0" font-size="12.5" fill="#3a4252" text-anchor="middle">drawn by the platform canvas</text>
+  <rect x="700" y="560" width="280" height="60" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="840.0" y="586.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Window</text>
+  <text x="840.0" y="603.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Direct2D or SDL renderer</text>
+  <path d="M840,530 L840,560" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M650,590 L700,590" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>

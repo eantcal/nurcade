@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">Player life and checkpoints</title>
+  <desc id="d">Alive, dying and respawning states with the checkpoint and the ledger.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="330" rx="8" fill="#f7f7f8"/>
+  <rect x="40" y="70" width="190" height="80" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="135.0" y="106.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Alive</text>
+  <text x="135.0" y="123.0" font-size="12.5" fill="#3a4252" text-anchor="middle">the game runs</text>
+  <rect x="380" y="70" width="200" height="80" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="480.0" y="97.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Dying</text>
+  <text x="480.0" y="114.5" font-size="12.5" fill="#3a4252" text-anchor="middle">red fade, 3.25 s</text>
+  <text x="480.0" y="131.5" font-size="12.5" fill="#3a4252" text-anchor="middle">one attempt lost</text>
+  <rect x="740" y="30" width="220" height="70" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="850.0" y="61.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Respawning</text>
+  <text x="850.0" y="78.0" font-size="12.5" fill="#3a4252" text-anchor="middle">attempts left</text>
+  <rect x="740" y="130" width="220" height="70" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="850.0" y="161.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Game over</text>
+  <text x="850.0" y="178.0" font-size="12.5" fill="#3a4252" text-anchor="middle">no attempts left</text>
+  <path d="M230,110 L380,110" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="305" y="100" font-size="12" fill="#4a5262" text-anchor="middle">energy reaches 0</text>
+  <path d="M580,95 L660,95 L660,65 L740,65" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M580,125 L660,125 L660,165 L740,165" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="380" y="230" width="200" height="70" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="480.0" y="252.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">GameCheckpoint</text>
+  <text x="480.0" y="269.5" font-size="12.5" fill="#3a4252" text-anchor="middle">position, kit, weapons,</text>
+  <text x="480.0" y="286.5" font-size="12.5" fill="#3a4252" text-anchor="middle">ledger</text>
+  <path d="M850,30 L850,12 L135,12 L135,70" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="480" y="30" font-size="12" fill="#4a5262" text-anchor="middle">restore, then revive</text>
+  <path d="M135,150 L135,265 L380,265" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="150" y="255" font-size="12" fill="#4a5262" text-anchor="start">saved at a recovery station or at the start</text>
+  <path d="M580,265 L700,265 L700,82 L740,82" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)" stroke-dasharray="5 4"/>
+  <text x="640" y="255" font-size="12" fill="#4a5262" text-anchor="middle">read</text>
+  <path d="M960,165 L985,165 L985,318 L60,318 L60,150" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="800" y="310" font-size="12" fill="#4a5262" text-anchor="middle">Enter starts again</text>
+</svg>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">Order of one simulation step</title>
+  <desc id="d">Nine stages in two rows, from player movement to mission state.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="420" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="40" width="225" height="95" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="132.5" y="75.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">1 · Player</text>
+  <text x="132.5" y="92.0" font-size="12.5" fill="#3a4252" text-anchor="middle">turn, walk, look</text>
+  <text x="132.5" y="109.0" font-size="12.5" fill="#3a4252" text-anchor="middle">weapon keys and shot</text>
+  <path d="M245,87 L265,87" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="265" y="40" width="225" height="95" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="377.5" y="75.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">2 · World motion</text>
+  <text x="377.5" y="92.0" font-size="12.5" fill="#3a4252" text-anchor="middle">animated textures</text>
+  <text x="377.5" y="109.0" font-size="12.5" fill="#3a4252" text-anchor="middle">doors</text>
+  <path d="M490,87 L510,87" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="510" y="40" width="225" height="95" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="622.5" y="75.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">3 · Places</text>
+  <text x="622.5" y="92.0" font-size="12.5" fill="#3a4252" text-anchor="middle">lift ride or arrival</text>
+  <text x="622.5" y="109.0" font-size="12.5" fill="#3a4252" text-anchor="middle">recovery station</text>
+  <path d="M735,87 L755,87" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="755" y="40" width="225" height="95" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="867.5" y="75.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">4 · Pickups</text>
+  <text x="867.5" y="92.0" font-size="12.5" fill="#3a4252" text-anchor="middle">keys, energy, ammo</text>
+  <text x="867.5" y="109.0" font-size="12.5" fill="#3a4252" text-anchor="middle">weapons, map</text>
+  <path d="M867,135 L867,190" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="755" y="190" width="225" height="95" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="867.5" y="225.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">5 · Guide</text>
+  <text x="867.5" y="242.0" font-size="12.5" fill="#3a4252" text-anchor="middle">route, yield, hologram</text>
+  <text x="867.5" y="259.0" font-size="12.5" fill="#3a4252" text-anchor="middle">Windows only</text>
+  <path d="M755,237 L735,237" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="510" y="190" width="225" height="95" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="622.5" y="225.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">6 · Life</text>
+  <text x="622.5" y="242.0" font-size="12.5" fill="#3a4252" text-anchor="middle">slow energy loss</text>
+  <text x="622.5" y="259.0" font-size="12.5" fill="#3a4252" text-anchor="middle">death and recovery</text>
+  <path d="M510,237 L490,237" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="265" y="190" width="225" height="95" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="377.5" y="225.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">7 · Combat</text>
+  <text x="377.5" y="242.0" font-size="12.5" fill="#3a4252" text-anchor="middle">enemies move</text>
+  <text x="377.5" y="259.0" font-size="12.5" fill="#3a4252" text-anchor="middle">and attack</text>
+  <path d="M265,237 L245,237" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="20" y="190" width="225" height="95" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="132.5" y="225.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">8 · Animation</text>
+  <text x="132.5" y="242.0" font-size="12.5" fill="#3a4252" text-anchor="middle">sprites, models</text>
+  <text x="132.5" y="259.0" font-size="12.5" fill="#3a4252" text-anchor="middle">weapon in hand</text>
+  <rect x="20" y="325" width="225" height="70" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="132.5" y="347.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">9 · Mission</text>
+  <text x="132.5" y="364.5" font-size="12.5" fill="#3a4252" text-anchor="middle">goal and summary</text>
+  <text x="132.5" y="381.5" font-size="12.5" fill="#3a4252" text-anchor="middle">Windows only</text>
+  <path d="M132,285 L132,325" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="275" y="352" font-size="13" fill="#4a5262" text-anchor="start">A lift arrival in stage 3 replaces the level. On Linux the step ends there.</text>
+  <text x="275" y="374" font-size="13" fill="#4a5262" text-anchor="start">Recovery in stage 6 returns to the last checkpoint, on its own level.</text>
+</svg>

@@ -111,6 +111,10 @@ The classic demo, with the side panel that shows the minimap, the player status 
 
 Interested in how classic 3D rendering works at the code level? nuRCADE is an open invitation to developers, enthusiasts, and students alike to explore the internals of a ray-casting engine, and to see what changes when a graphics card takes over. Whether you're a seasoned programmer looking to reminisce or a new developer eager to understand the building blocks of 3D graphics, nuRCADE offers an interesting educational experience.
 
+### Architecture
+
+How the OpenGL renderer, the game rules and the two players fit together, with diagrams: [docs/architecture/](docs/architecture/README.md).
+
 ### Making the engine
 
 A long-form companion to the original *Ray Casting in 3D Game Engines* article — covering the ray caster, the OpenGL renderer, the JSON world format, multi-frame sprite animations, the actor-system AI, the editor, and the packaging pipeline, with explanatory diagrams — lives in [docs/engine-making/](docs/engine-making/README.md). Figures are under [docs/engine-making/figures/](docs/engine-making/figures/).

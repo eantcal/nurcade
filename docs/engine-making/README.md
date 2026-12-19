@@ -1007,7 +1007,7 @@ What the player sees still has to match. The renderer uses the ray caster's wall
 
 A version 2 world opens in both renderers. Models, ramps, lights and the other additions need a version 3 world, which requires OpenGL. The editor can export a version 3 world as version 2 and lists what the ray caster cannot show.
 
-The repository [README](../../README.md#opengl-renderer) explains how to author each feature.
+The [architecture document](../architecture/README.md) describes the renderer pass by pass, together with the game loop and rules. The repository [README](../../README.md#opengl-renderer) explains how to author each feature.
 
 ## XVI. Conclusion
 

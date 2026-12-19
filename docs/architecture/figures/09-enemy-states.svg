@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">What an enemy does</title>
+  <desc id="d">Idle, patrolling, chasing, attacking and returning states.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="400" rx="8" fill="#f7f7f8"/>
+  <rect x="30" y="160" width="180" height="70" rx="6" fill="#e9ebee" stroke="#202632" stroke-width="0.9"/>
+  <text x="120.0" y="191.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Idle</text>
+  <text x="120.0" y="208.0" font-size="12.5" fill="#3a4252" text-anchor="middle">idle clip</text>
+  <rect x="320" y="30" width="200" height="70" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="420.0" y="61.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Patrolling</text>
+  <text x="420.0" y="78.0" font-size="12.5" fill="#3a4252" text-anchor="middle">fixed circuit</text>
+  <rect x="320" y="160" width="200" height="70" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="420.0" y="191.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Chasing</text>
+  <text x="420.0" y="208.0" font-size="12.5" fill="#3a4252" text-anchor="middle">walks to the player</text>
+  <rect x="720" y="160" width="220" height="70" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="830.0" y="191.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Attacking</text>
+  <text x="830.0" y="208.0" font-size="12.5" fill="#3a4252" text-anchor="middle">ranged burst, stands still</text>
+  <rect x="320" y="300" width="200" height="70" rx="6" fill="#dcefdf" stroke="#202632" stroke-width="0.9"/>
+  <text x="420.0" y="331.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Returning</text>
+  <text x="420.0" y="348.0" font-size="12.5" fill="#3a4252" text-anchor="middle">walks home</text>
+  <path d="M120,160 L120,65 L320,65" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="215" y="56" font-size="12" fill="#4a5262" text-anchor="middle">has a circuit</text>
+  <path d="M420,100 L420,160" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="430" y="134" font-size="12" fill="#4a5262" text-anchor="start">sees or hears the player</text>
+  <path d="M210,185 L320,185" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="265" y="177" font-size="12" fill="#4a5262" text-anchor="middle">sees or hears</text>
+  <path d="M320,212 L210,212" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="265" y="230" font-size="12" fill="#4a5262" text-anchor="middle">loses the player</text>
+  <path d="M520,185 L720,185" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="620" y="177" font-size="12" fill="#4a5262" text-anchor="middle">in range and in sight</text>
+  <path d="M720,212 L520,212" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="620" y="230" font-size="12" fill="#4a5262" text-anchor="middle">burst over or sight lost</text>
+  <path d="M420,230 L420,300" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="430" y="270" font-size="12" fill="#4a5262" text-anchor="start">too far from home</text>
+  <path d="M320,335 L120,335 L120,230" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="215" y="326" font-size="12" fill="#4a5262" text-anchor="middle">back home</text>
+  <text x="560" y="345" font-size="13" fill="#4a5262" text-anchor="start">Any state ends when energy reaches 0: the death clip plays once.</text>
+</svg>

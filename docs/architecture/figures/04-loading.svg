@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title id="t">From a world file to a playable level</title>
+  <desc id="d">The JSON document feeds two loaders. They fill the map, sprites, combat state and weapons.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a5262"/></marker>
+  </defs>
+  <rect width="1000" height="400" rx="8" fill="#f7f7f8"/>
+  <rect x="20" y="150" width="160" height="90" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="100.0" y="182.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">world.json</text>
+  <text x="100.0" y="199.5" font-size="12.5" fill="#3a4252" text-anchor="middle">parsed once</text>
+  <text x="100.0" y="216.5" font-size="12.5" fill="#3a4252" text-anchor="middle">one entry per level</text>
+  <rect x="230" y="60" width="200" height="80" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="330.0" y="87.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">WorldJsonLoader</text>
+  <text x="330.0" y="104.5" font-size="12.5" fill="#3a4252" text-anchor="middle">cells, blocks, columns,</text>
+  <text x="330.0" y="121.5" font-size="12.5" fill="#3a4252" text-anchor="middle">models, materials</text>
+  <rect x="230" y="250" width="200" height="80" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="330.0" y="277.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">SceneLoader</text>
+  <text x="330.0" y="294.5" font-size="12.5" fill="#3a4252" text-anchor="middle">player, sprites, weapons,</text>
+  <text x="330.0" y="311.5" font-size="12.5" fill="#3a4252" text-anchor="middle">music, lighting</text>
+  <path d="M180,180 L205,180 L205,100 L230,100" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M180,210 L205,210 L205,290 L230,290" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="480" y="60" width="220" height="80" rx="6" fill="#e6e0f4" stroke="#202632" stroke-width="0.9"/>
+  <text x="590.0" y="87.5" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Image loader</text>
+  <text x="590.0" y="104.5" font-size="12.5" fill="#3a4252" text-anchor="middle">PNG, JPEG, BMP to BGRA</text>
+  <text x="590.0" y="121.5" font-size="12.5" fill="#3a4252" text-anchor="middle">cached between levels</text>
+  <rect x="480" y="190" width="220" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="590.0" y="216.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">loadSpriteLooks</text>
+  <text x="590.0" y="233.0" font-size="12.5" fill="#3a4252" text-anchor="middle">directions, clips, models</text>
+  <rect x="480" y="270" width="220" height="60" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="590.0" y="296.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Combat::spawn</text>
+  <text x="590.0" y="313.0" font-size="12.5" fill="#3a4252" text-anchor="middle">applies the ledger</text>
+  <path d="M430,100 L480,100" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M430,275 L455,275 L455,220 L480,220" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M430,305 L480,305" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M590,250 L590,270" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="750" y="25" width="230" height="340" rx="8" fill="#eef0f3" stroke="#c3c8d1"/>
+  <text x="764" y="47" font-size="13" fill="#4a5262" text-anchor="start" font-weight="600">One level in memory</text>
+  <rect x="768" y="60" width="194" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="865.0" y="86.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">WorldMap</text>
+  <text x="865.0" y="103.0" font-size="12.5" fill="#3a4252" text-anchor="middle">cells and textures</text>
+  <rect x="768" y="134" width="194" height="60" rx="6" fill="#dbe7f6" stroke="#202632" stroke-width="0.9"/>
+  <text x="865.0" y="160.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">SpriteCollection</text>
+  <text x="865.0" y="177.0" font-size="12.5" fill="#3a4252" text-anchor="middle">enemies, items, props</text>
+  <rect x="768" y="208" width="194" height="60" rx="6" fill="#f6dcdc" stroke="#202632" stroke-width="0.9"/>
+  <text x="865.0" y="234.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Combat</text>
+  <text x="865.0" y="251.0" font-size="12.5" fill="#3a4252" text-anchor="middle">actors, props, ledger</text>
+  <rect x="768" y="282" width="194" height="60" rx="6" fill="#f3e6cd" stroke="#202632" stroke-width="0.9"/>
+  <text x="865.0" y="308.0" font-size="14" fill="#202632" text-anchor="middle" font-weight="600">Arsenal and Player</text>
+  <text x="865.0" y="325.0" font-size="12.5" fill="#3a4252" text-anchor="middle">weapons, position</text>
+  <path d="M700,90 L768,90" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M700,220 L725,220 L725,164 L768,164" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M700,295 L735,295 L735,238 L768,238" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M330,330 L330,378 L738,378 L738,312 L768,312" fill="none" stroke="#4a5262" stroke-width="1.5" marker-end="url(#a)"/>
+</svg>
