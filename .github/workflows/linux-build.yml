@@ -1,0 +1,81 @@
+name: Linux Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test (Ubuntu x64)
+    # Older Ubuntu images have no SDL 3 package.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+
+    env:
+      BUILD_DIR: out/build/linux-x64
+      WORLD: res/worlds/demo_embedded/demo.world.json
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ cmake ninja-build \
+            libsdl3-dev libopengl-dev libgl-dev libstb-dev \
+            libegl1 libgl1-mesa-dri fonts-dejavu-core
+
+      - name: Configure CMake
+        run: cmake --preset linux-x64
+
+      - name: Build player and tests
+        run: cmake --build --preset linux-x64 --target nuRCADEPlayer nuRCADETests
+
+      - name: Test the engine
+        run: ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error
+
+      # Mesa renders in software, so this also compiles the shaders.
+      - name: Draw a frame with OpenGL
+        env:
+          SDL_VIDEODRIVER: offscreen
+        run: '"$BUILD_DIR/nuRCADEPlayer" "$WORLD" --size=1280x720 --screenshot="$RUNNER_TEMP/frame.bmp"'
+
+      # An archive keeps the executable permission, which artifacts drop.
+      - name: Pack the player and the demo world
+        run: |
+          stage="$RUNNER_TEMP/nurcade-linux-x64"
+          mkdir -p "$stage/res/worlds"
+          cp "$BUILD_DIR/nuRCADEPlayer" "$stage/"
+          cp COPYING "$stage/LICENSE.txt"
+          cp -r res/worlds/demo_embedded "$stage/res/worlds/"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/nurcade-linux-x64.tar.gz" nurcade-linux-x64
+
+      - name: Upload the player
+        uses: actions/upload-artifact@v7
+        with:
+          name: nurcade-linux-x64
+          path: ${{ runner.temp }}/nurcade-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the frame
+        uses: actions/upload-artifact@v7
+        with:
+          name: opengl-frame
+          path: ${{ runner.temp }}/frame.bmp
+          if-no-files-found: error
+          retention-days: 14
