@@ -20,7 +20,7 @@ enum class PlayerLifeState {
 // Health, death and recovery attempts of the player, with the matching screen effects.
 struct PlayerLife {
     static constexpr int initialLives = 3;
-    static constexpr double energyDrainPerSecond = 0.35;
+    static constexpr double secondsPerEnergyPoint = 300.0; // Time alone costs one point this often.
     static constexpr double deathFadeSeconds = 2.0;
     static constexpr double deathHoldSeconds = 1.25;
 
@@ -38,6 +38,7 @@ struct PlayerLife {
     bool gameOver = false;
     bool immortal = false;
     double damageFlashSeconds = 0.0;
+    double energyPointSeconds = 0.0; // Since the last point lost to time.
     std::function<void()> onDeath;
 
     bool alive() const noexcept { return state == PlayerLifeState::Alive; }
@@ -46,6 +47,7 @@ struct PlayerLife {
     void restart()
     {
         stats = {};
+        energyPointSeconds = 0.0;
         livesRemaining = initialLives;
         gameOver = false;
         revive();
@@ -72,14 +74,19 @@ struct PlayerLife {
         }
     }
 
-    Event update(double deltaSeconds, double drainPerSecond)
+    Event update(double deltaSeconds)
     {
         if (deltaSeconds <= 0.0 || gameOver) {
             return Event::None;
         }
         if (alive()) {
             if (!immortal) {
-                stats.health = (std::max)(0.0, stats.health - drainPerSecond * deltaSeconds);
+                // Whole points, so that full energy stays full in between.
+                energyPointSeconds += deltaSeconds;
+                while (energyPointSeconds >= secondsPerEnergyPoint) {
+                    energyPointSeconds -= secondsPerEnergyPoint;
+                    stats.health = (std::max)(0.0, stats.health - 1.0);
+                }
             }
             if (stats.health <= 0.0) {
                 beginDeath();

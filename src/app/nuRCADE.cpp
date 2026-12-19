@@ -1868,7 +1868,7 @@ namespace {
 			return;
 		}
 
-		switch (g_playerLife.update(deltaSeconds, PlayerLife::energyDrainPerSecond)) {
+		switch (g_playerLife.update(deltaSeconds)) {
 		case PlayerLife::Event::None:
 			break;
 		case PlayerLife::Event::RespawnDue:

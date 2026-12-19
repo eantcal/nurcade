@@ -185,8 +185,8 @@ TEST(PlayerLifeTests, DyingCostsOneLifeUntilTheGameIsOver)
         life.takeDamage(25.0);
         life.takeDamage(25.0);
         EXPECT_FALSE(life.alive());
-        EXPECT_EQ(life.update(PlayerLife::deathFadeSeconds, 0.0), PlayerLife::Event::None);
-        return life.update(PlayerLife::deathHoldSeconds, 0.0);
+        EXPECT_EQ(life.update(PlayerLife::deathFadeSeconds), PlayerLife::Event::None);
+        return life.update(PlayerLife::deathHoldSeconds);
     };
 
     for (int remaining = PlayerLife::initialLives - 1; remaining > 0; --remaining) {
@@ -204,12 +204,25 @@ TEST(PlayerLifeTests, DyingCostsOneLifeUntilTheGameIsOver)
     EXPECT_EQ(life.livesRemaining, PlayerLife::initialLives);
 }
 
+TEST(PlayerLifeTests, TimeCostsOneEnergyPointEveryFiveMinutes)
+{
+    PlayerLife life;
+    for (int second = 0; second < 299; ++second) {
+        life.update(1.0);
+    }
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+    life.update(1.0);
+    EXPECT_DOUBLE_EQ(life.stats.health, 99.0);
+    life.update(600.0);
+    EXPECT_DOUBLE_EQ(life.stats.health, 97.0);
+}
+
 TEST(PlayerLifeTests, ImmortalPlayersNeitherDrainNorDie)
 {
     PlayerLife life;
     life.immortal = true;
     life.takeDamage(500.0);
-    EXPECT_EQ(life.update(1000.0, 1.0), PlayerLife::Event::None);
+    EXPECT_EQ(life.update(1000.0), PlayerLife::Event::None);
     EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
     EXPECT_GT(life.damageFlashOpacity(), 0.0);
 }

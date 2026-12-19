@@ -325,7 +325,7 @@ public:
             say(notice.message);
         }
 
-        switch (m_life.update(seconds, PlayerLife::energyDrainPerSecond)) {
+        switch (m_life.update(seconds)) {
         case PlayerLife::Event::None:
             break;
         case PlayerLife::Event::RespawnDue:
