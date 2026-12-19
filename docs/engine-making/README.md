@@ -1,6 +1,6 @@
 # Making the nuRCADE 3D Engine
 
-> Companion technical document to the article *Ray Casting in 3D Game Engines* (A. Calderone, *Computer Programming* #157, Infomedia, May 2006; English revision 2023). The article describes the foundational algorithm; this document mirrors its structure and extends it to cover every feature the project has accumulated since: a multi-layer JSON world format, multi-frame directional sprite animations, an actor-system AI with combat, first-person weapons, interactive doors, a minimap/compass/event-log HUD, audio, a WPF authoring tool with an animation playback canvas, and a CMake/CPack distribution pipeline.
+> Companion technical document to the article *Ray Casting in 3D Game Engines* (A. Calderone, *Computer Programming* #157, Infomedia, May 2006; English revision 2023). The article describes the foundational algorithm; this document mirrors its structure and extends it to cover every feature the project has accumulated since: a multi-layer JSON world format, multi-frame directional sprite animations, an actor-system AI with combat, first-person weapons, interactive doors, a minimap/compass/event-log HUD, audio, a second renderer based on OpenGL, a WPF authoring tool with an animation playback canvas, and a CMake/CPack distribution pipeline.
 
 ---
 
@@ -34,7 +34,8 @@
 - [XII. The editor](#xii-the-editor)
 - [XIII. Build, packaging, and distribution](#xiii-build-packaging-and-distribution)
 - [XIV. Testing](#xiv-testing)
-- [XV. Conclusion](#xv-conclusion)
+- [XV. The OpenGL renderer](#xv-the-opengl-renderer)
+- [XVI. Conclusion](#xvi-conclusion)
 - [References](#references)
 - [About the author](#about-the-author)
 
@@ -44,11 +45,11 @@
 
 This document is the long-form technical note that accompanies the original *Ray Casting in 3D Game Engines* article. It is written so that two kinds of reader can follow it side by side: someone curious about how early-1990s first-person games produced 3D images on machines without GPUs, and someone who actually wants to read, modify, or extend the source code in this repository. Each section starts from intuition, then drills down into the file and line where the corresponding code lives today.
 
-The structure follows the article's Roman-numeral ordering (I – VII) for the core renderer, and then extends it with new sections covering the features the codebase has accumulated since 2006: the JSON world format, multi-frame directional sprite animations, the actor-system AI, the gameplay layer (weapons, combat, doors, HUD, and audio), the WPF editor, the CMake/CPack distribution pipeline, and the automated test layout. Figures are included as SVG diagrams under [`figures/`](figures/) and referenced inline.
+The structure follows the article's Roman-numeral ordering (I – VII) for the core renderer, and then extends it with new sections covering the features the codebase has accumulated since 2006: the JSON world format, multi-frame directional sprite animations, the actor-system AI, the gameplay layer (weapons, combat, doors, HUD, and audio), the WPF editor, the CMake/CPack distribution pipeline, the automated test layout, and the OpenGL renderer that now runs by default. Sections II to VII describe the ray caster, which is still included and can be selected with `--renderer=software`. Figures are included as SVG diagrams under [`figures/`](figures/) and referenced inline.
 
 ## Index terms
 
-Ray casting, 3D rendering, video game engines, texture mapping, transparency, animated effects, sprites, mip mapping, nuRCADE, recursive algorithms, computer graphics, multi-frame animation, actor AI, JSON world format, world editor, CPack packaging.
+Ray casting, OpenGL, 3D rendering, video game engines, texture mapping, transparency, animated effects, sprites, mip mapping, nuRCADE, recursive algorithms, computer graphics, multi-frame animation, actor AI, JSON world format, world editor, CPack packaging.
 
 ## I. Introduction
 
@@ -61,12 +62,13 @@ nuRCADE began life as the demo accompanying the 2006 article and is now a small 
 - an [actor system](../../src/engine/ActorSystem.h) that drives sprites through Idle → Patrolling → Chasing → Returning → Attacking states with detection radius, patrol radius, engagement hysteresis, and stopping distance, plus enemy health, melee/ranged burst attacks, and a weapon-noise alert mechanic;
 - first-person [weapons](../../src/engine/ViewWeapon.h) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range and damage;
 - interactive [door blocks](../../src/engine/WorldBlock.h) that open on approach (optionally gated by a key), animate through texture frames, play a sound, and auto-close;
-- a software-rendered HUD — an unlockable minimap with player marker and compass, a player status panel, and a bottom *teletype* event log;
+- a HUD — an unlockable minimap with player marker and compass, a player status panel, and a bottom *teletype* event log;
 - [audio](../../src/win/BackgroundMusicPlayer.h): looping Ogg/Vorbis background music and sound effects for weapons, doors, and pickups;
+- an [OpenGL 3.3 renderer](../../src/render/OpenGLRenderer.h), now the default, that draws the same worlds with sunlight, shadows, point lights, 3D models, ramps and panoramas (see [§ XV](#xv-the-opengl-renderer));
 - a Windows WPF [editor](../../tools/NuRcade.Editor/) sharing only the on-disk schema with the engine, complete with sprite and weapon animation playback transport (play / pause / stop / step ±1), an inline JSON editor, texture import, inline sprite rename, and drag-and-drop sprite/player placement;
 - a CMake + CPack pipeline that builds the engine, publishes the editor as a self-contained single-file executable, and assembles an NSIS installer plus a portable ZIP.
 
-The guiding constraint has not changed: the renderer should remain small enough to read in an afternoon, while the data model becomes rich enough to describe a small world rather than a numeric maze. Whenever a new feature threatened either property, the design was reconsidered before merging.
+The guiding constraint has not changed: the ray caster should remain small enough to read in an afternoon, while the data model becomes rich enough to describe a small world rather than a numeric maze. Whenever a new feature threatened either property, the design was reconsidered before merging.
 
 ![Player weapons and runtime HUD](../../screenshots/04.png)
 
@@ -977,11 +979,41 @@ The editor ships its own MSTest suite under [`tools/NuRcade.Editor/src/NuRcade.E
 
 The two suites are independent — gtest produces a Win32 `.exe`, MSTest produces a .NET DLL — and both run from a clean clone with the same `cmake --build` invocation.
 
-## XV. Conclusion
+## XV. The OpenGL renderer
 
-nuRCADE was constructed to strike a balance between performance and code comprehensibility, and that constraint still drives every decision. The 2006 article described a single-author demo that fit in a magazine listing. The 2026 codebase is bigger — multi-layer JSON worlds, multi-frame animations, an AI loop with combat, first-person weapons, interactive doors, a HUD, audio, an editor, a packaged installer — but every addition has been made under the same rule: the per-column rendering core remains short, the data model carries the new complexity, the gameplay lives in the demo application rather than the engine core, and the editor sits on the schema, not on the C++ API.
+The ray caster earns its speed by giving things up: walls follow the grid, floors are flat, objects are pictures that always face the player. The OpenGL renderer starts from the same world and removes those limits. It is the default on Windows and the only renderer on Linux. In a version 2 world, **View → Renderer** switches between the two while you play.
 
-There is still room to push the model further. Wall spans could subsume the legacy "upper wall" branch entirely; floors and ceilings could acquire variable heights to enable balconies and pits; the colour-key transparency could grow into a full alpha channel; the actor system could grow line-of-sight and group behaviour on top of its existing health and attack model; layer-to-layer transitions could become a first-class session concept; and the HUD overlay could be lifted out of the Win32 demo into backend-neutral draw commands. None of these are blocked by the current architecture — they would extend it rather than break it.
+| Ray caster | OpenGL |
+|:---:|:---:|
+| ![Courtyard drawn by the ray caster](../../screenshots/courtyard-raycast.jpg) | ![Courtyard drawn by OpenGL](../../screenshots/courtyard-opengl.jpg) |
+
+The two pictures use the same position and heading. The left one shows the classic demo world and the right one the coastal demo, which keeps its floor plan and adds furniture and lighting.
+
+### XV.1 From columns to a mesh
+
+The ray caster asks, for each screen column, *which wall does this ray meet?* The OpenGL renderer turns the question around: [`WorldMeshBuilder`](../../src/engine/WorldMeshBuilder.h) converts the level into triangles once, and the graphics card finds out which pixels they cover. A depth buffer replaces the distance comparisons of section VII.
+
+What the player sees still has to match. The renderer uses the ray caster's wall height scale and horizontal angle mapping, so both views line up. They also receive the same [`RenderSceneView`](../../src/engine/RenderSceneView.h): the player, the map, the sprites and the weapon in hand. Nothing in the game rules depends on which renderer is active.
+
+### XV.2 What it adds
+
+- **Resolution.** The scene is drawn at the native size of the display with 4x antialiasing. In fullscreen, a wider screen shows more of the world on both sides.
+- **Daylight.** A [sun](../../src/render/OpenGLDaylight.h) moves with the game clock and changes color from morning to night. Open areas and rooms with windows receive its light and shadows.
+- **Point lights.** Lamps light up to 16 nearby spots per view, and the first light of a level casts shadows.
+- **Models.** Static glTF models furnish the rooms, and animated 3D models can replace the sprites of enemies and objects. Materials may use normal, roughness and metallic maps.
+- **Geometry.** Ramps, diagonal walls and round columns join the grid cells. A 360° panorama can replace the scrolling horizon.
+
+### XV.3 Version 3 worlds
+
+A version 2 world opens in both renderers. Models, ramps, lights and the other additions need a version 3 world, which requires OpenGL. The editor can export a version 3 world as version 2 and lists what the ray caster cannot show.
+
+The repository [README](../../README.md#opengl-renderer) explains how to author each feature.
+
+## XVI. Conclusion
+
+nuRCADE was constructed to strike a balance between performance and code comprehensibility, and that constraint still drives every decision. The 2006 article described a single-author demo that fit in a magazine listing. The 2026 codebase is bigger — multi-layer JSON worlds, multi-frame animations, an AI loop with combat, first-person weapons, interactive doors, a HUD, audio, an editor, a packaged installer, and now a second renderer — but every addition has been made under the same rule: the per-column rendering core remains short, the data model carries the new complexity, the rules of the game do not depend on the renderer, and the editor sits on the schema, not on the C++ API.
+
+There is still room to push the model further. Wall spans could subsume the legacy "upper wall" branch entirely; the colour-key transparency could grow into a full alpha channel; the actor system could grow line-of-sight and group behaviour on top of its existing health and attack model; and the Linux player could gain the sound, menus and guide robot that only Windows has today. None of these are blocked by the current architecture — they would extend it rather than break it.
 
 The accompanying article remains the primary reference for the core algorithm; this document is its companion for everything that has been added since.
 

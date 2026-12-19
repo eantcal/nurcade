@@ -8,25 +8,54 @@ The project was originally published as **WinRayCast**; that name is retained
 only when discussing its history. Current code, tools, packages, and file
 formats use the nuRCADE identity.
 
-Welcome to nuRCADE, a modern refactoring of a classic 1990s ray-casting 3D engine, now revitalized for contemporary compilers. Crafted in C++, this project operates natively on Windows, with OpenGL as its default renderer. At its core, nuRCADE is an homage to the foundational era of 3D gaming and graphical computation, demonstrating the ray-casting algorithm in its purest form.
+nuRCADE is a C++ engine and toolkit for first-person games. It began as a 1990s-style ray caster, and that renderer is still here, readable from end to end. A second renderer now uses **OpenGL 3.3**, with sunlight, shadows, 3D models and full-resolution, antialiased images. It is the default. Start the player with `--renderer=software` to play the classic demo in the ray caster.
+
+The player runs on Windows, with a [Linux version in progress](#linux-work-in-progress). A Windows editor builds the worlds.
+
+![The dropship lands on the rooftop in the OpenGL renderer](screenshots/opengl-landing.gif)
+
+## Two renderers, one game
+
+The same spots in the demo, from the same position and heading. On the left, the ray caster draws the classic demo. On the right, OpenGL draws the coastal demo, which keeps the floor plan and adds furniture, windows, columns and lighting.
+
+| Ray caster | OpenGL |
+|:---:|:---:|
+| ![Courtyard drawn by the ray caster](screenshots/courtyard-raycast.jpg) | ![Courtyard drawn by OpenGL, with sunlight, a street lamp and a column](screenshots/courtyard-opengl.jpg) |
+| ![Infirmary drawn by the ray caster](screenshots/infirmary-raycast.jpg) | ![Infirmary drawn by OpenGL, with windows over the sea and 3D plants](screenshots/infirmary-opengl.jpg) |
+| ![Library drawn by the ray caster](screenshots/library-raycast.jpg) | ![Library drawn by OpenGL, with columns and 3D furniture](screenshots/library-opengl.jpg) |
+
+| | Ray caster | OpenGL |
+|---|---|---|
+| **How it draws** | One wall slice per screen column, on the CPU | A textured 3D mesh of the level, on the graphics card |
+| **Resolution** | Fixed internal image, scaled to the window | Native display resolution with 4x antialiasing, widescreen in fullscreen |
+| **Light** | Brightness and distance shading | Also a sun that follows the time of day, point lights and shadows |
+| **Objects and enemies** | Flat sprites | Sprites or textured 3D models, some of them animated |
+| **Level geometry** | Grid walls at any height | Also ramps, diagonal walls, round columns and windows over a 360° panorama |
+| **World format** | Version 2 | Versions 2 and 3 |
+
+Both renderers share the world, the player, the enemies, the weapons and the rules of the game.
 
 ## Project Background
 
 This endeavor is more than a simple codebase; it's a deep dive into the roots of 3D rendering techniques. nuRCADE stands as a testament to the power and versatility of ray-casting in generating 3D environments. The project is directly inspired by and associated with an article originally published in the Computer Programming magazine by Infomedia ("Ray casting, engine 3d e videogame" by A. Calderone, first
 published in Computer Programming, issue number 157 in May 2006.). You can delve into the article that started it all [here](https://drive.google.com/file/d/1VdE1RofILJtZBS246gOk02VrHA-Tu_79/view).
 
-What started as a single-frame rendering demo has grown into a small but complete first-person playable demo: the renderer is still the same column-by-column ray caster, but it now sits under a gameplay layer with weapons, enemies, pickups, doors, sound, and a HUD.
+What started as a single-frame rendering demo has grown into a first-person playable demo. First came the gameplay around the original column-by-column ray caster: weapons, enemies, pickups, doors, sound and a HUD. Then came the OpenGL renderer, which removes the limits that a ray caster puts on the scenery. The ray caster remains the best place to learn how those early 3D games worked.
 
 ## Features
 
+- **OpenGL renderer** (default) — textured level geometry with 4x antialiasing, a day that passes with a moving sun and its shadows, up to 16 nearby point lights, optional PBR materials, 360° panoramas, and widescreen fullscreen. See [OpenGL renderer](#opengl-renderer).
 - **Ray-cast renderer** — column-by-column wall casting, per-pixel floor/ceiling projection, depth shading, a scrolling sky/horizon layer, color-key transparency, and variable-height wall *spans*.
-- **JSON world format** (`nurcade.world`, version 2) — a reusable *block palette* with per-block floor/ceiling surfaces and ordered wall spans, referenced by a cell matrix. Multiple **layers** (levels) can live in one world file.
+- **3D models and scenery** — static glTF models, animated 3D enemies, breakable objects, ramps, diagonal walls, round columns and windows (OpenGL).
+- **JSON world format** (`nurcade.world`) — a reusable *block palette* with per-block floor/ceiling surfaces and ordered wall spans, referenced by a cell matrix. Multiple **layers** (levels) can live in one world file. Version 2 works in both renderers. Version 3 adds the OpenGL scenery.
+- **Guide robot** — a flying robot leads the way to the next objective, speaks its directions and projects the floor map as a hologram (Windows).
 - **Sprites** — Doom-style eight-direction billboards with multi-frame animation clips (idle / walk / attack / death) and per-distance LOD (mip-map) selection.
 - **Actor AI** — sprites can patrol, detect, chase, return home, and attack; enemies have health, melee or ranged (burst-fire) attacks, and death animations. Weapon fire makes *noise* that temporarily widens nearby enemies' alert radius.
 - **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys.
 - **Pickups** — medikits (health), ammo boxes, key cards (open locked doors), and a computer that unlocks the minimap, plus decorative props.
 - **Interactive doors** — door blocks open on approach (optionally gated by a required key), animate through texture frames, play a sound, and auto-close.
-- **HUD** — an unlockable minimap with a player marker and compass heading, a player status panel (health / weapon / ammo), and a bottom *teletype* event log for pickups and events.
+- **HUD** — an unlockable minimap with a player marker and compass heading, player status (health / weapon / ammo), and an event log for pickups and events.
+- **Photos and recordings** — save the scene as a PNG or record an animated GIF while you play (Windows).
 - **Audio** — looping background music (Ogg/Vorbis) and sound effects for weapons, doors, and pickups.
 - **WPF editor** — a .NET 8 authoring tool that shares the on-disk schema (see [Editor and unified solution](#editor-and-unified-solution)).
 
@@ -62,28 +91,29 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 ## nuRCADE in Action: Screenshots
 
-These screenshots show the current demo world, weapons, HUD, minimap/key status, sprites, wall spans, floor/ceiling projection, and open-sky areas.
+### OpenGL
 
-![Armed player in the laboratory](screenshots/01.png)
+| | |
+|:---:|:---:|
+| ![Courtyard after a fight, with the guide robot](screenshots/opengl-courtyard.jpg) | ![Rooftop with the dropship and its open ramp](screenshots/opengl-rooftop.jpg) |
+| ![Window of the armory over the coast](screenshots/opengl-window.jpg) | ![The guide robot projects the floor map as a hologram](screenshots/opengl-hologram.gif) |
 
-![Armed player in the library](screenshots/02.png)
+### Ray caster
 
-![Armed player in the blue vault](screenshots/03.png)
+The classic demo, with the side panel that shows the minimap, the player status and the keys.
 
-![HUD with minimap and keys](screenshots/04.png)
-
-![Library minimap and keys](screenshots/05.png)
-
-![Open-sky courtyard with minimap and keys](screenshots/06.png)
-
+| | | |
+|:---:|:---:|:---:|
+| ![Armed player in the laboratory](screenshots/01.png) | ![Armed player in the library](screenshots/02.png) | ![Armed player in the blue vault](screenshots/03.png) |
+| ![HUD with minimap and keys](screenshots/04.png) | ![Library minimap and keys](screenshots/05.png) | ![Open-sky courtyard with minimap and keys](screenshots/06.png) |
 
 ## Dive into the Code
 
-Interested in how classic 3D rendering works at the code level? nuRCADE is an open invitation to developers, enthusiasts, and students alike to explore the internals of a ray-casting engine. Whether you're a seasoned programmer looking to reminisce or a new developer eager to understand the building blocks of 3D graphics, nuRCADE offers an interesting educational experience.
+Interested in how classic 3D rendering works at the code level? nuRCADE is an open invitation to developers, enthusiasts, and students alike to explore the internals of a ray-casting engine, and to see what changes when a graphics card takes over. Whether you're a seasoned programmer looking to reminisce or a new developer eager to understand the building blocks of 3D graphics, nuRCADE offers an interesting educational experience.
 
 ### Making the engine
 
-A long-form companion to the original *Ray Casting in 3D Game Engines* article — covering the renderer, the JSON world format, multi-frame sprite animations, the actor-system AI, the editor, and the packaging pipeline, with explanatory diagrams — lives in [docs/engine-making/](docs/engine-making/README.md). Figures are under [docs/engine-making/figures/](docs/engine-making/figures/).
+A long-form companion to the original *Ray Casting in 3D Game Engines* article — covering the ray caster, the OpenGL renderer, the JSON world format, multi-frame sprite animations, the actor-system AI, the editor, and the packaging pipeline, with explanatory diagrams — lives in [docs/engine-making/](docs/engine-making/README.md). Figures are under [docs/engine-making/figures/](docs/engine-making/figures/).
 
 ## Building with CMake
 
@@ -92,7 +122,7 @@ nuRCADE uses CMake as the source of truth for Visual Studio projects. The genera
 The CMake project builds three main targets:
 
 - `nuRCADEEngine`: static library with the reusable ray-casting engine core.
-- `nuRCADEWinSupport`: Windows helper library for DirectDraw presentation and bitmap-to-texture loading.
+- `nuRCADEWinSupport`: Windows library with the OpenGL renderer, frame presentation, image loading and audio.
 - `nuRCADEPlayer`: Windows FPS player executable that loads and runs nuRCADE worlds.
 
 ### Requirements
@@ -224,7 +254,6 @@ hides after 2.5 seconds of inactivity over the player.
 OpenGL fullscreen uses the whole screen for the 3D view and reveals more of
 the world to either side as the viewport gets wider. The minimap, objective,
 player status, ammo, keys, and recent messages are overlaid on the scene.
-The 3D image is rendered at up to 2560 × 1080 pixels and scaled to the screen.
 The HUD is drawn at the window's native resolution.
 
 The `nuRCADEOpenGLPreview` target can export the same test room used by the
