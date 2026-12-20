@@ -5,6 +5,7 @@
 
 #include "ActorSounds.h"
 #include "Arsenal.h"
+#include "Campaign.h"
 #include "Checkpoint.h"
 #include "Combat.h"
 #include "Footsteps.h"
@@ -46,6 +47,7 @@ public:
         std::string layer; // The start of the world when empty.
         bool intro = true; // Only at the start of the world.
         bool immortal = false;
+        CampaignProgress campaign; // From the previous worlds of the story.
     };
 
     Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings);
@@ -60,6 +62,11 @@ public:
     bool savePointOpen() const noexcept { return m_savePoints.panel().visible; }
     bool landing() const noexcept { return m_intro.has_value(); }
     MissionSummary* summary() noexcept { return m_completed ? &m_summary : nullptr; } // After the goal.
+    const Mission& mission() const noexcept { return m_mission; }
+    GameCompletionStats missionStats() const { return m_mission.stats(m_combat); }
+    bool briefing() const noexcept { return m_briefing && !m_intro; } // The game waits for the player.
+    bool missionStatusOpen() const noexcept { return m_missionStatus; }
+    CampaignProgress campaign() const; // For the next world, after the goal.
 
     // What the player sees now. Valid until the next step.
     RenderSceneView view();
@@ -69,6 +76,8 @@ public:
     void jumpToLevel(const std::string& layer);
     void restart(); // Starts the world again.
     void skipLanding();
+    void endBriefing();
+    void toggleMissionStatus(); // Only in worlds with nodes.
     void toggleMap(); // The hologram of the guide.
     void toggleImmortality();
 
@@ -99,6 +108,7 @@ private:
     void useWeapon(const bool* keys);
     void announceReload();
     void completeMission();
+    std::string missionLine() const; // Empty in worlds with lives.
 
     void playSound(const std::string& file, int volumePercent = 100, std::stop_token stop = {});
     void playStep(const Footsteps::Step& step);
@@ -122,6 +132,10 @@ private:
     std::optional<LandingIntro> m_intro;
     Mission m_mission;
     MissionSummary m_summary;
+    CampaignProgress m_campaign;
+    bool m_briefing = false;
+    bool m_missionStatus = false;
+    bool m_goalLocked = false; // The player has been told.
     bool m_completed = false;
     double m_missionSeconds = 0.0;
     SavePoints m_savePoints;

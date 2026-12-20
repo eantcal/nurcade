@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -76,9 +77,16 @@ void Lifts::load(const nlohmann::json& world)
             transition.targetPlayerStart = readPlayerStart(*target, defaultStart);
             transition.hasTargetPlayerStart = true;
         }
-        if (!transition.fromLayer.empty() && !transition.toLayer.empty() && !transition.triggerBlockId.empty()) {
+        transition.automaticSeconds = readJsonDouble(entry, "automaticSeconds", 0.0);
+        if (transition.automaticSeconds > 0.0 && !transition.fromLayer.empty() && !transition.toLayer.empty()) {
+            m_journeys.push_back(std::move(transition));
+        }
+        else if (!transition.fromLayer.empty() && !transition.toLayer.empty() && !transition.triggerBlockId.empty()) {
             m_transitions.push_back(std::move(transition));
         }
+    }
+    for (const auto& journey : m_journeys) {
+        std::erase(m_layerOrder, journey.fromLayer);
     }
 }
 
@@ -87,6 +95,7 @@ void Lifts::reset() noexcept
     m_panel = {};
     m_ride.reset();
     m_shake.reset();
+    m_journeySeconds = 0.0;
     m_armed = true;
 }
 
@@ -183,7 +192,7 @@ void Lifts::shakeView(Player& player, double deltaSeconds)
     }
     shake.elapsedSeconds += deltaSeconds;
     const auto time = shake.elapsedSeconds;
-    const auto strength = 1.0 - time / shake.totalSeconds;
+    const auto strength = shake.strength * (1.0 - time / shake.totalSeconds);
     if (strength <= 0.0) {
         player.setSlope(shake.rest->slope);
         player.setCenterProj(shake.rest->centerProj);
@@ -196,9 +205,42 @@ void Lifts::shakeView(Player& player, double deltaSeconds)
     player.setCenterProj(shake.rest->centerProj + std::sin(time * 19.0 + 0.3) * 0.06 * strength);
 }
 
+// The carriage of the next level stands at the same place, so the player stays where they are.
+std::optional<LayerTransition> Lifts::travel(const std::string& currentLayer, const Player& player,
+    const WorldMap& map, double deltaSeconds)
+{
+    const auto journey = std::find_if(m_journeys.begin(), m_journeys.end(),
+        [&currentLayer](const auto& transition) { return transition.fromLayer == currentLayer; });
+    if (journey == m_journeys.end()) {
+        m_journeySeconds = 0.0;
+        return std::nullopt;
+    }
+    if (m_journeySeconds == 0.0) {
+        m_shake = Shake{ .totalSeconds = journey->automaticSeconds, .strength = 0.2 };
+    }
+    m_journeySeconds += deltaSeconds;
+    if (m_journeySeconds < journey->automaticSeconds) {
+        return std::nullopt;
+    }
+    m_journeySeconds = 0.0;
+    auto arrival = *journey;
+    const auto ray = (player.getAlpha() + player.degHalfVisual()) % player.deg360();
+    arrival.targetPlayerStart = {
+        static_cast<double>(player.getX()) / map.getCellDx(),
+        static_cast<double>(player.getY()) / map.getCellDy(),
+        ray * 360.0 / player.deg360()
+    };
+    arrival.hasTargetPlayerStart = true;
+    return arrival;
+}
+
 Lifts::Update Lifts::update(const std::string& currentLayer, Player& player, WorldMap& map,
     double deltaSeconds, bool passengersBoarding)
 {
+    if (auto arrival = travel(currentLayer, player, map, deltaSeconds)) {
+        m_shake.reset();
+        return { .arrival = std::move(arrival) };
+    }
     shakeView(player, deltaSeconds);
     if (m_transitions.empty() || currentLayer.empty()) {
         return {};

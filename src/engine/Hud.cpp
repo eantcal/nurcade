@@ -378,7 +378,7 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
         "ENERGY " + wholeNumber(stats.health) + "/" + wholeNumber(stats.maxHealth),
         stats.health / std::max(1.0, stats.maxHealth) < 0.35 ? kAlarmColor : kLabelColor);
     drawHudLabel(canvas, { statusLeft, bottom - lineHeight, statusLeft + panelWidth, bottom },
-        "LIVES " + std::to_string(view.life.livesRemaining), kAccentColor);
+        view.mission.empty() ? "LIVES " + std::to_string(view.life.livesRemaining) : view.mission, kAccentColor);
 
     if (const auto& log = view.minimap.map.messageLog(); log.enabled) {
         const auto messageWidth = std::clamp(width / 3, 100, 400);
@@ -420,7 +420,8 @@ void drawLifeMessage(HudCanvas& canvas, const HudRect& viewport, const PlayerLif
     if (life.alive() && !life.gameOver) {
         return;
     }
-    const std::string message = life.gameOver ? "GAME OVER - ENTER TO RESTART" : "RESTORING RECOVERY DATA";
+    const std::string message = life.gameOver ? "GAME OVER - ENTER TO RESTART"
+        : life.unlimitedAttempts ? "RETURNING TO THE ENTRANCE" : "RESTORING RECOVERY DATA";
     canvas.text(viewport.left + (viewport.width() - canvas.textWidth(message, HudFont::Small)) / 2,
         viewport.top + viewport.height() / 2 - 8, message, hudRgb(255, 210, 210), HudFont::Small);
 }

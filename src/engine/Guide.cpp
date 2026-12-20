@@ -112,10 +112,38 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         }
     }
 
+    const auto nodeLayer = scene.mission.nodeLayer(scene.layer, scene.combat);
+    if (nodeLayer == scene.layer) {
+        const auto here = scene.player.getPosition();
+        const auto distance = [&here](const Sprite& sprite) {
+            return std::hypot(sprite.x - here.first, sprite.y - here.second);
+        };
+        const Sprite* nearest = nullptr;
+        for (const auto& item : scene.combat.props) {
+            const auto* node = !item.consumed && item.spriteSet == scene.mission.plan().nodeSpriteSet
+                ? scene.sprites.get(item.spriteIndex) : nullptr;
+            if (node && (!nearest || distance(*node) < distance(*nearest))) {
+                nearest = node;
+            }
+        }
+        if (nearest) {
+            // The robot stays back while the player shoots.
+            return Target{ { nearest->x, nearest->y }, "Destroy the alien node",
+                "Alien node here. Shoot it from afar.",
+                distance(*nearest) < 2.5 * cell };
+        }
+    }
+
     // In the coastal facility, green unlocks the lab, red the library, blue the vault.
-    std::string destination = scene.mission.goal().layerId;
+    std::string destination = nodeLayer.empty() ? scene.mission.goal().layerId : nodeLayer;
     std::string key;
+    // With all nodes down, only the key of the goal itself still matters.
+    const bool leaving = !scene.mission.plan().nodeSpriteSet.empty() && nodeLayer.empty()
+        && scene.kit.opens(scene.mission.goal().requiredKey);
     for (const auto* color : { "green", "red", "blue" }) {
+        if (leaving) {
+            break;
+        }
         const auto found = scene.mission.keyLayers().find(color);
         if (found != scene.mission.keyLayers().end() && !scene.kit.hasKey(color)) {
             key = color;
@@ -125,6 +153,10 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
     }
     if (destination == scene.layer) {
         if (key.empty()) {
+            if (const auto& exit = scene.mission.plan().exitObjective; !exit.empty()) {
+                return Target{ center(scene.mission.goal().column, scene.mission.goal().row), exit,
+                    "All nodes are down. " + exit + "." };
+            }
             return Target{ center(scene.mission.goal().column, scene.mission.goal().row), "Reach the vault",
                 "We made it. Follow me to the vault." };
         }
@@ -144,6 +176,7 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
             && scene.map.groundHeightAt(scene.player.getX(), scene.player.getY()) > 0) {
             message = "Down the ramp. Watch for guards. " + message;
         }
+        else if (key.empty() && !nodeLayer.empty()) message += " I detect an alien node there.";
         else if (!key.empty()) message += " The " + key + " key is there.";
         return Target{ center(trip.triggerColumn, trip.triggerRow), "Lift to " + floor, message };
     }

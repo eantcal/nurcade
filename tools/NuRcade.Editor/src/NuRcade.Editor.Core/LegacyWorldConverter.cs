@@ -128,6 +128,7 @@ public static class LegacyWorldConverter
             world.Layers.Add(clone);
         }
 
+        world.Mission = map.Mission;
         foreach (var transition in map.LayerTransitions) {
             world.LayerTransitions.Add(CloneLayerTransition(transition));
         }
@@ -213,6 +214,7 @@ public static class LegacyWorldConverter
         };
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
+        map.Mission = world.Mission;
         map.LandingIntroModel = world.LandingIntroModel;
         map.LandingIntroRamp = world.LandingIntroRamp;
         map.StartLayerId = world.StartLayer ?? map.ActiveLayerId;
@@ -493,6 +495,7 @@ public static class LegacyWorldConverter
                 ? null
                 : CloneLayerTransitionTrigger(transition.Trigger),
             WaitSeconds = transition.WaitSeconds,
+            AutomaticSeconds = transition.AutomaticSeconds,
             TargetPlayerStart = transition.TargetPlayerStart is null
                 ? null
                 : ClonePlayerStart(transition.TargetPlayerStart)

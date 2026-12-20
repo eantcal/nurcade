@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace NuRcade.Editor.Core;
 
 public sealed class EditorMapDocument
@@ -37,6 +39,7 @@ public sealed class EditorMapDocument
     public IReadOnlyList<WorldModelInstance> ActiveModels => ActiveLayer is { } layer ? layer.Models ?? [] : Models;
     public List<WorldLayerTransition> LayerTransitions { get; } = [];
     public WorldGameGoal? GameGoal { get; set; }
+    public JsonElement? Mission { get; set; }
     public string? ActiveLayerId { get; set; }
     public string? StartLayerId { get; set; }
     public string? LandingIntroModel { get; set; }

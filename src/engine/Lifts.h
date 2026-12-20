@@ -30,6 +30,7 @@ struct LayerTransition {
     double waitSeconds = 1.5;
     SceneLoader::PlayerStart targetPlayerStart;
     bool hasTargetPlayerStart = false;
+    double automaticSeconds = 0.0; // The whole level travels, like a train, and arrives by itself.
 };
 
 SceneLoader::PlayerStart readPlayerStart(const nlohmann::json& node, const SceneLoader::PlayerStart& fallback);
@@ -96,6 +97,7 @@ private:
     struct Shake {
         double elapsedSeconds = 0.0;
         double totalSeconds = 0.0;
+        double strength = 1.0;
         struct View {
             int slope = 0;
             double centerProj = 0.5;
@@ -103,10 +105,14 @@ private:
         std::optional<View> rest; // The view without the shake.
     };
 
+    std::optional<LayerTransition> travel(const std::string& currentLayer, const Player& player,
+        const WorldMap& map, double deltaSeconds);
     void shakeView(Player& player, double deltaSeconds);
     std::vector<std::size_t> transitionsAt(const std::string& layer, int row, int column, std::uint8_t block) const;
 
     std::vector<LayerTransition> m_transitions;
+    std::vector<LayerTransition> m_journeys; // The automatic ones.
+    double m_journeySeconds = 0.0;
     std::map<std::string, std::string> m_layerNames;
     std::vector<std::string> m_layerOrder;
     Panel m_panel;

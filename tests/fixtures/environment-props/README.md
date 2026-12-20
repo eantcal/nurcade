@@ -40,7 +40,11 @@ normal map (`nor_gl`) and packed AO/roughness/metal (`arm`), all at 1024 x 1024.
 | `worn_tile_floor` | Dimitrios Savva, [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Floor | Original 1K JPEG |
 
 The `armory-*.png` lockers, blue and ochre panels and medical marker were generated for
-nuRCADE.
+nuRCADE. So were the alien node (`alien-node*`, with its mesh, rig and fragments) and the
+train, station and tunnel surfaces (`maglev-*.png`).
+
+`story.json` holds the mission texts, the places of the nodes and the floor plans of the
+maglev terminal and the annex.
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque

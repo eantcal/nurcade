@@ -75,6 +75,7 @@ struct HudView {
     std::string objective;
     std::string guide;
     std::string performance;
+    std::string mission; // Takes the place of the lives.
 };
 
 HudColor keyColor(const std::string& keyId);

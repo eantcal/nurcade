@@ -82,6 +82,25 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
         return;
     }
 
+    if (const auto mission = world.find("mission"); mission != world.end() && mission->is_object()) {
+        m_plan.title = readJsonString(*mission, "title", {});
+        m_plan.nodeSpriteSet = readJsonString(*mission, "nodeSpriteSet", {});
+        m_plan.exitName = readJsonString(*mission, "exitName", {});
+        m_plan.exitObjective = readJsonString(*mission, "exitObjective", {});
+        m_plan.completionTitle = readJsonString(*mission, "completionTitle", m_plan.completionTitle);
+        m_plan.nextWorld = readJsonString(*mission, "nextWorld", {});
+        m_plan.nextWorldPrompt = readJsonString(*mission, "nextWorldPrompt", "CONTINUE");
+        m_plan.firstWorld = readJsonString(*mission, "firstWorld", {});
+        m_plan.restartOnDeath = readJsonBool(*mission, "restartOnDeath", false);
+        if (const auto lines = mission->find("briefing"); lines != mission->end() && lines->is_array()) {
+            for (const auto& line : *lines) {
+                if (line.is_string()) {
+                    m_plan.briefing.push_back(line.get<std::string>());
+                }
+            }
+        }
+    }
+
     const auto layers = world.find("layers");
     if (layers == world.end() || !layers->is_array() || layers->empty()) {
         addSprites(worldPath, {}, world, {});
@@ -92,8 +111,18 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
         for (const auto& layer : *layers) {
             if (layer.is_object()) {
                 const auto id = readJsonString(layer, "id", {});
+                m_layers.push_back(id);
                 addSprites(worldPath, id, world, { .keys = false, .items = false, .props = false });
                 addSprites(worldPath, id, layer, {});
+            }
+        }
+    }
+
+    // Nobody explores a moving train.
+    if (const auto routes = world.find("layerTransitions"); routes != world.end() && routes->is_array()) {
+        for (const auto& route : *routes) {
+            if (route.is_object() && readJsonDouble(route, "automaticSeconds", 0.0) > 0.0) {
+                std::erase(m_layers, readJsonString(route, "fromLayer", {}));
             }
         }
     }
@@ -157,7 +186,12 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
             add(m_items);
         }
         if (scope.props && breakable && !enemy && !item) {
-            add(m_props);
+            if (!m_plan.nodeSpriteSet.empty() && instance.spriteSet == m_plan.nodeSpriteSet) {
+                m_nodes.push_back({ key, layerId });
+            }
+            else {
+                add(m_props);
+            }
         }
     }
 }
@@ -179,14 +213,59 @@ GameCompletionStats Mission::stats(const Combat& combat) const
         .totalItems = static_cast<int>(m_items.size()),
         .acquiredItems = count(m_items, itemCollected),
         .totalDestructibleProps = static_cast<int>(m_props.size()),
-        .destroyedProps = count(m_props, propDestroyed)
+        .destroyedProps = count(m_props, propDestroyed),
+        .totalNodes = static_cast<int>(m_nodes.size()),
+        .destroyedNodes = static_cast<int>(m_nodes.size()) - remainingNodes(combat),
+        .totalSectors = static_cast<int>(m_layers.size()),
+        .exploredSectors = count(m_layers, [](const Combat& visited, const std::string& layer) {
+            return visited.ledger.visitedLayers.contains(layer);
+        })
     };
 }
 
-std::string Mission::objective(const PlayerKit& kit, const Lifts& lifts) const
+int Mission::remainingNodes(const Combat& combat) const
+{
+    return static_cast<int>(std::count_if(m_nodes.begin(), m_nodes.end(),
+        [&combat](const Node& node) { return !propDestroyed(combat, node.persistenceKey); }));
+}
+
+std::string Mission::nodeLayer(const std::string& currentLayer, const Combat& combat) const
+{
+    std::string layer;
+    for (const auto& node : m_nodes) {
+        if (propDestroyed(combat, node.persistenceKey)) {
+            continue;
+        }
+        if (node.layerId == currentLayer) {
+            return currentLayer;
+        }
+        if (layer.empty()) {
+            layer = node.layerId;
+        }
+    }
+    return layer;
+}
+
+GoalState Mission::goalState(const std::string& layer, int row, int column,
+    const PlayerKit& kit, const Combat& combat) const
+{
+    if (!m_goal.configured || layer != m_goal.layerId || row != m_goal.row || column != m_goal.column
+        || !kit.opens(m_goal.requiredKey)) {
+        return GoalState::Away;
+    }
+    return remainingNodes(combat) > 0 ? GoalState::Locked : GoalState::Reached;
+}
+
+std::string Mission::objective(const PlayerKit& kit, const Lifts& lifts, const Combat& combat) const
 {
     if (!m_goal.configured) {
         return {};
+    }
+    if (const auto remaining = remainingNodes(combat); remaining > 0) {
+        return "Alien nodes left: " + std::to_string(remaining);
+    }
+    if (kit.opens(m_goal.requiredKey) && !m_plan.exitObjective.empty()) {
+        return m_plan.exitObjective;
     }
     return kit.opens(m_goal.requiredKey) ? "Reach " + lifts.displayName(m_goal.layerId)
                                          : "Find the " + m_goal.requiredKey + " key";

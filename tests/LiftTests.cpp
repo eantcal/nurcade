@@ -128,4 +128,25 @@ TEST_F(LiftTests, PassengersDelayTheRideForOneSecondAtMost)
     EXPECT_NEAR(steps * kStep, 2.0, kStep * 2.5);
 }
 
+TEST_F(LiftTests, ATrainArrivesByItselfAndKeepsThePlayerInPlace)
+{
+    lifts.load(nlohmann::json::parse(R"({
+        "layers": [ { "id": "tunnel" }, { "id": "station" } ],
+        "layerTransitions": [ { "fromLayer": "tunnel", "toLayer": "station", "automaticSeconds": 3 } ] })"));
+    EXPECT_EQ(lifts.layerOrder(), std::vector<std::string>{ "station" }); // Nobody selects the tunnel.
+    layer = "tunnel";
+    stand(3);
+    Lifts::Update result;
+    int steps = 0;
+    while (!result.arrival && steps < 100) {
+        result = update();
+        ++steps;
+    }
+    EXPECT_NEAR(steps * kStep, 3.0, kStep * 1.5);
+    ASSERT_TRUE(result.arrival);
+    EXPECT_EQ(result.arrival->toLayer, "station");
+    EXPECT_NEAR(result.arrival->targetPlayerStart.xCell, 3.5, 0.01);
+    EXPECT_NEAR(result.arrival->targetPlayerStart.yCell, 1.5, 0.01);
+}
+
 } // namespace

@@ -417,7 +417,11 @@ public static class WorldJsonDocumentService
             errors.Add($"Layer transition references unknown target layer '{transition.ToLayer}'.");
         }
 
-        if (string.IsNullOrWhiteSpace(transition.EffectiveTriggerBlockId)) {
+        if (transition.AutomaticSeconds is <= 0.0) {
+            errors.Add("Layer transition automatic seconds must be positive.");
+        }
+
+        if (transition.AutomaticSeconds is null && string.IsNullOrWhiteSpace(transition.EffectiveTriggerBlockId)) {
             errors.Add("Layer transition has no trigger block id.");
         }
 

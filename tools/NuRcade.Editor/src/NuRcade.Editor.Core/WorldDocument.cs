@@ -41,6 +41,8 @@ public sealed class WorldDocument
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];
     public WorldGameGoal? GameGoal { get; set; }
+    /// <summary>The story around the goal, preserved as authored.</summary>
+    public JsonElement? Mission { get; set; }
     public List<string> SpriteSets { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
 }
@@ -183,6 +185,11 @@ public sealed class WorldLayerTransition
 
     public WorldLayerTransitionTrigger? Trigger { get; set; }
     public double WaitSeconds { get; set; } = 1.5;
+
+    /// <summary>The level moves on by itself after this time, like a train. It needs no trigger.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AutomaticSeconds { get; set; }
+
     public WorldPlayerStart? TargetPlayerStart { get; set; }
 
     [JsonIgnore]

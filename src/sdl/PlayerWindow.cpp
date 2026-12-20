@@ -4,6 +4,7 @@
 #include "PlayerWindow.h"
 
 #include "Game.h"
+#include "MissionPanel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,12 +60,19 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
         drawHudLabel(m_canvas, hint, "Rooftop arrival  |  Enter to skip", hudRgb(240, 244, 249));
         return;
     }
+    if (game.briefing()) {
+        drawBriefing(m_canvas, area, game.mission().plan());
+        return;
+    }
     if (const auto* summary = game.summary()) {
         summary->draw(m_canvas, area);
         return;
     }
     if (life.alive() && !life.gameOver) {
         drawHud(m_canvas, area, game.hud(clock.text(), performance));
+    }
+    if (game.missionStatusOpen() && life.alive()) {
+        drawMissionStatus(m_canvas, area, game.mission().plan(), game.missionStats());
     }
     drawLifeMessage(m_canvas, area, life);
     m_liftButtons = drawLiftPanel(m_canvas, area, game.lifts(), game.kit(), game.currentLayer());

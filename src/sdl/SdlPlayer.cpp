@@ -269,7 +269,8 @@ private:
     Menu levelMenu();
 
     void chooseWorld();
-    void openWorld(const std::string& file);
+    void openWorld(const std::string& file, const CampaignProgress& campaign = {});
+    void openStoryWorld(const std::string& name, const CampaignProgress& campaign = {}); // Next to this one.
     void jumpToLevel(const std::string& layer);
     void restart();
     void levelLoaded();
@@ -320,6 +321,10 @@ void PlayerApp::jumpToLevel(const std::string& layer)
 
 void PlayerApp::restart()
 {
+    if (const auto first = game().mission().plan().firstWorld; !first.empty()) {
+        openStoryWorld(first);
+        return;
+    }
     game().restart();
     levelLoaded();
 }
@@ -340,16 +345,23 @@ void PlayerApp::chooseWorld()
     }, nullptr, m_window.handle(), filters, static_cast<int>(std::size(filters)), nullptr, false);
 }
 
-void PlayerApp::openWorld(const std::string& file)
+void PlayerApp::openStoryWorld(const std::string& name, const CampaignProgress& campaign)
+{
+    openWorld((std::filesystem::path(m_session->assets.worldFile()).parent_path() / name).string(), campaign);
+}
+
+void PlayerApp::openWorld(const std::string& file, const CampaignProgress& campaign)
 {
     m_window.showLoading(std::filesystem::path(file).filename().string());
     try {
         // The game in progress goes on when the new world cannot be loaded.
-        auto opened = std::make_unique<Session>(file, m_audio, Game::Settings{ {}, true, game().life().immortal });
+        auto opened = std::make_unique<Session>(file, m_audio, Game::Settings{ {}, true, game().life().immortal, campaign });
         game().skipLanding();
         m_window.forgetImages();
         m_session = std::move(opened);
-        m_clock.reset();
+        if (campaign.seconds == 0.0) {
+            m_clock.reset(); // The time of day goes on inside a story.
+        }
     }
     catch (const std::exception& error) {
         m_window.tell("Open project", error.what(), true);
@@ -609,6 +621,15 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
     }
     if (game().landing() && enter) {
         game().skipLanding();
+    }
+    else if (game().briefing() && enter) {
+        game().endBriefing();
+    }
+    else if (game().summary() && game().summary()->awaitingNextWorld() && enter) {
+        openStoryWorld(game().mission().plan().nextWorld, game().campaign());
+    }
+    else if (key == SDLK_TAB) {
+        game().toggleMissionStatus();
     }
     else if (game().summary() && game().summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
         if (key == SDLK_N) {

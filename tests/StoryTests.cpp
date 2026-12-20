@@ -233,6 +233,31 @@ TEST_F(MissionSummaryTests, KeepsTheBestFiveAcrossMissions)
     EXPECT_EQ(summary.leaderboard().front().name, "PLAYER");
 }
 
+TEST_F(MissionSummaryTests, AStoryAddsItsChaptersAndRecordsTheScoreAtTheEnd)
+{
+    const auto count = [this](MissionChapter chapter) {
+        GameCompletionStats stats;
+        stats.totalNodes = stats.destroyedNodes = 2;
+        stats.totalSectors = stats.exploredSectors = 3;
+        summary.begin(stats, 800.0, file, std::move(chapter));
+        for (int step = 0; step < 1000 && !summary.awaitingNextWorld() && !summary.enteringName(); ++step) {
+            summary.advance(kStep);
+        }
+    };
+    count({ .title = "BUILDING SECURED", .next = "TAKE THE TRAIN" });
+    EXPECT_TRUE(summary.awaitingNextWorld());
+    EXPECT_FALSE(std::filesystem::exists(file));
+    const auto first = summary.totalScore();
+    EXPECT_EQ(first, 5000 + 1000 * 5 + 2 * 250 + 3 * 200);
+
+    count({ .previousScore = first, .previousSeconds = summary.totalSeconds() });
+    EXPECT_TRUE(summary.enteringName());
+    EXPECT_EQ(summary.totalScore(), 2 * first);
+    summary.skipName();
+    ASSERT_EQ(summary.leaderboard().size(), 1u);
+    EXPECT_EQ(summary.leaderboard().front().seconds, 1600.0);
+}
+
 TEST_F(MissionSummaryTests, ADamagedFileCountsAsEmpty)
 {
     for (const auto* text : { "not json", R"([ { "name": 7 } ])", "{}" }) {
@@ -252,6 +277,32 @@ TEST_F(GuideTests, LeadsTowardTheGoal)
     EXPECT_FALSE(guide.label().empty());
     EXPECT_FALSE(messages.empty());
     EXPECT_EQ(guide.direction(player, map), "Straight ahead");
+}
+
+TEST_F(GuideTests, LeadsToAlienNodesBeforeTheGoal)
+{
+    const auto world = nlohmann::json::parse(R"({
+        "gameGoal": { "layer": "hall", "row": 6, "column": 10 },
+        "mission": { "nodeSpriteSet": "node", "exitObjective": "Board the train" },
+        "layers": [ { "id": "hall", "spriteInstances": [
+            { "name": "a", "spriteSet": "node", "explosive": true } ] } ] })");
+    mission.load("world", world);
+    Sprite node;
+    node.x = 2.5 * kCell;
+    node.y = 10.5 * kCell;
+    RuntimeSpriteInfo prop;
+    prop.spriteIndex = sprites.add(node);
+    prop.spriteSet = "node";
+    prop.persistenceKey = "world|hall|a";
+    combat.props.push_back(prop);
+    run(1.0);
+    EXPECT_EQ(guide.label(), "Destroy the alien node");
+    EXPECT_EQ(guide.direction(player, map), "Turn right");
+
+    combat.props.front().consumed = true;
+    combat.ledger.exploded["world|hall|a"] = true;
+    run(1.0);
+    EXPECT_EQ(guide.label(), "Board the train");
 }
 
 TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)

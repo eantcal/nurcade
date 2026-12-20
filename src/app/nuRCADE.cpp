@@ -58,6 +58,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "ActorSystem.h"
 #include "Arsenal.h"
 #include "AssetPath.h"
+#include "Campaign.h"
 #include "Cheats.h"
 #include "Checkpoint.h"
 #include "Combat.h"
@@ -72,6 +73,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Lifts.h"
 #include "LoadingScreen.h"
 #include "Mission.h"
+#include "MissionPanel.h"
 #include "MissionSummary.h"
 #include "Pickups.h"
 #include "BackgroundMusicPlayer.h"
@@ -231,6 +233,10 @@ bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
 MissionSummary g_missionSummary;
+CampaignProgress g_campaign; // From the previous worlds of the story.
+bool g_briefingOpen = false; // The game waits for the player.
+bool g_missionStatusOpen = false;
+bool g_goalLocked = false; // The player has been told.
 
 // A project load owns one parsed snapshot. Floor changes reuse its immutable
 // definitions and images, while an explicit reload reads the files again.
@@ -1500,7 +1506,7 @@ namespace {
 		g_playerLife.damageFlashSeconds = 0.0;
 		g_playerLife.revive();
 		g_resetSimulationClock = true;
-		pushEventMessage("Recovery data restored");
+		pushEventMessage(g_playerLife.unlimitedAttempts ? "Back at the entrance" : "Recovery data restored");
 	}
 
 	void announcePlayerDeath()
@@ -1528,27 +1534,27 @@ namespace {
 
 	void updateGameCompletionState() noexcept
 	{
-		if (g_gameCompleted || !g_mission.goal().configured
-			|| !g_player || !theWorldMap
-			|| g_activeLayerId != g_mission.goal().layerId) {
+		if (g_gameCompleted || !g_player || !theWorldMap) {
 			return;
 		}
 
-		if (!g_mission.goal().requiredKey.empty()
-			&& !g_playerKit.hasKey(g_mission.goal().requiredKey)) {
-			return;
-		}
-
-		const auto& player = *g_player;
-		const auto playerRow = player.getRow(theWorldMap->getCellDy());
-		const auto playerColumn = player.getCol(theWorldMap->getCellDx());
-		if (playerRow != g_mission.goal().row
-			|| playerColumn != g_mission.goal().column) {
+		const auto& plan = g_mission.plan();
+		const auto state = g_mission.goalState(g_activeLayerId,
+			g_player->getRow(theWorldMap->getCellDy()),
+			g_player->getCol(theWorldMap->getCellDx()), g_playerKit, g_combat);
+		if (state != GoalState::Reached) {
+			const bool locked = state == GoalState::Locked;
+			if (locked && !g_goalLocked) {
+				pushEventMessage(lockedGoalMessage(plan, g_mission.stats(g_combat)));
+			}
+			g_goalLocked = locked;
 			return;
 		}
 
 		g_gameCompleted = true;
-		g_missionSummary.begin(g_mission.stats(g_combat), g_missionElapsedSeconds, leaderboardFilePath());
+		g_missionSummary.begin(g_mission.stats(g_combat), g_missionElapsedSeconds, leaderboardFilePath(),
+			{ plan.completionTitle, plan.nextWorld.empty() ? std::string() : plan.nextWorldPrompt,
+				g_campaign.score, g_campaign.seconds });
 		if (!g_gameCompletedMessageShown) {
 			pushEventMessage("Mission complete");
 			g_gameCompletedMessageShown = true;
@@ -1580,7 +1586,7 @@ namespace {
 	void updateSavePointInteraction()
 	{
 		if (!g_player || !theWorldMap
-			|| !g_playerLife.alive()
+			|| !g_playerLife.alive() || g_playerLife.unlimitedAttempts
 			|| g_playerLife.gameOver || g_gameCompleted) {
 			return;
 		}
@@ -1658,6 +1664,9 @@ namespace {
 		g_liftButtons = drawLiftPanel(canvas, toHudRect(viewport), g_lifts, g_playerKit, g_activeLayerId);
 		if (g_savePoints.panel().visible) {
 			drawSavePointPanel(canvas, toHudRect(viewport));
+		}
+		if (g_missionStatusOpen && !g_gameCompleted && g_playerLife.alive()) {
+			drawMissionStatus(canvas, toHudRect(viewport), g_mission.plan(), g_mission.stats(g_combat));
 		}
 	}
 
@@ -1761,6 +1770,42 @@ namespace {
 			g_actorSounds.speechSecondsRemaining > 0 }; // Talking.
 	}
 
+	// Worlds with lives show those instead.
+	std::string missionHudLine()
+	{
+		if (!g_playerLife.unlimitedAttempts) {
+			return {};
+		}
+		const auto stats = g_mission.stats(g_combat);
+		return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
+	}
+
+	void openBriefing()
+	{
+		if (g_mission.plan().briefing.empty()) {
+			return;
+		}
+		g_briefingOpen = true;
+		if (g_guideSpeechEnabled) {
+			g_textToSpeechPlayer.speak(spokenBriefing(g_mission.plan()));
+		}
+	}
+
+	void closeBriefing()
+	{
+		if (g_briefingOpen) {
+			g_briefingOpen = false;
+			g_textToSpeechPlayer.stop();
+		}
+	}
+
+	void toggleMissionStatus()
+	{
+		if (!g_mission.plan().nodeSpriteSet.empty() && !g_landingIntro && !g_briefingOpen && !g_gameCompleted) {
+			g_missionStatusOpen = !g_missionStatusOpen;
+		}
+	}
+
 	void toggleGuideProjection()
 	{
 		if (!g_openGLRenderer || !g_guide.present() || !g_playerLife.alive() || g_gameCompleted) return;
@@ -1791,9 +1836,10 @@ namespace {
 			.keyImage = keyHudTextureForId,
 			.portrait = currentPortrait(),
 			.clock = g_virtualClock.text(),
-			.objective = guided ? g_guide.label() : g_mission.objective(g_playerKit, g_lifts),
+			.objective = guided ? g_guide.label() : g_mission.objective(g_playerKit, g_lifts, g_combat),
 			.guide = guided ? "Guide  |  " + g_guide.direction(*g_player, *theWorldMap) : std::string(),
-			.performance = performance
+			.performance = performance,
+			.mission = missionHudLine()
 		};
 	}
 
@@ -1866,7 +1912,14 @@ namespace {
 			Rectangle(hdc, viewport.left, viewport.top, viewport.right, viewport.bottom);
 		}
 
-		if (g_gameCompleted) {
+		if (g_briefingOpen) {
+			GdiHudCanvas canvas(hdc);
+			drawBriefing(canvas, toHudRect(viewport), g_mission.plan());
+			if (panoramic) {
+				return;
+			}
+		}
+		else if (g_gameCompleted) {
 			GdiHudCanvas canvas(hdc);
 			g_missionSummary.draw(canvas, toHudRect(viewport));
 		}
@@ -2034,7 +2087,8 @@ namespace {
 			hdc,
 			contentLeft,
 			cursorY,
-			"LIVES " + std::to_string(g_playerLife.livesRemaining),
+			g_playerLife.unlimitedAttempts ? missionHudLine()
+				: "LIVES " + std::to_string(g_playerLife.livesRemaining),
 			RGB(255, 220, 88));
 		cursorY += 22;
 
@@ -2278,6 +2332,7 @@ namespace {
 	{
 		g_lifts.load(document);
 		g_mission.load(worldPath, document);
+		g_playerLife.unlimitedAttempts = g_mission.plan().restartOnDeath;
 		if (!document.is_object()) {
 			return;
 		}
@@ -2393,6 +2448,8 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
 		g_savePoints.reset();
+		g_goalLocked = false;
+		g_missionStatusOpen = false;
 	}
 
 	if (!preservePlayerStats && scene != nullptr) {
@@ -2511,6 +2568,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		});
 	}
 
+	g_combat.ledger.visitedLayers.insert(g_activeLayerId);
 	theWorldMap = std::move(worldMap);
 	g_sceneSprites = std::move(sceneSprites);
 	g_sceneLighting = scene
@@ -2666,11 +2724,15 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		return false;
 	}
 
-	if (loadingDifferentProject) {
-		g_virtualClock.reset();
+	if (loadingDifferentProject && g_campaign.weapons.entries.empty()) {
+		g_virtualClock.reset(); // The time of day goes on inside a story.
 		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 	}
+	if (loadingDifferentProject && !g_campaign.weapons.entries.empty()) {
+		g_arsenal.restore(g_campaign.weapons);
+	}
 	cancelLandingIntro();
+	closeBriefing();
 	if (loadingDifferentProject && g_openGLRenderer) {
 		g_landingIntro = LandingIntro::create(worldDocument, *theWorldMap, *g_player);
 	}
@@ -2681,6 +2743,9 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	g_currentWorldDir = worldDir;
 	g_currentProjectDir = projectDir;
 	saveAutoCheckpoint(false);
+	if (loadingDifferentProject && !g_landingIntro) {
+		openBriefing();
+	}
 	configureDeveloperMenus();
 
 	return true;
@@ -2693,6 +2758,7 @@ static void finishLandingIntro()
 	if (disembark) {
 		pushEventMessage("Use the rear ramp to reach the rooftop.");
 	}
+	openBriefing();
 }
 
 static void updateLandingIntro(double deltaSeconds)
@@ -2715,12 +2781,22 @@ void RestartGameFromBeginning()
 		return;
 	}
 
-	const auto projectPath = g_currentProjectPath;
+	const auto& first = g_mission.plan().firstWorld;
+	const auto projectPath = first.empty() ? g_currentProjectPath : g_currentWorldDir + first;
+	g_campaign = {};
 	g_currentProjectPath.clear();
 	g_playerLife.gameOver = false;
 	g_playerLife.livesRemaining = PlayerLife::initialLives;
 	g_autoCheckpoint = {};
 	LoadProjectIntoEngine(projectPath);
+}
+
+static
+void ContinueStory()
+{
+	const auto next = g_currentWorldDir + g_mission.plan().nextWorld;
+	g_campaign = { g_missionSummary.totalScore(), g_missionSummary.totalSeconds(), g_arsenal.state() };
+	LoadProjectIntoEngine(next);
 }
 
 static
@@ -2743,6 +2819,7 @@ bool OpenProjectFromMenu(HWND hWnd)
 		return false;
 	}
 
+	g_campaign = {};
 	return LoadProjectOrWorldIntoEngine(fileName);
 }
 
@@ -2993,6 +3070,9 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 					updateLandingIntro(SimulationClock::stepSeconds);
 					continue;
 				}
+				if (g_briefingOpen) {
+					continue;
+				}
 				MovePlayer(SimulationClock::stepSeconds);
 				UpdateActors(SimulationClock::stepSeconds);
 			}
@@ -3090,6 +3170,7 @@ bool SwitchToActiveLayer(
 	}
 
 	cancelLandingIntro();
+	closeBriefing();
 	if (preservePlayerStats) {
 		g_playerLife.stats = previousStats;
 		g_arsenal.restore(previousWeapons);
@@ -3873,6 +3954,20 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 		if (g_landingIntro && wParam == VK_RETURN) {
 			finishLandingIntro();
+			return 0L;
+		}
+		if (g_briefingOpen && wParam == VK_RETURN) {
+			closeBriefing();
+			return 0L;
+		}
+		if (g_missionSummary.awaitingNextWorld() && wParam == VK_RETURN) {
+			ContinueStory();
+			return 0L;
+		}
+		if (wParam == VK_TAB) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				toggleMissionStatus();
+			}
 			return 0L;
 		}
 		if (g_missionSummary.enteringName() && wParam == VK_ESCAPE) {

@@ -72,6 +72,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `Space` | Fire the active weapon |
 | `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
+| `Tab` | Show or hide the mission status (coastal demo) |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
 | `F4` | Jump to the next of morning, noon and sunset |
@@ -89,6 +90,18 @@ Windows captures go to `Pictures\nuRCADE` in your user folder, even when OneDriv
 The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
 
 Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor. With the guide robot beside you and the OpenGL renderer, press **M** to make the robot project this map as a hologram, and again to hide it. The hologram also marks your position, the way ahead and the destination. The corner map returns when you hide the hologram, fight or look away from the robot. The robot steps back or aside when you walk toward it and never blocks your way.
+
+### The mission
+
+The coastal demo tells a story in two buildings, **The Breach**. Aliens have taken over a research facility and planted biological nodes on its floors.
+
+1. The guide robot gives you your orders on the rooftop. Press **Enter** to begin.
+2. Destroy the eight nodes of the research building. The robot leads you to them. A node explodes, so shoot it from a distance.
+3. Take the lift to the **Maglev Terminal** and board the train. It does not leave while a node is alive. The score of the first building is counted here.
+4. The train takes you to the annex. You keep your weapons and your score, while keys, maps and nodes start again from zero.
+5. Destroy the last five nodes, including the origin behind the blue key, and board the dropship on the annex rooftop.
+
+There are no lives to count and no recovery stations. If you die, you start the building again from its entrance. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 
 ## nuRCADE in Action: Screenshots
 
@@ -229,7 +242,7 @@ ctest --test-dir out/build/linux-x64
 ```
 
 The Linux build does not generate the coastal demo. Pass the path of the
-`coastal.world.json` produced by a Windows build. On WSL, start the player with
+`coastal.world.json` produced by a Windows build, and keep `annex.world.json` and `props` beside it. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -415,12 +428,33 @@ in the interior. The west and east rooms in Laboratory's south wing each have
 a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
-The elevator also serves **Service Deck (8)** and **Coastal Rooftop (9)**.
-All nine cabins use matching metal-lined walls and a single north-facing
+The elevator also serves **Service Deck (8)**, **Coastal Rooftop (9)** and the
+**Maglev Terminal**, the last in the list. All ten cabins use matching metal-lined walls and a single north-facing
 sliding door. The rooftop cabin has a concrete housing set into the deck.
 The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
 or down. The panorama is a distant coastal city below the terrace, with the sea at the horizon.
+
+#### Stories across worlds
+
+The player build also generates `annex.world.json`, the second building. Its
+floors are drawn with symbols in `tests/fixtures/environment-props/story.json`
+and built by `tests/Add-DemoStory.ps1`. Any world can use the same rules with
+an optional `mission` object next to `gameGoal`:
+
+| Field | Meaning |
+|---|---|
+| `title`, `briefing` | Orders shown at the start, one string per line |
+| `nodeSpriteSet` | The goal stays locked until every `explosive` sprite of this set is destroyed |
+| `exitName`, `exitObjective` | The goal on the status panel, and what to do there |
+| `completionTitle` | Title of the final count |
+| `nextWorld`, `nextWorldPrompt` | World file to open after the count, in the same folder, and the text after "ENTER:" |
+| `firstWorld` | World where a new mission starts |
+| `restartOnDeath` | Any number of attempts, always from the entrance |
+
+A layer transition with `automaticSeconds` and no `trigger` moves the player by
+itself after that time, to the same position on the other level. The maglev
+tunnel uses it.
 
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)

@@ -69,12 +69,14 @@ public sealed class WorldFieldPreservationTests
     }
 
     [TestMethod]
-    public void SavingTheCoastalDemoKeepsEveryAuthoredField()
+    [DataRow("coastal.world.json")]
+    [DataRow("annex.world.json")]
+    public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
     {
         // The build generates this world, so a checkout that was never built has none.
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../.."));
         var path = new[] { "vs2026-x64", "vs2022-x64" }
-            .Select(preset => Path.Combine(root, "out", "build", preset, "res", "worlds", "demo_embedded", "coastal.world.json"))
+            .Select(preset => Path.Combine(root, "out", "build", preset, "res", "worlds", "demo_embedded", file))
             .FirstOrDefault(File.Exists);
         if (path is null) {
             Assert.Inconclusive("Build the engine to generate the coastal demo.");

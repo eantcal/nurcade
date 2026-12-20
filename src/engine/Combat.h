@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <utility>
@@ -73,6 +74,7 @@ struct SpriteLedger {
     std::map<std::string, bool> exploded;
     std::map<std::string, double> propHealth;
     std::map<std::string, RuntimeActorState> actors;
+    std::set<std::string> visitedLayers;
 };
 
 // Actors move or fight. Everything else stays where it was placed.

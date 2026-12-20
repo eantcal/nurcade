@@ -7,6 +7,7 @@
 #include "Cheats.h"
 #include "EventText.h"
 #include "Footing.h"
+#include "MissionPanel.h"
 #include "SdlAudio.h"
 #include "TextureLoader.h"
 
@@ -91,11 +92,13 @@ Game::Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings)
         playSound(file, volumePercent, std::move(stop));
     })
     , m_guide([this](const std::string& message) { say("Guide: " + message); })
+    , m_campaign(settings.campaign)
 {
     m_lifts.load(assets.world());
     m_mission.load(assets.worldFile(), assets.world());
     m_images.loadPortraits(assets.directory(), loadHudImage);
     m_life.immortal = settings.immortal;
+    m_life.unlimitedAttempts = m_mission.plan().restartOnDeath;
     m_life.onDeath = [this] { say("Energy depleted"); };
     start(settings.layer.empty() ? assets.startLayer() : settings.layer, settings.intro && settings.layer.empty());
 }
@@ -104,6 +107,7 @@ void Game::load(const std::string& layer, const std::optional<SceneLoader::Playe
 {
     m_sounds.reset();
     m_scene = m_assets.load(layer, start, m_combat, m_arsenal);
+    m_combat.ledger.visitedLayers.insert(layer);
     m_scene.map->setDoorKeyring(m_kit.keys);
     m_guide.enterLevel(m_scene.guideSprite);
     m_footsteps.reset();
@@ -119,8 +123,13 @@ void Game::start(const std::string& layer, bool intro)
     m_kit = {};
     m_guide.forgetTips();
     m_completed = false;
+    m_goalLocked = false;
+    m_missionStatus = false;
     m_missionSeconds = 0.0;
     load(layer, {});
+    if (!m_campaign.weapons.entries.empty()) {
+        m_arsenal.restore(m_campaign.weapons);
+    }
     m_life.stats.maxHealth = std::max(1.0, m_scene.playerStats.maxHealth);
     m_life.stats.health = std::clamp(m_scene.playerStats.health, 0.0, m_life.stats.maxHealth);
     m_life.damageFlashSeconds = 0.0;
@@ -129,6 +138,7 @@ void Game::start(const std::string& layer, bool intro)
     m_savePoints.reset();
     m_checkpoint = GameCheckpoint::take(m_scene.layer, progress());
     m_intro = intro ? LandingIntro::create(m_assets.world(), *m_scene.map, *m_scene.camera) : std::nullopt;
+    m_briefing = intro && !m_mission.plan().briefing.empty();
 }
 
 void Game::enterLevel(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start)
@@ -146,6 +156,7 @@ void Game::jumpToLevel(const std::string& layer)
         return;
     }
     skipLanding();
+    endBriefing();
     m_lifts.reset();
     m_savePoints.cancel();
     enterLevel(layer);
@@ -170,7 +181,7 @@ bool Game::restoreCheckpoint()
     m_life.damageFlashSeconds = 0.0;
     m_life.revive();
     leaveLift();
-    say("Recovery data restored");
+    say(m_life.unlimitedAttempts ? "Back at the entrance" : "Recovery data restored");
     return moves;
 }
 
@@ -216,9 +227,10 @@ HudView Game::hud(std::string clock, std::string performance)
         },
         .portrait = m_images.portrait(m_life.stats.health / std::max(1.0, m_life.stats.maxHealth)),
         .clock = std::move(clock),
-        .objective = guided ? m_guide.label() : m_mission.objective(m_kit, m_lifts),
+        .objective = guided ? m_guide.label() : m_mission.objective(m_kit, m_lifts, m_combat),
         .guide = guided ? "Guide  |  " + m_guide.direction(*m_scene.camera, *m_scene.map) : std::string(),
-        .performance = std::move(performance)
+        .performance = std::move(performance),
+        .mission = missionLine()
     };
 }
 
@@ -242,9 +254,35 @@ void Game::skipLanding()
     }
 }
 
+std::string Game::missionLine() const
+{
+    if (!m_life.unlimitedAttempts) {
+        return {};
+    }
+    const auto stats = missionStats();
+    return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
+}
+
+void Game::endBriefing()
+{
+    m_briefing = false;
+}
+
+void Game::toggleMissionStatus()
+{
+    if (!m_mission.plan().nodeSpriteSet.empty() && !m_completed && !landing() && !briefing()) {
+        m_missionStatus = !m_missionStatus;
+    }
+}
+
+CampaignProgress Game::campaign() const
+{
+    return { m_summary.totalScore(), m_summary.totalSeconds(), m_arsenal.state() };
+}
+
 void Game::toggleMap()
 {
-    if (m_intro || m_completed || !m_guide.present() || !m_life.alive()) {
+    if (m_intro || briefing() || m_completed || !m_guide.present() || !m_life.alive()) {
         return;
     }
     if (m_kit.mapUnlocked) {
@@ -409,16 +447,25 @@ void Game::playDoor(int row, int column)
 
 void Game::completeMission()
 {
-    const auto& goal = m_mission.goal();
+    if (m_completed) {
+        return;
+    }
     const auto& camera = *m_scene.camera;
-    if (m_completed || !goal.configured || m_scene.layer != goal.layerId
-        || (!goal.requiredKey.empty() && !m_kit.hasKey(goal.requiredKey))
-        || camera.getRow(m_scene.map->getCellDy()) != goal.row
-        || camera.getCol(m_scene.map->getCellDx()) != goal.column) {
+    const auto state = m_mission.goalState(m_scene.layer, camera.getRow(m_scene.map->getCellDy()),
+        camera.getCol(m_scene.map->getCellDx()), m_kit, m_combat);
+    const auto& plan = m_mission.plan();
+    if (state != GoalState::Reached) {
+        const bool locked = state == GoalState::Locked;
+        if (locked && !m_goalLocked) {
+            say(lockedGoalMessage(plan, missionStats()));
+        }
+        m_goalLocked = locked;
         return;
     }
     m_completed = true;
-    m_summary.begin(m_mission.stats(m_combat), m_missionSeconds, leaderboardFile());
+    m_summary.begin(missionStats(), m_missionSeconds, leaderboardFile(),
+        { plan.completionTitle, plan.nextWorld.empty() ? std::string() : plan.nextWorldPrompt,
+            m_campaign.score, m_campaign.seconds });
 }
 
 bool Game::advance(const bool* keys, double seconds)
@@ -430,6 +477,9 @@ bool Game::advance(const bool* keys, double seconds)
             })) {
             skipLanding();
         }
+        return false;
+    }
+    if (m_briefing) {
         return false;
     }
     bool moving = false;
@@ -475,7 +525,7 @@ bool Game::advance(const bool* keys, double seconds)
         return true;
     }
 
-    if (m_life.alive() && !m_completed && m_savePoints.update(camera, map, m_scene.sprites, m_combat, m_kit,
+    if (m_life.alive() && !m_completed && !m_life.unlimitedAttempts && m_savePoints.update(camera, map, m_scene.sprites, m_combat, m_kit,
             m_arsenal, m_mission.stats(m_combat).killedEnemies)) {
         say("Recovery station ready");
     }

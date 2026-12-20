@@ -255,6 +255,7 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers |
 | [`Lifts`](../../src/engine/Lifts.h) | Floor choice, ride and arrival |
 | [`Mission`](../../src/engine/Mission.h) | Goal, objective text and statistics |
+| [`MissionPanel`](../../src/engine/MissionPanel.h) | Briefing and mission status |
 | [`MissionSummary`](../../src/engine/MissionSummary.h) | Score, best five and the player's name after the goal |
 | [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, what it says, the map it projects |
 | [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship: camera, poses and sounds |
@@ -284,6 +285,16 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 `SpriteLedger` remembers what happened on every level: items taken, objects broken, and the position and energy of each enemy. It keeps the world consistent when the player takes a lift back to an earlier floor.
 
 `GameCheckpoint` adds the player's position, keys and weapons to a copy of the ledger. It is taken at the start and at recovery stations.
+
+### Stories in several worlds
+
+A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`](../../src/engine/Mission.h). It changes three rules:
+
+- The goal stays locked while a node is left. Nodes are breakable props of one sprite set, counted from the world file and the ledger like everything else.
+- With `restartOnDeath` there are no lives and no recovery stations. The only checkpoint is the one at the entrance, so a death resets the whole building.
+- After the count, `nextWorld` replaces the ending. The player loads that file and hands over a [`CampaignProgress`](../../src/engine/Campaign.h): score, time and weapons. Keys, maps and the ledger belong to the world and start empty. Only the last world writes to the best scores.
+
+The train between the two buildings is an ordinary level with animated walls. `Lifts` ends the ride after `automaticSeconds` and keeps the player's position, because the carriage stands on the same cells in both levels.
 
 ## 10. HUD, sound and capture
 

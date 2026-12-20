@@ -1,0 +1,124 @@
+// This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
+// Licensed under the MIT License. See COPYING file in the project root.
+
+#include "MissionPanel.h"
+
+#include <algorithm>
+#include <vector>
+
+namespace {
+
+constexpr int kMargin = 24;
+constexpr int kLineHeight = 24;
+constexpr auto kBackground = hudRgb(12, 18, 24);
+constexpr auto kBorder = hudRgb(70, 170, 190);
+constexpr auto kTitle = hudRgb(120, 225, 240);
+constexpr auto kText = hudRgb(225, 232, 238);
+constexpr auto kHint = hudRgb(150, 160, 172);
+
+HudRect openPanel(HudCanvas& canvas, const HudRect& viewport, int width, int height, const std::string& title)
+{
+    width = std::min(width, viewport.width() - 32);
+    height = std::min(height, viewport.height() - 24);
+    const auto left = viewport.left + (viewport.width() - width) / 2;
+    const auto top = viewport.top + (viewport.height() - height) / 2;
+    const HudRect panel{ left, top, left + width, top + height };
+    canvas.fill(panel, kBackground);
+    canvas.frame(panel, { kBorder, 2 });
+    canvas.text(left + kMargin, top + 16, title, kTitle, HudFont::Large);
+    return panel;
+}
+
+// Breaks a paragraph into lines of the given width.
+std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, int width)
+{
+    std::vector<std::string> lines;
+    std::string line;
+    std::size_t start = 0;
+    while (start <= paragraph.size()) {
+        const auto end = std::min(paragraph.find(' ', start), paragraph.size());
+        const auto word = paragraph.substr(start, end - start);
+        const auto longer = line.empty() ? word : line + " " + word;
+        if (!line.empty() && canvas.textWidth(longer, HudFont::Small) > width) {
+            lines.push_back(line);
+            line = word;
+        }
+        else {
+            line = longer;
+        }
+        start = end + 1;
+    }
+    lines.push_back(line);
+    return lines;
+}
+
+} // namespace
+
+void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan)
+{
+    if (viewport.width() < 240 || viewport.height() < 180) {
+        return;
+    }
+    const auto width = std::min(640, viewport.width() - 32);
+    std::vector<std::string> lines;
+    for (const auto& paragraph : plan.briefing) {
+        const auto wrapped = wrap(canvas, paragraph, width - 2 * kMargin);
+        lines.insert(lines.end(), wrapped.begin(), wrapped.end());
+    }
+    const auto panel = openPanel(canvas, viewport, width,
+        104 + static_cast<int>(lines.size()) * kLineHeight, "MISSION: " + plan.title);
+    canvas.beginClip({ panel.left, panel.top, panel.right, panel.bottom - 40 });
+    auto y = panel.top + 54;
+    for (const auto& line : lines) {
+        canvas.text(panel.left + kMargin, y, line, kText, HudFont::Small);
+        y += kLineHeight;
+    }
+    canvas.endClip();
+    canvas.text(panel.left + kMargin, panel.bottom - 32, "Enter: begin   Tab: mission status during the game",
+        kHint, HudFont::Small);
+}
+
+std::string spokenBriefing(const MissionPlan& plan)
+{
+    std::string text;
+    for (const auto& line : plan.briefing) {
+        if (!line.empty()) {
+            text += (text.empty() ? "" : " ") + (line.starts_with("- ") ? line.substr(2) : line);
+        }
+    }
+    return text;
+}
+
+void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan,
+    const GameCompletionStats& stats)
+{
+    if (viewport.width() < 240 || viewport.height() < 260) {
+        return;
+    }
+    const auto panel = openPanel(canvas, viewport, 480, 244, "MISSION STATUS");
+    auto y = panel.top + 54;
+    const auto line = [&](const std::string& label, const std::string& value, HudColor color) {
+        canvas.text(panel.left + kMargin, y, label, kText, HudFont::Small);
+        canvas.text(panel.right - kMargin - canvas.textWidth(value, HudFont::Small), y, value, color, HudFont::Small);
+        y += kLineHeight + 4;
+    };
+    const auto count = [&line](const std::string& label, int done, int total) {
+        line(label, std::to_string(done) + "/" + std::to_string(total),
+            total > 0 && done >= total ? hudRgb(150, 230, 150) : hudRgb(255, 220, 88));
+    };
+    count("Alien nodes destroyed", stats.destroyedNodes, stats.totalNodes);
+    count("Sectors explored", stats.exploredSectors, stats.totalSectors);
+    count("Hostiles eliminated", stats.killedEnemies, stats.totalEnemies);
+    count("Items recovered", stats.acquiredItems, stats.totalItems);
+    const bool open = stats.remainingNodes() == 0;
+    line(plan.exitName.empty() ? "Exit" : plan.exitName, open ? "AVAILABLE" : "UNAVAILABLE",
+        open ? hudRgb(150, 230, 150) : hudRgb(240, 120, 110));
+    canvas.text(panel.left + kMargin, panel.bottom - 30, "Tab: close", kHint, HudFont::Small);
+}
+
+std::string lockedGoalMessage(const MissionPlan& plan, const GameCompletionStats& stats)
+{
+    const auto remaining = stats.remainingNodes();
+    return (plan.exitName.empty() ? "Exit" : plan.exitName) + " locked: " + std::to_string(remaining)
+        + (remaining == 1 ? " alien node left" : " alien nodes left");
+}

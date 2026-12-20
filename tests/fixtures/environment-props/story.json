@@ -1,0 +1,337 @@
+{
+  "textures": {
+    "alien-node": "Alien node",
+    "alien-node-glow": "Alien node glow",
+    "maglev-wall": "Maglev carriage wall",
+    "maglev-hull": "Maglev carriage hull",
+    "maglev-floor": "Maglev carriage floor",
+    "maglev-ceiling": "Maglev carriage ceiling",
+    "maglev-track": "Maglev track",
+    "maglev-platform": "Maglev platform edge",
+    "maglev-sign": "Maglev sign",
+    "maglev-tunnel-0": "Maglev tunnel 1",
+    "maglev-tunnel-1": "Maglev tunnel 2",
+    "maglev-tunnel-2": "Maglev tunnel 3",
+    "maglev-tunnel-3": "Maglev tunnel 4",
+    "maglev-tunnel-4": "Maglev tunnel 5",
+    "maglev-tunnel-5": "Maglev tunnel 6",
+    "maglev-tunnel-6": "Maglev tunnel 7",
+    "maglev-tunnel-7": "Maglev tunnel 8"
+  },
+  "node": {
+    "scaleCells": 0.6,
+    "hitPoints": 140
+  },
+  "themes": {
+    "station": {
+      "wall": "concrete_wall_001_diff_1k",
+      "floor": "worn_tile_floor_diff_1k",
+      "ceiling": "9e"
+    },
+    "laboratory": {
+      "wall": "9e",
+      "floor": "96",
+      "ceiling": "90"
+    },
+    "security": {
+      "wall": "factory_brick_diff_1k",
+      "floor": "worn_tile_floor_diff_1k",
+      "ceiling": "corrugated_iron_02_diff_1k"
+    },
+    "breach": {
+      "wall": "rusty_metal_04_diff_1k",
+      "floor": "97",
+      "ceiling": "corrugated_iron_02_diff_1k"
+    }
+  },
+  "station": {
+    "id": "level_station",
+    "name": "Maglev Terminal",
+    "theme": "station",
+    "brightness": 0.84,
+    "depthShading": 175,
+    "playerStart": { "xCell": 2.5, "yCell": 14.5, "facingDegrees": 270 },
+    "rows": [
+      "#########uuuuuuu",
+      "#........gttttuu",
+      "S........gttttuu",
+      "#........qnnrtuu",
+      "#........Wccetuu",
+      "S........Wccetuu",
+      "#........Wccetuu",
+      "#........Wccetuu",
+      "S........Xccetuu",
+      "#........Wccetuu",
+      "####..###Wccetuu",
+      "#........Wccetuu",
+      "#........yssztuu",
+      "#........gttttuu",
+      "#MEM#####uuuuuuu",
+      "##M#############"
+    ],
+    "lights": [[2.5, 12.2], [6.2, 12.2], [6.8, 8.4], [3.2, 5.6], [6.8, 3.0], [10.98, 8.0, 1.0]],
+    "models": [
+      ["Vault transit case", 1.7, 7.4, 90],
+      ["Vault transit case", 1.7, 6.5, 90],
+      ["Tool cart", 6.9, 11.5, 0],
+      ["Blue chair", 1.6, 3.2, 0],
+      ["Blue chair", 1.6, 3.9, 0]
+    ],
+    "columns": [[4.6, 3.5], [4.6, 7.5]]
+  },
+  "research": {
+    "nodes": {
+      "level_0": [14.35, 1.65],
+      "level_1": [5.5, 10.5],
+      "level_2": [8.5, 11.5],
+      "level_3": [4.5, 10.5],
+      "level_4": [5.4, 10.6],
+      "level_5": [6.5, 11.6],
+      "level_final": [11.5, 2.5],
+      "level_service": [11.5, 6.4]
+    },
+    "stationActors": [
+      ["cyborg_guard", 6.5, 4.5, 90],
+      ["item_medikit", 1.6, 11.4, 0],
+      ["item_ammo_box", 7.4, 1.6, 0]
+    ],
+    "goal": { "layer": "level_station", "row": 8, "column": 10 },
+    "mission": {
+      "title": "ALIEN CONTAINMENT",
+      "briefing": [
+        "All communications with the facility have been lost. Multiple extraterrestrial life forms have been detected throughout the building.",
+        "",
+        "Your objectives:",
+        "- Explore all sectors of the facility.",
+        "- Locate and destroy the alien biological nodes.",
+        "- Identify the source of the infestation.",
+        "- Take the maglev to the annex once this building is clear.",
+        "",
+        "If you fall, you start again from the rooftop.",
+        "",
+        "I will assist you throughout the operation. Good luck, Commander."
+      ],
+      "nodeSpriteSet": "alien_node",
+      "exitName": "Maglev",
+      "exitObjective": "Board the maglev",
+      "completionTitle": "RESEARCH BUILDING SECURED",
+      "nextWorld": "annex.world.json",
+      "nextWorldPrompt": "TAKE THE MAGLEV TO THE ANNEX",
+      "restartOnDeath": true
+    }
+  },
+  "annex": {
+    "name": "demo - Research annex",
+    "goal": { "layer": "level_roof", "row": 7, "column": 9 },
+    "rideSeconds": 16,
+    "mission": {
+      "title": "THE BREACH",
+      "briefing": [
+        "The research building is clear, but the infestation did not start there. The network leads to the annex, and somebody opened its doors from the inside.",
+        "",
+        "Your objectives:",
+        "- Find the blue key in the Security Block.",
+        "- Destroy the remaining nodes and the origin of the network.",
+        "- Reach the annex rooftop for extraction.",
+        "",
+        "The dropship will not take off until I confirm that the threat is neutralized.",
+        "",
+        "If you fall, you start again from the train."
+      ],
+      "nodeSpriteSet": "alien_node",
+      "exitName": "Extraction",
+      "exitObjective": "Board the dropship",
+      "completionTitle": "MISSION COMPLETE",
+      "firstWorld": "coastal.world.json",
+      "restartOnDeath": true
+    },
+    "transit": {
+      "id": "level_transit",
+      "name": "Maglev Tunnel",
+      "theme": "station",
+      "brightness": 0.8,
+      "depthShading": 190,
+      "playerStart": { "xCell": 10.6, "yCell": 8.6, "facingDegrees": 225 },
+      "backgroundMusic": { "file": "audio/maglev_ride.ogg", "enabled": true, "loop": true, "volumePercent": 45 },
+      "rows": [
+        "uuuuuuuuuuuuuuuu",
+        "uuuuuuuLttttttRu",
+        "uuuuuuuLttttttRu",
+        "uuuuuuuLtqnnrtRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtYccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtWccetRu",
+        "uuuuuuuLtyssztRu",
+        "uuuuuuuLttttttRu",
+        "uuuuuuuLttttttRu",
+        "uuuuuuuuuuuuuuuu"
+      ],
+      "lights": [[10.98, 5.6, 0.7], [10.98, 8.0, 0.7], [10.98, 10.4, 0.7]]
+    },
+    "stationNodes": [[1.8, 1.7]],
+    "stationActors": [
+      ["soldier", 4.5, 2.5, 90],
+      ["cyborg_guard", 6.5, 5.5, 90],
+      ["item_weapon_pistol", 7.4, 9.5, 0],
+      ["item_medikit", 1.6, 11.4, 0],
+      ["item_ammo_box", 7.4, 1.6, 0],
+      ["item_computer", 4.5, 13.4, 0]
+    ],
+    "floors": [
+      {
+        "id": "level_labs",
+        "name": "Xenobiology Labs",
+        "theme": "laboratory",
+        "brightness": 0.82,
+        "depthShading": 180,
+        "playerStart": { "xCell": 2.5, "yCell": 14.5, "facingDegrees": 270 },
+        "rows": [
+          "######ww###ww###",
+          "#....#....#....#",
+          "#....#....#....#",
+          "#....d....d....#",
+          "#....#....#....#",
+          "##d####d####d###",
+          "w..............w",
+          "w..............w",
+          "###d#####..##d##",
+          "#.......#..#...#",
+          "#.......#..#...#",
+          "#.......#..d...#",
+          "#.......#..#...#",
+          "#.......#......#",
+          "#MEM############",
+          "##M#############"
+        ],
+        "lights": [[2.5, 2.6], [7.5, 2.6], [12.6, 2.6], [5.0, 7.0], [11.0, 7.0], [4.2, 11.4]],
+        "nodes": [[8.6, 1.7], [13.5, 13.4]],
+        "actors": [
+          ["missile_brute", 2.5, 2.4, 0],
+          ["sheet_brute", 6.5, 6.6, 180],
+          ["soldier", 12.5, 2.5, 180],
+          ["cyborg_guard", 13.5, 10.0, 90],
+          ["item_computer", 9.6, 13.4, 0],
+          ["item_medikit", 1.6, 9.6, 0],
+          ["item_ammo_box", 14.4, 9.5, 0],
+          ["item_hazard_barrel", 14.4, 6.5, 0],
+          ["item_oxygen_tank", 1.6, 4.4, 0],
+          ["item_potted_plant", 1.6, 7.4, 0]
+        ],
+        "models": [
+          ["Microscope bench", 1.7, 1.7, 90],
+          ["Microscope bench", 13.9, 1.7, 270],
+          ["Medical supply cart", 6.6, 1.7, 0],
+          ["Retro workstation", 6.9, 10.4, 270],
+          ["Blue chair", 6.2, 10.4, 90],
+          ["Metal office desk", 6.9, 12.6, 270]
+        ]
+      },
+      {
+        "id": "level_security",
+        "name": "Security Block",
+        "theme": "security",
+        "brightness": 0.8,
+        "depthShading": 185,
+        "playerStart": { "xCell": 2.5, "yCell": 14.5, "facingDegrees": 270 },
+        "rows": [
+          "###ww####ww#####",
+          "#......#.......#",
+          "#......#.......#",
+          "#......d.......#",
+          "#......#.......#",
+          "#......#.......#",
+          "###d#######d####",
+          "#..............#",
+          "#...#......#...#",
+          "#...#......#...#",
+          "#..............#",
+          "###d#######d####",
+          "#....#.....#...#",
+          "#....d.....d...#",
+          "#MEM############",
+          "##M#############"
+        ],
+        "lights": [[3.5, 3.4], [11.4, 3.4], [4.4, 8.9], [8.0, 8.9], [12.6, 8.9], [8.4, 12.9]],
+        "nodes": [[13.4, 1.8]],
+        "actors": [
+          ["soldier", 3.5, 3.5, 90],
+          ["soldier", 10.5, 4.5, 180],
+          ["soldier", 13.5, 9.0, 180],
+          ["cyborg_guard", 7.5, 9.0, 90],
+          ["item_key_blue", 1.6, 1.7, 0],
+          ["item_weapon_super_shotgun", 7.5, 12.6, 0],
+          ["item_weapon_submachine_gun", 9.5, 12.6, 0],
+          ["item_ammo_box", 1.5, 12.5, 0],
+          ["item_ammo_box", 14.4, 12.5, 0],
+          ["item_medikit", 1.5, 7.6, 0],
+          ["item_computer", 14.3, 7.6, 0],
+          ["item_supply_crate", 5.6, 5.2, 0],
+          ["item_toolbox", 14.3, 10.4, 0]
+        ],
+        "models": [
+          ["Metal office desk", 4.6, 1.8, 0],
+          ["Archive cabinet", 8.7, 5.3, 180],
+          ["Archive cabinet", 9.7, 5.3, 180],
+          ["Vault transit case", 7.6, 7.7, 0]
+        ]
+      },
+      {
+        "id": "level_core",
+        "name": "The Breach",
+        "theme": "breach",
+        "brightness": 0.66,
+        "depthShading": 225,
+        "requiredKey": "blue",
+        "playerStart": { "xCell": 2.5, "yCell": 14.5, "facingDegrees": 270 },
+        "backgroundMusic": { "file": "audio/demo_theme.ogg", "enabled": true, "loop": true, "volumePercent": 20 },
+        "rows": [
+          "################",
+          "######....######",
+          "####........####",
+          "###..........###",
+          "##............##",
+          "##...#....#...##",
+          "#..............#",
+          "#..............#",
+          "#..............#",
+          "##...#....#...##",
+          "##............##",
+          "###..........###",
+          "###d############",
+          "#....###########",
+          "#MEM############",
+          "##M#############"
+        ],
+        "lights": [[2.9, 13.4], [4.0, 10.4], [12.0, 10.4], [8.0, 2.4]],
+        "nodes": [[8.0, 6.6, 0.95, 420]],
+        "nodeLight": true,
+        "actors": [
+          ["hover_sentinel", 8.0, 3.4, 90],
+          ["missile_brute", 3.5, 6.5, 0],
+          ["sheet_brute", 12.5, 8.5, 180],
+          ["item_medikit", 4.4, 13.4, 0],
+          ["item_ammo_box", 1.6, 7.4, 0],
+          ["item_ammo_box", 14.4, 6.6, 0],
+          ["item_medikit", 8.0, 1.6, 0],
+          ["item_hazard_barrel", 3.5, 3.6, 0],
+          ["item_hazard_barrel", 12.5, 3.6, 0]
+        ],
+        "models": [
+          ["Workshop compressor", 12.2, 10.8, 200]
+        ]
+      }
+    ],
+    "roof": {
+      "name": "Annex Rooftop",
+      "actors": [
+        ["sheet_brute", 12.5, 4.5, 180],
+        ["missile_brute", 10.5, 11.2, 270]
+      ]
+    }
+  }
+}

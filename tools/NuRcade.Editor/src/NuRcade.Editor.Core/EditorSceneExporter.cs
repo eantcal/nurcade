@@ -236,6 +236,7 @@ public static class EditorSceneExporter
             StartLayerId = document.StartLayerId,
             LandingIntroModel = document.LandingIntroModel,
             LandingIntroRamp = document.LandingIntroRamp,
+            Mission = document.Mission,
             GameGoal = document.GameGoal is null ? null : new WorldGameGoal {
                 Layer = document.GameGoal.Layer,
                 Row = document.GameGoal.Row,
@@ -563,6 +564,7 @@ public static class EditorSceneExporter
                     Column = transition.Trigger.Column
                 },
             WaitSeconds = transition.WaitSeconds,
+            AutomaticSeconds = transition.AutomaticSeconds,
             TargetPlayerStart = transition.TargetPlayerStart is null
                 ? null
                 : ClonePlayerStart(transition.TargetPlayerStart)

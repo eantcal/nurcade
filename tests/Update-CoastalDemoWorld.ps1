@@ -24,6 +24,7 @@ try {
     Copy-Item -LiteralPath $demo.FullName -Destination $classic
     [IO.File]::Move($classic, (Join-Path $output.FullName $demo.Name), $true)
 
+    [IO.File]::Move((Join-Path $stage 'annex.world.json'), (Join-Path $output.FullName 'annex.world.json'), $true)
     $coastal = Join-Path $output.FullName 'coastal.world.json'
     [IO.File]::Move($world, $coastal, $true)
     $coastal

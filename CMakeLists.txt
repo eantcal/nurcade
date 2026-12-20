@@ -61,6 +61,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/MapHologram.cpp
     src/engine/MenuBar.cpp
     src/engine/Mission.cpp
+    src/engine/MissionPanel.cpp
     src/engine/MissionSummary.cpp
     src/engine/OggVorbisDecoder.cpp
     src/engine/Pickups.cpp
@@ -85,6 +86,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Arsenal.h
     src/engine/AssetPath.h
     src/engine/Cheats.h
+    src/engine/Campaign.h
     src/engine/Checkpoint.h
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
@@ -105,6 +107,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/MapHologram.h
     src/engine/MenuBar.h
     src/engine/Mission.h
+    src/engine/MissionPanel.h
     src/engine/MissionSummary.h
     src/engine/OggVorbisDecoder.h
     src/engine/Pickups.h
@@ -446,7 +449,8 @@ if(NURCADE_PWSH)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.jpg"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
     add_custom_command(
-        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/demo.world.json"
+        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/annex.world.json"
+            "${NURCADE_COASTAL_DIR}/demo.world.json"
         COMMAND "${NURCADE_PWSH}" -NoProfile -File
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/Update-CoastalDemoWorld.ps1"
             -OutputDirectory "${NURCADE_COASTAL_DIR}"
@@ -457,6 +461,7 @@ if(NURCADE_PWSH)
             tests/New-DemoCourtyardRamp.ps1
             tests/Add-DemoUpperFloors.ps1
             tests/Add-DemoFloorPlan.ps1
+            tests/Add-DemoStory.ps1
             ${NURCADE_COASTAL_FIXTURES}
         COMMENT "Generating the coastal demo world and rooftop intro"
         VERBATIM)
@@ -613,10 +618,10 @@ install(DIRECTORY res/
         PATTERN "*.mid"
         PATTERN "*.midi"
         PATTERN "*.txt"
-        REGEX "/worlds/demo_embedded/(coastal[.]world[.]json|props)(/|$)" EXCLUDE)
+        REGEX "/worlds/demo_embedded/((coastal|annex)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
-    install(FILES "${NURCADE_COASTAL_WORLD}"
+    install(FILES "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/annex.world.json"
         DESTINATION res/worlds/demo_embedded
         COMPONENT engine)
     install(DIRECTORY "${NURCADE_COASTAL_DIR}/props/"

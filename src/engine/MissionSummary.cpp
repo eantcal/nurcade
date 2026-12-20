@@ -21,6 +21,8 @@ constexpr int kMissionPoints = 5000;
 constexpr int kEnemyPoints = 500;
 constexpr int kItemPoints = 100;
 constexpr int kPropPenalty = 150;
+constexpr int kNodePoints = 250;
+constexpr int kSectorPoints = 200;
 constexpr int kParSeconds = 1800;
 constexpr int kPointsPerSecond = 5;
 
@@ -89,21 +91,26 @@ bool countUp(int& displayed, int target)
 
 } // namespace
 
-void MissionSummary::begin(const GameCompletionStats& stats, double seconds, std::string leaderboardFile)
+void MissionSummary::begin(const GameCompletionStats& stats, double seconds, std::string leaderboardFile,
+    MissionChapter chapter)
 {
     *this = {};
     m_stats = stats;
     m_seconds = seconds;
     m_timeBonus = std::max(0, kParSeconds - static_cast<int>(std::floor(seconds))) * kPointsPerSecond;
-    m_totalScore = std::max(0, kMissionPoints + stats.killedEnemies * kEnemyPoints
-        + stats.acquiredItems * kItemPoints + m_timeBonus - stats.destroyedProps * kPropPenalty);
+    // Only worlds with nodes ask to be explored.
+    const auto exploration = stats.totalNodes > 0
+        ? stats.destroyedNodes * kNodePoints + stats.exploredSectors * kSectorPoints : 0;
+    m_totalScore = chapter.previousScore + std::max(0, kMissionPoints + stats.killedEnemies * kEnemyPoints
+        + stats.acquiredItems * kItemPoints + exploration + m_timeBonus - stats.destroyedProps * kPropPenalty);
+    m_chapter = std::move(chapter);
     m_file = std::move(leaderboardFile);
     m_leaderboard = readLeaderboard(m_file);
 }
 
 bool MissionSummary::qualifies() const noexcept
 {
-    return m_leaderboard.size() < kLeaderboardSize || better({ {}, m_totalScore, m_seconds }, m_leaderboard.back());
+    return m_leaderboard.size() < kLeaderboardSize || better({ {}, m_totalScore, totalSeconds() }, m_leaderboard.back());
 }
 
 bool MissionSummary::advance(double seconds)
@@ -129,6 +136,7 @@ bool MissionSummary::advance(double seconds)
     }
     if (!changed) {
         m_stage = m_stage != Stage::Score ? static_cast<Stage>(static_cast<int>(m_stage) + 1)
+            : !m_chapter.next.empty() ? Stage::Next
             : qualifies() ? Stage::Name : Stage::Done;
         return false;
     }
@@ -161,7 +169,7 @@ void MissionSummary::submitName()
     if (m_name.empty()) {
         m_name = "PLAYER";
     }
-    m_leaderboard.push_back({ m_name, m_totalScore, m_seconds });
+    m_leaderboard.push_back({ m_name, m_totalScore, totalSeconds() });
     keepBest(m_leaderboard);
     writeLeaderboard(m_file, m_leaderboard);
     m_stage = Stage::Done;
@@ -181,13 +189,16 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
         return;
     }
     const auto width = std::min(680, viewport.width() - 40);
-    const auto height = std::min(counting() ? 430 : 650, viewport.height() - 30);
+    const bool nodes = m_stats.totalNodes > 0;
+    const bool last = m_chapter.next.empty();
+    const auto wanted = (counting() ? 430 : last ? 650 : 360) + (nodes ? 56 : 0) + (m_chapter.previousScore > 0 ? 28 : 0);
+    const auto height = std::min(wanted, viewport.height() - 30);
     const auto left = viewport.left + (viewport.width() - width) / 2;
     const auto top = viewport.top + (viewport.height() - height) / 2;
     const HudRect panel{ left, top, left + width, top + height };
     canvas.fill(panel, hudRgb(12, 16, 22));
     canvas.frame(panel, { hudRgb(205, 162, 58), 2 });
-    const std::string title = "MISSION COMPLETE";
+    const auto& title = m_chapter.title;
     canvas.text(left + (width - canvas.textWidth(title, HudFont::Title)) / 2, top + 18,
         title, hudRgb(255, 220, 88), HudFont::Title);
 
@@ -200,18 +211,31 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
     line("TIME                 " + formatTime(m_seconds));
     line("ENEMIES DEFEATED     " + count(m_enemies, m_stats.totalEnemies)
         + "   +" + std::to_string(m_enemies * kEnemyPoints));
+    if (nodes) {
+        line("ALIEN NODES          " + count(m_stats.destroyedNodes, m_stats.totalNodes)
+            + "   +" + std::to_string(m_stats.destroyedNodes * kNodePoints));
+        line("SECTORS EXPLORED     " + count(m_stats.exploredSectors, m_stats.totalSectors)
+            + "   +" + std::to_string(m_stats.exploredSectors * kSectorPoints));
+    }
     line("ITEMS                " + count(m_items, m_stats.totalItems)
         + "   +" + std::to_string(m_items * kItemPoints));
     line("PROPERTY DESTROYED   " + count(m_destroyedProps, m_stats.totalDestructibleProps)
         + "   -" + std::to_string(m_destroyedProps * kPropPenalty), hudRgb(240, 155, 130));
     line("TIME BONUS                   +" + std::to_string(m_timeBonus));
     line("MISSION BONUS                +" + std::to_string(kMissionPoints));
+    if (m_chapter.previousScore > 0) {
+        line("PREVIOUS BUILDING            +" + std::to_string(m_chapter.previousScore));
+    }
     line("TOTAL SCORE                  " + std::to_string(m_score), hudRgb(255, 220, 88));
     if (counting()) {
         return;
     }
 
     y += 8;
+    if (!last) {
+        line("ENTER: " + m_chapter.next, hudRgb(150, 230, 150));
+        return;
+    }
     line("TOP FIVE", hudRgb(140, 205, 255));
     if (m_leaderboard.empty()) {
         line("No completed missions recorded", hudRgb(140, 148, 160));

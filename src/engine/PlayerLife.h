@@ -37,13 +37,14 @@ struct PlayerLife {
     int livesRemaining = initialLives;
     bool gameOver = false;
     bool immortal = false;
+    bool unlimitedAttempts = false; // A rule of the world. Death costs no lives.
     double damageFlashSeconds = 0.0;
     double energyPointSeconds = 0.0; // Since the last point lost to time.
     std::function<void()> onDeath;
 
     bool alive() const noexcept { return state == PlayerLifeState::Alive; }
 
-    // Starts a new game. Immortality is a setting, not progress.
+    // Starts a new game. Immortality and unlimited attempts are settings, not progress.
     void restart()
     {
         stats = {};
@@ -138,7 +139,9 @@ private:
         deathElapsedSeconds = 0.0;
         if (!deathCounted) {
             deathCounted = true;
-            livesRemaining = (std::max)(0, livesRemaining - 1);
+            if (!unlimitedAttempts) {
+                livesRemaining = (std::max)(0, livesRemaining - 1);
+            }
             if (onDeath) {
                 onDeath();
             }
