@@ -31,6 +31,7 @@ public:
     void toggleEffects();
     bool musicEnabled() const noexcept { return m_musicEnabled; }
     void toggleMusic();
+    bool hasMusic() const noexcept { return !m_musicFile.empty(); }
     int musicVolume() const noexcept { return m_musicVolume; }
     void setMusicVolume(int percent);
 

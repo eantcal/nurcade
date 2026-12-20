@@ -77,7 +77,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `F4` | Jump to the next of morning, noon and sunset |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F6` | Toggle performance diagnostics |
-| `F7` | Toggle immortality |
+| `F7` | Toggle immortality (with `--dev`) |
 | `F8` | Toggle sound effects |
 | `F9` | Toggle background music |
 | `F10` / `F11` | Background music volume down / up |
@@ -206,9 +206,15 @@ the Windows player: the landing, the guide robot and its hologram, weapons, pick
 recovery stations, the mission ending with its best scores, music and sound effects.
 The keys are the same too.
 
+The menu bar has the same **File**, **Audio** and **View** commands as on Windows, apart
+from those listed below. Use the mouse, or tap **Alt** and choose with the arrows and
+**Enter**. **Alt** with the first letter of a menu opens it. The game waits while a menu is
+open. In fullscreen, **Alt** brings up the menu bar. **File → Open project** needs the
+`zenity` package or a desktop portal.
+
 Still available only on Windows:
 
-- the menus, the spoken messages and the classic software renderer
+- the spoken messages and the classic software renderer
 - pictures and GIF recordings (**F2** and **F3**)
 - MP3, WMA and MIDI files. The demo uses only WAV and Ogg Vorbis, which play on both systems.
 
@@ -228,9 +234,9 @@ The Linux build does not generate the coastal demo. Pass the path of the
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
 **Esc** to stay. At a recovery station press **Enter** to save or **Esc** to refuse.
-For testing, **Ctrl+1-9** jumps to a level. Use `--layer=`, `--hour=`, `--size=`,
-`--fullscreen`, `--immortal`, `--skip-intro` or `--quality=fast` to choose how the game
-starts. `--screenshot=file.bmp` saves one image and quits, and `--after=seconds` lets the
+Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`, `--skip-intro` or `--quality=fast`
+to choose how the game starts. As on Windows, `--dev` adds the **Game** and **Level** menus
+and enables **F7** and `--immortal`. It also enables **Ctrl+1-9**, which jumps to a level. `--screenshot=file.bmp` saves one image and quits, and `--after=seconds` lets the
 game run before it. Best scores are kept in `~/.local/share/nurcade`.
 
 ### OpenGL renderer

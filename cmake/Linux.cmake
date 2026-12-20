@@ -32,6 +32,8 @@ add_executable(nuRCADEPlayer
     src/sdl/SdlPlayer.cpp
     src/sdl/Game.cpp
     src/sdl/Game.h
+    src/sdl/PlayerWindow.cpp
+    src/sdl/PlayerWindow.h
     src/sdl/SceneAssets.cpp
     src/sdl/SceneAssets.h
     src/app/SimulationClock.h

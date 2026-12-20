@@ -289,6 +289,8 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 
 **HUD.** [`Hud.cpp`](../../src/engine/Hud.cpp) decides what appears and where. It draws through `HudCanvas`, so both players show the same overlays. The HUD is drawn after the 3D image, at the resolution of the window. The classic side panel of the Windows player in a window is still drawn in `nuRCADE.cpp`.
 
+**Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.
+
 **Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
 
 **Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. Each player mixes and plays the result together with the music. Both play WAV and Ogg Vorbis files, the only formats used by the demo. Only Windows speaks and plays MP3 files.
@@ -312,7 +314,7 @@ On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level wit
 - **Only one lamp per level casts shadows,** and moving characters cast none.
 - **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
 - **Checkpoints live in memory.** Closing the player ends the game.
-- **Linux has no menus, speech, captures or MP3 sound yet.**
+- **Linux has no speech, captures or MP3 sound yet.**
 
 ## 13. Where to change things
 

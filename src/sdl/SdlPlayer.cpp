@@ -1,16 +1,17 @@
 // This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
 // Licensed under the MIT License. See COPYING file in the project root.
 
-// The Linux player. Menus, speech and captures still live in the Windows player.
+// The Linux player. Speech and captures still live in the Windows player.
 
+#include "AboutText.h"
 #include "FrameBuffer.h"
 #include "Game.h"
-#include "Hud.h"
+#include "MenuBar.h"
 #include "OpenGLRenderer.h"
+#include "PlayerWindow.h"
 #include "RenderSceneView.h"
 #include "SceneAssets.h"
 #include "SdlAudio.h"
-#include "SdlHudCanvas.h"
 #include "SimulationClock.h"
 #include "VirtualClock.h"
 
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -41,9 +43,10 @@ struct Options {
     std::optional<double> hour;
     int width = 1280;
     int height = 720;
-    int samples = 4;
+    bool fast = false;
     bool fullscreen = false;
-    bool immortal = false;
+    bool developer = false; // Shows the Game and Level menus.
+    bool immortal = false; // Only for developers.
     bool intro = true;
     double playedSeconds = 0.0; // Before the screenshot.
 };
@@ -70,6 +73,9 @@ Options parseOptions(int argc, char* argv[])
         if (argument == "--fullscreen") {
             options.fullscreen = true;
         }
+        else if (argument == "--dev") {
+            options.developer = true;
+        }
         else if (argument == "--immortal") {
             options.immortal = true;
         }
@@ -77,7 +83,7 @@ Options parseOptions(int argc, char* argv[])
             options.intro = false;
         }
         else if (argument == "--quality=fast") {
-            options.samples = 1;
+            options.fast = true;
         }
         else if (const auto layer = value("--layer=")) {
             options.layer = *layer;
@@ -102,7 +108,7 @@ Options parseOptions(int argc, char* argv[])
         else if (argument.starts_with("--")) {
             throw std::invalid_argument("Unknown option " + std::string(argument)
                 + "\nUsage: nuRCADEPlayer [world.json] [--layer=id] [--hour=8.5] [--size=1280x720]"
-                  " [--fullscreen] [--immortal] [--skip-intro] [--quality=fast]"
+                  " [--fullscreen] [--dev [--immortal]] [--skip-intro] [--quality=fast]"
                   " [--screenshot=file.bmp [--after=seconds]]");
         }
         else {
@@ -112,89 +118,10 @@ Options parseOptions(int argc, char* argv[])
     return options;
 }
 
-void check(bool succeeded, const char* action)
-{
-    if (!succeeded) {
-        throw std::runtime_error(std::string(action) + ": " + SDL_GetError());
-    }
-}
-
 const FrameBuffer& draw(OpenGLRenderer& renderer, Game& game, int width, int height)
 {
     return renderer.render(game.view(), width, height, game.scene().lighting, OpenGLProjection::Panoramic);
 }
-
-// Composes finished frames: the 3D view, the red tints and the HUD.
-class GameView {
-public:
-    explicit GameView(SDL_Renderer* renderer)
-        : m_renderer(renderer)
-        , m_canvas(renderer)
-    {
-    }
-
-    void compose(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance = {})
-    {
-        const auto width = static_cast<int>(frame.width());
-        const auto height = static_cast<int>(frame.height());
-        if (!m_frame || m_frame->w != width || m_frame->h != height) {
-            m_frame.reset(SDL_CreateTexture(m_renderer, SDL_PIXELFORMAT_XRGB8888,
-                SDL_TEXTUREACCESS_STREAMING, width, height));
-            check(m_frame != nullptr, "Could not create the frame texture");
-        }
-        check(SDL_UpdateTexture(m_frame.get(), nullptr, frame.data(), static_cast<int>(frame.pitchBytes())),
-            "Could not upload the frame");
-        check(SDL_RenderTexture(m_renderer, m_frame.get(), nullptr, nullptr), "Could not show the frame");
-        const auto& life = game.life();
-        tint(255, life.damageFlashOpacity());
-        tint(170, life.deathOverlayOpacity());
-
-        const HudRect viewport{ 0, 0, width, height };
-        if (game.landing()) {
-            const HudRect hint{ width / 2 - 170, height - 40, width / 2 + 170, height - 12 };
-            drawHudLabel(m_canvas, hint, "Rooftop arrival  |  Enter to skip", hudRgb(240, 244, 249));
-            return;
-        }
-        if (const auto* summary = game.summary()) {
-            summary->draw(m_canvas, viewport);
-            return;
-        }
-        if (life.alive() && !life.gameOver) {
-            drawHud(m_canvas, viewport, game.hud(clock.text(), performance));
-        }
-        drawLifeMessage(m_canvas, viewport, life);
-        m_liftButtons = drawLiftPanel(m_canvas, viewport, game.lifts(), game.kit(), game.currentLayer());
-        if (game.savePointOpen()) {
-            drawSavePointPanel(m_canvas, viewport);
-        }
-    }
-
-    // The floor whose button is at this point of the last frame.
-    std::optional<std::size_t> floorAt(HudPoint point) const
-    {
-        for (const auto& [button, floor] : m_liftButtons) {
-            if (button.contains(point)) {
-                return floor;
-            }
-        }
-        return std::nullopt;
-    }
-
-private:
-    void tint(Uint8 red, double opacity)
-    {
-        if (opacity > 0.0) {
-            SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(m_renderer, red, 0, 0, static_cast<Uint8>(std::lround(opacity * 255.0)));
-            SDL_RenderFillRect(m_renderer, nullptr);
-        }
-    }
-
-    SDL_Renderer* m_renderer;
-    SdlHudCanvas m_canvas;
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> m_frame{ nullptr, &SDL_DestroyTexture };
-    LiftButtons m_liftButtons;
-};
 
 void saveScreenshot(const Options& options, OpenGLRenderer& renderer, Game& game, VirtualClock clock)
 {
@@ -206,70 +133,16 @@ void saveScreenshot(const Options& options, OpenGLRenderer& renderer, Game& game
     game.scene().lighting.solarMinute = clock.minuteOfDay();
     const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
         SDL_CreateSurface(options.width, options.height, SDL_PIXELFORMAT_XRGB8888), &SDL_DestroySurface);
-    check(surface != nullptr, "Could not create the screenshot");
+    checkSdl(surface != nullptr, "Could not create the screenshot");
     const std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> painter(
         SDL_CreateSoftwareRenderer(surface.get()), &SDL_DestroyRenderer);
-    check(painter != nullptr, "Could not draw the screenshot");
+    checkSdl(painter != nullptr, "Could not draw the screenshot");
     GameView view(painter.get());
-    view.compose(draw(renderer, game, options.width, options.height), game, clock);
-    check(SDL_RenderPresent(painter.get()) && SDL_SaveBMP(surface.get(), options.screenshot.c_str()),
+    view.compose(draw(renderer, game, options.width, options.height),
+        { 0, 0, options.width, options.height }, game, clock);
+    checkSdl(SDL_RenderPresent(painter.get()) && SDL_SaveBMP(surface.get(), options.screenshot.c_str()),
         "Could not save the screenshot");
 }
-
-// The visible window.
-class Presenter {
-public:
-    Presenter(int width, int height, bool fullscreen)
-    {
-        SDL_Window* window = nullptr;
-        SDL_Renderer* renderer = nullptr;
-        check(SDL_CreateWindowAndRenderer("nuRCADE Player", width, height,
-            SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0),
-            &window, &renderer), "Could not open the player window");
-        m_window.reset(window);
-        m_renderer.reset(renderer);
-        SDL_SetRenderVSync(renderer, 1);
-        m_view.emplace(renderer);
-    }
-
-    SDL_Window* window() const noexcept { return m_window.get(); }
-
-    void toggleFullscreen()
-    {
-        SDL_SetWindowFullscreen(window(), !fullscreen());
-    }
-
-    bool fullscreen() const noexcept { return SDL_GetWindowFlags(window()) & SDL_WINDOW_FULLSCREEN; }
-
-    bool confirmExit() const
-    {
-        constexpr SDL_MessageBoxButtonData buttons[]{
-            { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep playing" },
-            { 0, 1, "Exit" }
-        };
-        const SDL_MessageBoxData question{ SDL_MESSAGEBOX_INFORMATION, window(), "Confirm exit",
-            "Exit the game?\nUnsaved progress will be lost.", 2, buttons, nullptr };
-        int choice = 0;
-        return !SDL_ShowMessageBox(&question, &choice) || choice == 1;
-    }
-
-    void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance)
-    {
-        m_view->compose(frame, game, clock, performance);
-        check(SDL_RenderPresent(m_renderer.get()), "Could not show the frame");
-    }
-
-    std::optional<std::size_t> floorAt(SDL_Event click) const
-    {
-        SDL_ConvertEventToRenderCoordinates(m_renderer.get(), &click);
-        return m_view->floorAt({ static_cast<int>(click.button.x), static_cast<int>(click.button.y) });
-    }
-
-private:
-    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> m_window{ nullptr, &SDL_DestroyWindow };
-    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> m_renderer{ nullptr, &SDL_DestroyRenderer };
-    std::optional<GameView> m_view;
-};
 
 // Returns true when the key belongs to the open floor list of a lift.
 bool chooseFloor(Game& game, SDL_Keycode key)
@@ -316,18 +189,6 @@ bool answer(Game& game, SDL_Keycode key)
     return false;
 }
 
-// Jumps to the next of morning, noon and sunset. Time keeps running from there.
-void nextTimeOfDay(Game& game, VirtualClock& clock)
-{
-    constexpr std::array hours{ 8.0, 12.0, 18.0 };
-    constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
-    const auto next = std::find_if(hours.begin(), hours.end(),
-        [&clock](double hour) { return hour > clock.hours() + 1e-6; });
-    const auto choice = next == hours.end() ? 0 : next - hours.begin();
-    clock.setHour(hours[choice]);
-    game.say(labels[choice]);
-}
-
 // Returns true when the key belongs to the mission summary.
 bool editSummary(Game& game, SDL_Keycode key)
 {
@@ -350,142 +211,520 @@ bool editSummary(Game& game, SDL_Keycode key)
     return true;
 }
 
-void play(const Options& options, const SceneAssets& assets, Game& game, SdlAudio& audio,
-    OpenGLRenderer& renderer, VirtualClock clock)
+int samplesFor(bool fast) noexcept
 {
-    Presenter presenter(options.width, options.height, options.fullscreen);
-    SimulationClock simulation;
-    auto previous = SDL_GetTicksNS();
-    auto titleTime = previous;
-    Uint64 titleFrames = 0;
-    bool showPerformance = false;
-    std::string performance;
-    const auto levelLoaded = [&] {
-        renderer.invalidateWorld();
-        previous = SDL_GetTicksNS(); // Loading time is not play time.
-    };
-    for (;;) {
-        bool leaving = false;
+    return fast ? 1 : 4;
+}
+
+// The fast quality renders at most 1920x1080 pixels.
+SDL_Point frameSize(const HudRect& area, bool fast)
+{
+    const auto scale = fast ? std::min({ 1.0, 1920.0 / area.width(), 1080.0 / area.height() }) : 1.0;
+    return { std::max(1, static_cast<int>(std::lround(area.width() * scale))),
+        std::max(1, static_cast<int>(std::lround(area.height() * scale))) };
+}
+
+// A world and the game in progress on it.
+struct Session {
+    Session(const std::string& world, SdlAudio& audio, const Game::Settings& settings)
+        : assets(world)
+        , game(assets, audio, settings)
+    {
+    }
+
+    SceneAssets assets;
+    Game game;
+};
+
+// The interactive player: window, menus, keys and the main loop.
+class PlayerApp {
+public:
+    PlayerApp(const Options& options, std::unique_ptr<Session> session, SdlAudio& audio,
+        OpenGLRenderer& renderer, const VirtualClock& clock)
+        : m_session(std::move(session))
+        , m_window(options.width, options.height, options.fullscreen)
+        , m_audio(audio)
+        , m_renderer(renderer)
+        , m_clock(clock)
+        , m_developer(options.developer)
+        , m_fast(options.fast)
+    {
+    }
+
+    void run();
+
+private:
+    Game& game() noexcept { return m_session->game; }
+
+    void handle(const SDL_Event& event);
+    void handleClick(HudPoint point);
+    bool handleMenuKey(const SDL_KeyboardEvent& event); // True when the menus take the key.
+    void handleKey(const SDL_KeyboardEvent& event);
+
+    std::vector<Menu> menus();
+    Menu fileMenu();
+    Menu audioMenu();
+    Menu viewMenu();
+    Menu gameMenu();
+    Menu levelMenu();
+
+    void chooseWorld();
+    void openWorld(const std::string& file);
+    void jumpToLevel(const std::string& layer);
+    void restart();
+    void levelLoaded();
+    void toggleEffects();
+    void toggleMusic();
+    void setMusicVolume(int percent);
+    void setFast(bool fast);
+    void nextTimeOfDay();
+    void showInformation();
+
+    void simulate();
+    void show();
+    void measure();
+
+    std::unique_ptr<Session> m_session;
+    PlayerWindow m_window; // Its pictures belong to the session.
+    SdlAudio& m_audio;
+    OpenGLRenderer& m_renderer;
+    VirtualClock m_clock;
+    SimulationClock m_simulation;
+    Uint64 m_previous = SDL_GetTicksNS();
+
+    const bool m_developer;
+    bool m_fast;
+    const Uint32 m_fileChosen = SDL_RegisterEvents(1); // Sent by the file dialog, with the name or the error.
+    bool m_choosingFile = false;
+    bool m_altAlone = false; // Alt is down and nothing else has been pressed.
+    bool m_leaving = false; // Waits for a confirmation.
+    bool m_finished = false;
+
+    bool m_showPerformance = false;
+    std::string m_performance;
+    Uint64 m_measured = m_previous;
+    Uint64 m_frames = 0;
+};
+
+void PlayerApp::levelLoaded()
+{
+    m_renderer.invalidateWorld();
+    m_previous = SDL_GetTicksNS(); // Loading time is not play time.
+}
+
+void PlayerApp::jumpToLevel(const std::string& layer)
+{
+    game().jumpToLevel(layer);
+    levelLoaded();
+}
+
+void PlayerApp::restart()
+{
+    game().restart();
+    levelLoaded();
+}
+
+void PlayerApp::chooseWorld()
+{
+    static constexpr SDL_DialogFileFilter filters[]{ { "nuRCADE world", "json" }, { "All files", "*" } };
+    static Uint32 answerType = 0;
+    answerType = m_fileChosen;
+    m_choosingFile = true;
+    // The answer comes later, perhaps from another thread.
+    SDL_ShowOpenFileDialog([](void*, const char* const* files, int) {
+        SDL_Event answer{};
+        answer.type = answerType;
+        answer.user.code = files ? 0 : 1;
+        answer.user.data1 = !files ? SDL_strdup(SDL_GetError()) : *files ? SDL_strdup(*files) : nullptr;
+        SDL_PushEvent(&answer);
+    }, nullptr, m_window.handle(), filters, static_cast<int>(std::size(filters)), nullptr, false);
+}
+
+void PlayerApp::openWorld(const std::string& file)
+{
+    m_window.showLoading(std::filesystem::path(file).filename().string());
+    try {
+        // The game in progress goes on when the new world cannot be loaded.
+        auto opened = std::make_unique<Session>(file, m_audio, Game::Settings{ {}, true, game().life().immortal });
+        game().skipLanding();
+        m_window.forgetImages();
+        m_session = std::move(opened);
+        m_clock.reset();
+    }
+    catch (const std::exception& error) {
+        m_window.tell("Open project", error.what(), true);
+    }
+    levelLoaded();
+}
+
+void PlayerApp::toggleEffects()
+{
+    m_audio.toggleEffects();
+    game().say(m_audio.effectsEnabled() ? "Sound effects on" : "Sound effects off");
+}
+
+void PlayerApp::toggleMusic()
+{
+    m_audio.toggleMusic();
+    game().say(m_audio.musicEnabled() ? "Music on" : "Music off");
+}
+
+void PlayerApp::setMusicVolume(int percent)
+{
+    m_audio.setMusicVolume(percent);
+    game().say("Music volume " + std::to_string(m_audio.musicVolume()) + "%");
+}
+
+void PlayerApp::setFast(bool fast)
+{
+    m_fast = fast;
+    m_renderer.setAntialiasing(samplesFor(fast));
+}
+
+// Jumps to the next of morning, noon and sunset. Time keeps running from there.
+void PlayerApp::nextTimeOfDay()
+{
+    constexpr std::array hours{ 8.0, 12.0, 18.0 };
+    constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
+    const auto next = std::find_if(hours.begin(), hours.end(),
+        [this](double hour) { return hour > m_clock.hours() + 1e-6; });
+    const auto choice = next == hours.end() ? 0 : next - hours.begin();
+    m_clock.setHour(hours[choice]);
+    game().say(labels[choice]);
+}
+
+void PlayerApp::showInformation()
+{
+    const auto area = m_window.gameArea();
+    const auto frame = frameSize(area, m_fast);
+    const auto size = [](int width, int height) { return std::to_string(width) + " x " + std::to_string(height); };
+    m_window.tell("nuRCADE Player", "World: " + m_session->assets.worldFile()
+        + "\nLevel: " + game().lifts().displayName(game().currentLayer())
+        + "\nView: " + size(area.width(), area.height())
+        + "\nRendered at: " + size(frame.x, frame.y)
+        + "\nOpenGL: " + m_renderer.driverDescription());
+}
+
+Menu PlayerApp::fileMenu()
+{
+    return { "File", {
+        { "Open project...", "", [this] { chooseWorld(); } },
+        {},
+        { "Information", "", [this] { showInformation(); } },
+        { "About", "", [this] { m_window.tell("About nuRCADE Player", kAboutText); } },
+        {},
+        { "Exit", "F12", [this] { m_leaving = true; } }
+    } };
+}
+
+Menu PlayerApp::audioMenu()
+{
+    const bool music = m_audio.hasMusic();
+    const auto volume = m_audio.musicVolume();
+    return { "Audio", {
+        { "Background music", "F9", [this] { toggleMusic(); }, m_audio.musicEnabled() },
+        { "Sound effects", "F8", [this] { toggleEffects(); }, m_audio.effectsEnabled() },
+        {},
+        { "Volume down", "F10", [this, volume] { setMusicVolume(volume - 5); }, false, music },
+        { "Volume up (" + std::to_string(volume) + "%)", "F11",
+            [this, volume] { setMusicVolume(volume + 5); }, false, music },
+        { "Reset volume", "", [this] { setMusicVolume(game().scene().music.volumePercent); }, false, music }
+    } };
+}
+
+Menu PlayerApp::viewMenu()
+{
+    const bool windowed = !m_window.fullscreen();
+    Menu menu{ "View", {
+        { "Fullscreen", "F5", [this] { m_window.toggleFullscreen(); }, !windowed },
+        { "Performance", "F6", [this] { m_showPerformance = !m_showPerformance; }, m_showPerformance },
+        {},
+        { "High quality (display resolution)", "", [this] { setFast(false); }, !m_fast },
+        { "Fast quality (up to 1080p)", "", [this] { setFast(true); }, m_fast },
+        {}
+    } };
+    for (const int percent : { 75, 90, 100, 125, 150, 200 }) {
+        const auto scale = percent / 100.0;
+        menu.items.push_back({ "Window " + std::to_string(percent) + "%", "",
+            [this, scale] { m_window.setScale(scale); }, m_window.hasScale(scale), windowed });
+    }
+    menu.items.push_back({ "Fit to screen", "", [this] { m_window.maximize(); },
+        windowed && m_window.maximized(), windowed });
+    return menu;
+}
+
+Menu PlayerApp::gameMenu()
+{
+    return { "Game", {
+        { "Immortal player", "F7", [this] { game().toggleImmortality(); }, game().life().immortal },
+        {},
+        { "Enable all keys", "", [this] { game().giveAllKeys(); } },
+        { "Enable all weapons", "", [this] { game().giveAllWeapons(); } },
+        { "Refill ammo", "", [this] { game().refillAmmo(); } },
+        { "Refill energy", "", [this] { game().refillEnergy(); } }
+    } };
+}
+
+Menu PlayerApp::levelMenu()
+{
+    Menu menu{ "Level", {} };
+    const auto& layers = m_session->assets.layers();
+    for (std::size_t index = 0; index < layers.size(); ++index) {
+        menu.items.push_back({ game().lifts().displayName(layers[index]),
+            index < 9 ? "Ctrl+" + std::to_string(index + 1) : std::string(),
+            [this, layer = layers[index]] { jumpToLevel(layer); }, layers[index] == game().currentLayer() });
+    }
+    return menu;
+}
+
+std::vector<Menu> PlayerApp::menus()
+{
+    std::vector<Menu> menus{ fileMenu(), audioMenu(), viewMenu() };
+    if (m_developer) {
+        menus.push_back(gameMenu());
+        if (!m_session->assets.layers().empty()) {
+            menus.push_back(levelMenu());
+        }
+    }
+    return menus;
+}
+
+void PlayerApp::handle(const SDL_Event& event)
+{
+    if (event.type == m_fileChosen) {
+        const std::unique_ptr<char, decltype(&SDL_free)> text(static_cast<char*>(event.user.data1), &SDL_free);
+        m_choosingFile = false;
+        if (event.user.code != 0) {
+            m_window.tell("Open project", "The file dialog is not available: " + std::string(text ? text.get() : "")
+                + "\n\nInstall zenity, or start the player with the path of the world.", true);
+            m_previous = SDL_GetTicksNS();
+        }
+        else if (text) {
+            openWorld(text.get());
+        }
+        return;
+    }
+    switch (event.type) {
+    case SDL_EVENT_QUIT:
+        m_leaving = true;
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        m_altAlone = false;
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        if (game().summary() && !m_window.menus().isOpen()) {
+            for (const char* character = event.text.text; *character; ++character) {
+                game().summary()->type(*character);
+            }
+        }
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        m_window.menus().pointAt(m_window.pointOf(event));
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        m_altAlone = false;
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            handleClick(m_window.pointOf(event));
+        }
+        break;
+    case SDL_EVENT_KEY_UP:
+        if (event.key.key == SDLK_LALT && std::exchange(m_altAlone, false)) {
+            auto& bar = m_window.menus();
+            bar.isOpen() ? bar.close() : bar.open();
+        }
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if (!handleMenuKey(event.key) && (!event.key.repeat || event.key.key == SDLK_BACKSPACE)) {
+            handleKey(event.key);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void PlayerApp::handleClick(HudPoint point)
+{
+    if (m_window.menusVisible() && m_window.menus().click(point)) {
+        return;
+    }
+    if (game().lifts().panel().visible) {
+        if (const auto floor = m_window.floorAt(point)) {
+            game().chooseFloor(*floor);
+        }
+    }
+}
+
+bool PlayerApp::handleMenuKey(const SDL_KeyboardEvent& event)
+{
+    auto& bar = m_window.menus();
+    const auto key = event.key;
+    if (key == SDLK_LALT) {
+        m_altAlone = m_altAlone || !event.repeat;
+        return true;
+    }
+    m_altAlone = false;
+    if ((event.mod & SDL_KMOD_LALT) && key >= SDLK_A && key <= SDLK_Z && bar.open(static_cast<char>(key))) {
+        return true;
+    }
+    if (!bar.isOpen()) {
+        return false;
+    }
+    switch (key) {
+    case SDLK_LEFT:
+        bar.press(MenuBar::Key::Left);
+        return true;
+    case SDLK_RIGHT:
+        bar.press(MenuBar::Key::Right);
+        return true;
+    case SDLK_UP:
+        bar.press(MenuBar::Key::Up);
+        return true;
+    case SDLK_DOWN:
+        bar.press(MenuBar::Key::Down);
+        return true;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+        bar.press(MenuBar::Key::Enter);
+        return true;
+    case SDLK_ESCAPE:
+        bar.press(MenuBar::Key::Escape);
+        return true;
+    default:
+        break;
+    }
+    if (key < SDLK_F1 || key > SDLK_F12) {
+        return true; // The game waits while a menu is open.
+    }
+    bar.close();
+    return false;
+}
+
+void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
+{
+    const auto key = event.key;
+    const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
+    if (editSummary(game(), key) || answer(game(), key)) {
+        return;
+    }
+    if (game().landing() && enter) {
+        game().skipLanding();
+    }
+    else if (game().summary() && game().summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
+        if (key == SDLK_N) {
+            m_finished = true;
+        }
+        else {
+            restart();
+        }
+    }
+    else if (game().life().gameOver && enter) {
+        restart();
+    }
+    else if (m_developer && (event.mod & SDL_KMOD_CTRL) && key >= SDLK_1 && key <= SDLK_9) {
+        if (const auto& layers = m_session->assets.layers(); key - SDLK_1 < layers.size()) {
+            jumpToLevel(layers[key - SDLK_1]);
+        }
+    }
+    else if (key == SDLK_M) {
+        game().toggleMap();
+    }
+    else if (key == SDLK_F4) {
+        nextTimeOfDay();
+    }
+    else if (key == SDLK_F5 || (key == SDLK_ESCAPE && m_window.fullscreen())) {
+        m_window.toggleFullscreen();
+    }
+    else if (key == SDLK_F6) {
+        m_showPerformance = !m_showPerformance;
+    }
+    else if (m_developer && key == SDLK_F7) {
+        game().toggleImmortality();
+    }
+    else if (key == SDLK_F8) {
+        toggleEffects();
+    }
+    else if (key == SDLK_F9) {
+        toggleMusic();
+    }
+    else if (key == SDLK_F10 || key == SDLK_F11) {
+        setMusicVolume(m_audio.musicVolume() + (key == SDLK_F10 ? -5 : 5));
+    }
+    else if (key == SDLK_F12 || key == SDLK_ESCAPE) {
+        m_leaving = true;
+    }
+}
+
+void PlayerApp::simulate()
+{
+    const auto now = SDL_GetTicksNS();
+    const auto elapsed = static_cast<double>(now - m_previous) / SDL_NS_PER_SECOND;
+    m_previous = now;
+    if (m_window.menus().isOpen() || m_choosingFile) {
+        return;
+    }
+    const auto steps = m_simulation.advance(elapsed);
+    const auto* keys = SDL_GetKeyboardState(nullptr);
+    for (int step = 0; step < steps; ++step) {
+        m_clock.advance(SimulationClock::stepSeconds);
+        if (game().advance(keys, SimulationClock::stepSeconds)) {
+            levelLoaded();
+            break;
+        }
+    }
+}
+
+void PlayerApp::show()
+{
+    const auto area = m_window.gameArea();
+    if (area.width() == 0) {
+        SDL_Delay(50);
+        return;
+    }
+    game().scene().lighting.solarMinute = m_clock.minuteOfDay();
+    const auto size = frameSize(area, m_fast);
+    m_window.menus().update(menus());
+    m_window.show(draw(m_renderer, game(), size.x, size.y), game(), m_clock,
+        m_showPerformance ? m_performance : std::string());
+    measure();
+}
+
+void PlayerApp::measure()
+{
+    ++m_frames;
+    const auto now = SDL_GetTicksNS();
+    if (now - m_measured < SDL_NS_PER_SECOND) {
+        return;
+    }
+    const auto rate = std::to_string(m_frames * SDL_NS_PER_SECOND / (now - m_measured));
+    m_performance = "FPS " + rate;
+    SDL_SetWindowTitle(m_window.handle(), ("nuRCADE Player - " + game().currentLayer() + " - " + m_clock.text()
+        + " - " + rate + " fps").c_str());
+    m_measured = now;
+    m_frames = 0;
+}
+
+void PlayerApp::run()
+{
+    while (!m_finished) {
         SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT) {
-                leaving = true;
-            }
-            if (event.type == SDL_EVENT_TEXT_INPUT && game.summary()) {
-                for (const char* character = event.text.text; *character; ++character) {
-                    game.summary()->type(*character);
-                }
-            }
-            if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT
-                && game.lifts().panel().visible) {
-                if (const auto floor = presenter.floorAt(event)) {
-                    game.chooseFloor(*floor);
-                }
-                continue;
-            }
-            if (event.type != SDL_EVENT_KEY_DOWN || (event.key.repeat && event.key.key != SDLK_BACKSPACE)) {
-                continue;
-            }
-            const auto key = event.key.key;
-            const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
-            if (editSummary(game, key) || answer(game, key)) {
-                continue;
-            }
-            if (game.landing() && enter) {
-                game.skipLanding();
-            }
-            else if (game.summary() && game.summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
-                if (key == SDLK_N) {
-                    return;
-                }
-                game.restart();
-                levelLoaded();
-            }
-            else if (game.life().gameOver && enter) {
-                game.restart();
-                levelLoaded();
-            }
-            else if ((event.key.mod & SDL_KMOD_CTRL) && key >= SDLK_1 && key <= SDLK_9) {
-                if (key - SDLK_1 < assets.layers().size()) {
-                    game.jumpToLevel(assets.layers()[key - SDLK_1]);
-                    levelLoaded();
-                }
-            }
-            else if (key == SDLK_M) {
-                game.toggleMap();
-            }
-            else if (key == SDLK_F4) {
-                nextTimeOfDay(game, clock);
-            }
-            else if (key == SDLK_F5 || (key == SDLK_ESCAPE && presenter.fullscreen())) {
-                presenter.toggleFullscreen();
-            }
-            else if (key == SDLK_F6) {
-                showPerformance = !showPerformance;
-            }
-            else if (key == SDLK_F7) {
-                game.toggleImmortality();
-            }
-            else if (key == SDLK_F8) {
-                audio.toggleEffects();
-                game.say(audio.effectsEnabled() ? "Sound effects on" : "Sound effects off");
-            }
-            else if (key == SDLK_F9) {
-                audio.toggleMusic();
-                game.say(audio.musicEnabled() ? "Music on" : "Music off");
-            }
-            else if (key == SDLK_F10 || key == SDLK_F11) {
-                audio.setMusicVolume(audio.musicVolume() + (key == SDLK_F10 ? -5 : 5));
-                game.say("Music volume " + std::to_string(audio.musicVolume()) + "%");
-            }
-            else if (key == SDLK_F12 || key == SDLK_ESCAPE) {
-                leaving = true;
-            }
+        while (!m_finished && SDL_PollEvent(&event)) {
+            handle(event);
         }
-        if (leaving) {
-            if (presenter.confirmExit()) {
-                return;
-            }
-            previous = SDL_GetTicksNS();
+        if (std::exchange(m_leaving, false)) {
+            m_finished = m_window.confirmExit();
+            m_previous = SDL_GetTicksNS();
         }
-
-        const auto now = SDL_GetTicksNS();
-        const auto steps = simulation.advance(static_cast<double>(now - previous) / SDL_NS_PER_SECOND);
-        previous = now;
-        const auto* keys = SDL_GetKeyboardState(nullptr);
-        for (int step = 0; step < steps; ++step) {
-            clock.advance(SimulationClock::stepSeconds);
-            if (game.advance(keys, SimulationClock::stepSeconds)) {
-                levelLoaded();
-                break;
-            }
+        if (m_finished) {
+            return;
         }
-        audio.update();
-        const bool typing = game.summary() && game.summary()->enteringName();
-        if (typing != SDL_TextInputActive(presenter.window())) {
-            typing ? SDL_StartTextInput(presenter.window()) : SDL_StopTextInput(presenter.window());
+        simulate();
+        m_audio.update();
+        const bool typing = game().summary() && game().summary()->enteringName();
+        if (typing != SDL_TextInputActive(m_window.handle())) {
+            typing ? SDL_StartTextInput(m_window.handle()) : SDL_StopTextInput(m_window.handle());
         }
-        auto& scene = game.scene();
-        scene.lighting.solarMinute = clock.minuteOfDay();
-
-        int width = 0;
-        int height = 0;
-        check(SDL_GetWindowSizeInPixels(presenter.window(), &width, &height), "Could not read the window size");
-        if (width <= 0 || height <= 0 || (SDL_GetWindowFlags(presenter.window()) & SDL_WINDOW_MINIMIZED)) {
-            SDL_Delay(50);
-            continue;
-        }
-        presenter.show(draw(renderer, game, width, height), game, clock, showPerformance ? performance : std::string());
-
-        ++titleFrames;
-        if (now - titleTime >= SDL_NS_PER_SECOND) {
-            const auto rate = titleFrames * SDL_NS_PER_SECOND / (now - titleTime);
-            performance = "FPS " + std::to_string(rate);
-            SDL_SetWindowTitle(presenter.window(), ("nuRCADE Player - " + scene.layer + " - " + clock.text()
-                + " - " + std::to_string(rate) + " fps").c_str());
-            titleTime = now;
-            titleFrames = 0;
-        }
+        show();
     }
 }
 
@@ -496,25 +735,25 @@ int main(int argc, char* argv[])
     int status = 0;
     try {
         const auto options = parseOptions(argc, argv);
-        check(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
+        checkSdl(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
         std::cout << "Loading " << options.world << "..." << std::endl;
-        SceneAssets assets(options.world);
         SdlAudio audio;
-        Game game(assets, audio, { options.layer, options.intro, options.immortal });
+        auto session = std::make_unique<Session>(options.world, audio,
+            Game::Settings{ options.layer, options.intro, options.developer && options.immortal });
         VirtualClock clock;
         if (options.hour) {
             clock.setHour(*options.hour);
         }
-        game.scene().lighting.solarMinute = clock.minuteOfDay();
+        session->game.scene().lighting.solarMinute = clock.minuteOfDay();
 
         OpenGLRenderer renderer(SceneAssets::wallProjectionScale);
-        renderer.setAntialiasing(options.samples);
+        renderer.setAntialiasing(samplesFor(options.fast));
         std::cout << "OpenGL " << renderer.driverDescription() << std::endl;
         if (options.screenshot.empty()) {
-            play(options, assets, game, audio, renderer, clock);
+            PlayerApp(options, std::move(session), audio, renderer, clock).run();
         }
         else {
-            saveScreenshot(options, renderer, game, clock);
+            saveScreenshot(options, renderer, session->game, clock);
         }
     }
     catch (const std::exception& error) {

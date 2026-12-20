@@ -53,10 +53,12 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include <tuple>
 #include <nlohmann/json.hpp>
 #include "nuRCADE-resource.h"
+#include "AboutText.h"
 #include "ActorSounds.h"
 #include "ActorSystem.h"
 #include "Arsenal.h"
 #include "AssetPath.h"
+#include "Cheats.h"
 #include "Checkpoint.h"
 #include "Combat.h"
 #include "EventText.h"
@@ -318,30 +320,6 @@ inline void emaUpdate(double& accumulator, double sample) noexcept {
 }
 
 namespace {
-	constexpr const char* kAboutText =
-		"nuRCADE Player by antonino.calderone@gmail.com\r\n"
-		"Copyright (C) 2005 - 2018 Antonino Calderone\r\n"
-		"Licensed under the MIT License. See COPYING in the project root.\r\n"
-		"\r\n"
-		"Third-party demo audio resources:\r\n"
-		"- bling1.ogg, key pickup: JustinBW @ FreeSound (2009), "
-		"CC-BY-3.0, https://freesound.org/s/80921/\r\n"
-		"- beep4.ogg, ammo pickup: KevanGC @ SoundBible (2010), "
-		"CC0, http://soundbible.com/1645-Pling.html\r\n"
-		"- beep5.ogg, medikit pickup: Soundwarf @ FreeSound (2017), "
-		"CC0, https://freesound.org/s/387532/\r\n"
-		"- beep6.ogg, computer/map pickup: kickhat @ FreeSound (2015), "
-		"CC0, https://freesound.org/s/264446/\r\n"
-		"- cannon2.ogg, super shotgun fire: Isaac200000 @ FreeSound (2013), "
-		"CC0, https://freesound.org/s/184650/\r\n"
-		"- cannon1.ogg, item explosion: nps.gov @ SoundBible (2009), "
-		"CC0, http://soundbible.com/909-Cannon.html\r\n"
-		"- punch1.ogg, enemy melee hit: Vladimir @ SoundBible (2011), "
-		"CC0, http://soundbible.com/1952-Punch-Or-Whack.html\r\n"
-		"\r\n"
-		"The copied sound files keep their source license text beside them. "
-		"See res/worlds/demo_embedded/ASSET_ATTRIBUTIONS.md for the same list.";
-
 	std::string formatDouble(double value, int decimals);
 
 	int clampInt(int value, int minValue, int maxValue) noexcept
@@ -2809,74 +2787,34 @@ void TogglePlayerImmortal()
 static
 void GivePlayerAllKeys()
 {
-	if (!g_developerMode) {
-		return;
+	if (g_developerMode) {
+		pushEventMessage(giveAllKeys(g_playerKit));
+		syncWorldDoorKeyring();
 	}
-
-	static constexpr const char* kAllKeyIds[] = {
-		"green",
-		"blue",
-		"red",
-		"yellow"
-	};
-
-	auto changed = false;
-	for (const auto* keyId : kAllKeyIds) {
-		changed = g_playerKit.addKey(keyId) || changed;
-	}
-	syncWorldDoorKeyring();
-
-	pushEventMessage(changed ? "All keys enabled" : "All keys already enabled");
 }
 
 static
 void GivePlayerAllWeapons()
 {
-	if (!g_developerMode) {
-		return;
+	if (g_developerMode) {
+		pushEventMessage(giveAllWeapons(g_arsenal));
 	}
-
-	pushEventMessage(g_arsenal.unlockAll()
-		? "All weapons available"
-		: "All weapons already available");
 }
 
 static
 void RefillPlayerAmmo()
 {
-	if (!g_developerMode) {
-		return;
-	}
-
-	switch (g_arsenal.refillAll()) {
-	case Arsenal::Refill::NoAmmoWeapon:
-		pushEventMessage("No ammo-based weapon available");
-		break;
-	case Arsenal::Refill::Full:
-		pushEventMessage("Ammo already full");
-		break;
-	case Arsenal::Refill::Refilled:
-		pushEventMessage("Ammo refilled");
-		break;
+	if (g_developerMode) {
+		pushEventMessage(refillAmmo(g_arsenal));
 	}
 }
 
 static
 void RefillPlayerEnergy()
 {
-	if (!g_developerMode) {
-		return;
+	if (g_developerMode) {
+		pushEventMessage(refillEnergy(g_playerLife));
 	}
-
-	const auto previousHealth = g_playerLife.stats.health;
-	g_playerLife.stats.health = maxDouble(
-		0.0,
-		g_playerLife.stats.maxHealth);
-
-	pushEventMessage(
-		g_playerLife.stats.health > previousHealth + 0.5
-		? "Energy restored"
-		: "Energy already full");
 }
 
 static
@@ -4080,7 +4018,11 @@ LRESULT CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch (message) {
 	case WM_INITDIALOG:
-		SetDlgItemTextA(hDlg, IDC_ABOUT_TEXT, kAboutText);
+		{
+			std::string text = kAboutText;
+			replaceAllInPlace(text, "\n", "\r\n");
+			SetDlgItemTextA(hDlg, IDC_ABOUT_TEXT, text.c_str());
+		}
 		return TRUE;
 
 	case WM_COMMAND:

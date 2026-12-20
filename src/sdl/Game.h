@@ -72,6 +72,12 @@ public:
     void toggleMap(); // The hologram of the guide.
     void toggleImmortality();
 
+    // The other commands of the Game menu.
+    void giveAllKeys();
+    void giveAllWeapons();
+    void refillAmmo();
+    void refillEnergy();
+
     void moveFloorSelection(int offset) noexcept { m_lifts.moveSelection(offset); }
     void chooseFloor(std::size_t floor);
     void leaveFloorSelection();

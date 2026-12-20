@@ -4,6 +4,7 @@
 #include "Game.h"
 
 #include "AssetPath.h"
+#include "Cheats.h"
 #include "EventText.h"
 #include "Footing.h"
 #include "SdlAudio.h"
@@ -148,6 +149,7 @@ void Game::jumpToLevel(const std::string& layer)
     m_lifts.reset();
     m_savePoints.cancel();
     enterLevel(layer);
+    say("Arrived at " + m_lifts.displayName(layer));
 }
 
 void Game::restart()
@@ -257,6 +259,29 @@ void Game::toggleImmortality()
 {
     m_life.immortal = !m_life.immortal;
     say(m_life.immortal ? "Immortality on" : "Immortality off");
+}
+
+void Game::giveAllKeys()
+{
+    say(::giveAllKeys(m_kit));
+    m_scene.map->setDoorKeyring(m_kit.keys);
+}
+
+void Game::giveAllWeapons()
+{
+    say(::giveAllWeapons(m_arsenal));
+}
+
+void Game::refillAmmo()
+{
+    say(::refillAmmo(m_arsenal));
+}
+
+void Game::refillEnergy()
+{
+    if (m_life.alive()) {
+        say(::refillEnergy(m_life));
+    }
 }
 
 void Game::chooseFloor(std::size_t floor)

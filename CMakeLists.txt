@@ -48,6 +48,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
     src/engine/Arsenal.cpp
+    src/engine/Cheats.cpp
     src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
     src/engine/Footing.cpp
@@ -58,6 +59,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/LandingIntro.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
+    src/engine/MenuBar.cpp
     src/engine/Mission.cpp
     src/engine/MissionSummary.cpp
     src/engine/OggVorbisDecoder.cpp
@@ -77,10 +79,12 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/WorldMap.cpp)
 
 set(NURCADE_ENGINE_HEADERS
+    src/engine/AboutText.h
     src/engine/ActorSounds.h
     src/engine/ActorSystem.h
     src/engine/Arsenal.h
     src/engine/AssetPath.h
+    src/engine/Cheats.h
     src/engine/Checkpoint.h
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
@@ -99,6 +103,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/LandingIntro.h
     src/engine/Lifts.h
     src/engine/MapHologram.h
+    src/engine/MenuBar.h
     src/engine/Mission.h
     src/engine/MissionSummary.h
     src/engine/OggVorbisDecoder.h
