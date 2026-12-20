@@ -18,17 +18,16 @@ public:
 	TextToSpeechPlayer(const TextToSpeechPlayer&) = delete;
 	TextToSpeechPlayer& operator=(const TextToSpeechPlayer&) = delete;
 
+	// Loads the voice in the background, so that the first text does not wait for it.
+	void prepare();
+	// Returns at once. The text is spoken a little later and replaces the previous one.
+	// False reports a problem with an earlier text.
 	bool speak(const std::string& text, std::string* error = nullptr);
 	void stop() noexcept;
-	const std::string& backendName() const noexcept;
-	const std::string& diagnosticMessage() const noexcept;
+	std::string backendName() const;
 
 private:
 	struct Impl;
-
-	bool ensureReady(std::string* error);
-	bool ensureNeuralReady();
-	bool speakNeural(const std::string& text);
 
 	std::unique_ptr<Impl> m_impl;
 };

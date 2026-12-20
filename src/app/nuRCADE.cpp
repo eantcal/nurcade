@@ -76,6 +76,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "MissionPanel.h"
 #include "MissionSummary.h"
 #include "Pickups.h"
+#include "AudioSession.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
 #include "VirtualClock.h"
@@ -1013,7 +1014,7 @@ namespace {
 		DrawMenuBar(g_hWnd);
 	}
 
-	void applyBackgroundMusicState(bool restart = false)
+	void applyBackgroundMusicState()
 	{
 		updateBackgroundMusicMenu();
 
@@ -1024,8 +1025,7 @@ namespace {
 
 		if (g_backgroundMusicPlayer.isOpen()
 			&& g_backgroundMusicPlayer.currentPath() == g_backgroundMusicPath
-			&& g_backgroundMusicCurrentLoop == g_backgroundMusicLoop
-			&& !restart) {
+			&& g_backgroundMusicCurrentLoop == g_backgroundMusicLoop) {
 			std::string error;
 			if (!g_backgroundMusicPlayer.setVolumePercent(
 				g_backgroundMusicVolumePercent,
@@ -1081,7 +1081,7 @@ namespace {
 			g_backgroundMusicInitialVolumePercent = g_backgroundMusicVolumePercent;
 		}
 
-		applyBackgroundMusicState(true);
+		applyBackgroundMusicState(); // The same music goes on from one level to the next.
 	}
 
 	void playDoorOpeningEffectAt(int row, int column)
@@ -1463,19 +1463,26 @@ namespace {
 		}
 	}
 
-	std::string leaderboardFilePath()
+	std::filesystem::path settingsDirectory()
 	{
 		const auto* localAppData = std::getenv("LOCALAPPDATA");
 		const auto base = localAppData != nullptr && *localAppData != '\0'
 			? std::string(localAppData)
 			: g_currentWorldDir;
 		const auto directory = std::filesystem::path(base) / "nuRCADE";
-		const auto file = directory / "leaderboard.json";
 		std::error_code error;
 		std::filesystem::create_directories(directory, error);
+		return directory;
+	}
+
+	std::string leaderboardFilePath()
+	{
+		const auto file = settingsDirectory() / "leaderboard.json";
+		std::error_code error;
 		// Earlier versions forgot the separators.
 		if (!std::filesystem::exists(file, error)) {
-			std::filesystem::rename(base + "nuRCADEleaderboard.json", file, error);
+			const auto old = file.parent_path().parent_path().string() + "nuRCADEleaderboard.json";
+			std::filesystem::rename(old, file, error);
 		}
 		return file.string();
 	}
@@ -2994,6 +3001,10 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		}
 	}
 
+	restoreProgramVolume(settingsDirectory());
+	if (g_guideSpeechEnabled) {
+		g_textToSpeechPlayer.prepare();
+	}
 	g_backgroundMusicEnabled = options.backgroundMusicEnabled;
 	g_soundEffectsEnabled = options.soundEffectsEnabled;
 	g_playerLife.immortal = g_developerMode && options.playerImmortal;

@@ -6,9 +6,9 @@
 // See COPYING file in the project root for full license information.
 
 #include "TextToSpeechPlayer.h"
+#include "AudioMixer.h"
 
 #include <windows.h>
-#include <mmsystem.h>
 #include <sapi.h>
 #include <wrl/client.h>
 
@@ -16,7 +16,15 @@
 #include <sherpa-onnx/c-api/c-api.h>
 #endif
 
+#include <algorithm>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <optional>
 #include <sstream>
+#include <stop_token>
+#include <thread>
+#include <utility>
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -156,16 +164,36 @@ bool fileExists(const std::string& path) noexcept
 }
 }
 
+// Creating the voice and preparing a sentence take a moment, so a thread does both.
 struct TextToSpeechPlayer::Impl {
-    ComPtr<ISpVoice> voice;
-    bool comInitialized = false;
+    struct Request {
+        std::string text;
+        std::stop_token stop;
+    };
+
+    std::mutex mutex;
+    std::condition_variable_any wake;
+    std::optional<Request> next; // A newer text replaces the one that waits.
+    bool silence = false; // The Windows voice has to stop.
+    std::stop_source utterance; // The latest text, from waiting to spoken.
     std::string backend = "AUTO";
+    std::string error; // Of an earlier text.
+
+    // Used only by the thread.
+    ComPtr<ISpVoice> voice;
     std::string diagnostic;
 #ifdef NURCADE_HAS_SHERPA_ONNX_TTS
     const SherpaOnnxOfflineTts* neuralVoice = nullptr;
     bool neuralChecked = false;
-    std::wstring neuralWavePath;
 #endif
+
+    std::jthread thread;
+
+    void run(std::stop_token quit);
+    void speak(const Request& request);
+    bool ensureWindowsVoice(std::string& problem);
+    bool ensureNeuralVoice();
+    bool speakNeural(const Request& request);
 };
 
 TextToSpeechPlayer::TextToSpeechPlayer()
@@ -176,30 +204,100 @@ TextToSpeechPlayer::TextToSpeechPlayer()
 TextToSpeechPlayer::~TextToSpeechPlayer()
 {
     stop();
+    m_impl->thread = {}; // Ends the thread and waits for it.
+}
+
+void TextToSpeechPlayer::Impl::run(std::stop_token quit)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // The game comes first.
+    const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ensureNeuralVoice();
+    for (;;) {
+        std::optional<Request> request;
+        bool quiet = false;
+        {
+            std::unique_lock lock(mutex);
+            if (!wake.wait(lock, quit, [this] { return next.has_value() || silence; })) {
+                break;
+            }
+            request = std::exchange(next, std::nullopt);
+            quiet = std::exchange(silence, false);
+        }
+        if (quiet && voice) {
+            voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+        }
+        if (request && !request->stop.stop_requested()) {
+            speak(*request);
+        }
+    }
 #ifdef NURCADE_HAS_SHERPA_ONNX_TTS
-    if (m_impl->neuralVoice != nullptr) {
-        SherpaOnnxDestroyOfflineTts(m_impl->neuralVoice);
-        m_impl->neuralVoice = nullptr;
+    if (neuralVoice != nullptr) {
+        SherpaOnnxDestroyOfflineTts(neuralVoice);
+        neuralVoice = nullptr;
     }
 #endif
-    m_impl->voice.Reset();
-
-    if (m_impl->comInitialized) {
+    voice.Reset();
+    if (SUCCEEDED(com)) {
         CoUninitialize();
     }
 }
 
-bool TextToSpeechPlayer::ensureNeuralReady()
+void TextToSpeechPlayer::Impl::speak(const Request& request)
+{
+    const auto report = [this](const char* name, std::string problem = {}) {
+        std::lock_guard lock(mutex);
+        if (name != nullptr) {
+            backend = name;
+        }
+        error = std::move(problem);
+    };
+    if (speakNeural(request)) {
+        report("SHERPA");
+        return;
+    }
+    OutputDebugStringA(("nuRCADE TTS sherpa-onnx fallback: " + diagnostic + "\n").c_str());
+
+    const auto text = utf8ToWide(request.text);
+    std::string problem;
+    if (text.empty()) {
+        return;
+    }
+    if (!ensureWindowsVoice(problem)) {
+        report(nullptr, problem);
+        return;
+    }
+    const auto result = voice->Speak(text.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr);
+    if (FAILED(result)) {
+        report(nullptr, "Could not speak event message: " + hresultText(result));
+        return;
+    }
+    report("SAPI");
+}
+
+bool TextToSpeechPlayer::Impl::ensureWindowsVoice(std::string& problem)
+{
+    if (voice) {
+        return true;
+    }
+    const auto result = CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&voice));
+    if (FAILED(result) || !voice) {
+        problem = "Could not create the Windows text-to-speech voice: " + hresultText(result);
+        return false;
+    }
+    return true;
+}
+
+bool TextToSpeechPlayer::Impl::ensureNeuralVoice()
 {
 #ifndef NURCADE_HAS_SHERPA_ONNX_TTS
-    m_impl->diagnostic = "sherpa-onnx was not enabled at build time.";
+    diagnostic = "sherpa-onnx was not enabled at build time.";
     return false;
 #else
-    if (m_impl->neuralChecked) {
-        return m_impl->neuralVoice != nullptr;
+    if (neuralChecked) {
+        return neuralVoice != nullptr;
     }
 
-    m_impl->neuralChecked = true;
+    neuralChecked = true;
     const auto defaultModelDirectory = executableDirectory() + "tts-model\\";
     auto model = environmentValue("NURCADE_TTS_MODEL");
     auto tokens = environmentValue("NURCADE_TTS_TOKENS");
@@ -216,7 +314,7 @@ bool TextToSpeechPlayer::ensureNeuralReady()
     }
     if (!fileExists(model) || !fileExists(tokens)
         || (!fileExists(dataDir) && !fileExists(lexicon))) {
-        m_impl->diagnostic = "sherpa-onnx TTS assets were not found. Expected model '"
+        diagnostic = "sherpa-onnx TTS assets were not found. Expected model '"
             + model + "', tokens '" + tokens + "', and espeak data or lexicon under '"
             + defaultModelDirectory + "'.";
         return false;
@@ -233,110 +331,66 @@ bool TextToSpeechPlayer::ensureNeuralReady()
     config.model.num_threads = 2;
     config.model.provider = "cpu";
     config.max_num_sentences = 1;
-    m_impl->neuralVoice = SherpaOnnxCreateOfflineTts(&config);
-    if (m_impl->neuralVoice == nullptr) {
-        m_impl->diagnostic = "sherpa-onnx could not create the offline TTS engine.";
+    neuralVoice = SherpaOnnxCreateOfflineTts(&config);
+    if (neuralVoice == nullptr) {
+        diagnostic = "sherpa-onnx could not create the offline TTS engine.";
         return false;
     }
 
-    wchar_t tempDirectory[MAX_PATH]{};
-    if (GetTempPathW(MAX_PATH, tempDirectory) == 0) {
-        SherpaOnnxDestroyOfflineTts(m_impl->neuralVoice);
-        m_impl->neuralVoice = nullptr;
-        m_impl->diagnostic = "Windows did not provide a temporary directory for neural TTS audio.";
-        return false;
-    }
-    m_impl->neuralWavePath = tempDirectory;
-    m_impl->neuralWavePath += L"nuRCADE-neural-tts.wav";
     return true;
 #endif
 }
 
-bool TextToSpeechPlayer::speakNeural(const std::string& text)
+bool TextToSpeechPlayer::Impl::speakNeural(const Request& request)
 {
 #ifndef NURCADE_HAS_SHERPA_ONNX_TTS
-    (void)text;
+    (void)request;
+    diagnostic = "sherpa-onnx was not enabled at build time.";
     return false;
 #else
-    if (!ensureNeuralReady()) {
+    if (!ensureNeuralVoice()) {
         return false;
     }
 
     SherpaOnnxGenerationConfig config{};
     config.silence_scale = 0.2f;
     config.speed = 1.0f;
+    // Gives up when a newer text has arrived.
+    const auto goOn = [](const float*, int32_t, float, void* stop) -> int32_t {
+        return !static_cast<const std::stop_token*>(stop)->stop_requested();
+    };
     const auto* audio = SherpaOnnxOfflineTtsGenerateWithConfig(
-        m_impl->neuralVoice,
-        text.c_str(),
-        &config,
-        nullptr,
-        nullptr);
-    if (audio == nullptr || audio->samples == nullptr || audio->n <= 0) {
-        if (audio != nullptr) {
-            SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
-        }
-        m_impl->diagnostic = "sherpa-onnx generated no audio samples.";
+        neuralVoice, request.text.c_str(), &config, goOn, const_cast<std::stop_token*>(&request.stop));
+    auto sound = std::make_shared<PcmSound>();
+    if (audio != nullptr && audio->samples != nullptr && audio->n > 0) {
+        std::vector<short> samples(static_cast<std::size_t>(audio->n));
+        std::transform(audio->samples, audio->samples + audio->n, samples.begin(), [](float sample) {
+            return static_cast<short>(std::clamp(sample, -1.0f, 1.0f) * 32767.0f);
+        });
+        sound->channels = 1;
+        sound->sampleRate = audio->sample_rate;
+        sound->bytes.resize(samples.size() * sizeof(short));
+        std::memcpy(sound->bytes.data(), samples.data(), sound->bytes.size());
+    }
+    if (audio != nullptr) {
+        SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
+    }
+    if (request.stop.stop_requested()) {
+        return true;
+    }
+    if (sound->bytes.empty()) {
+        diagnostic = "sherpa-onnx generated no audio samples.";
         return false;
     }
-
-    const auto pathUtf8 = wideToUtf8(m_impl->neuralWavePath);
-    const auto written = SherpaOnnxWriteWave(
-        audio->samples,
-        audio->n,
-        audio->sample_rate,
-        pathUtf8.c_str());
-    SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio);
-    if (written == 0) {
-        m_impl->diagnostic = "sherpa-onnx could not write the generated wave file.";
-        return false;
-    }
-
-    if (PlaySoundW(
-        m_impl->neuralWavePath.c_str(),
-        nullptr,
-        SND_ASYNC | SND_FILENAME | SND_NODEFAULT) == FALSE) {
-        m_impl->diagnostic = "Windows could not play the generated sherpa-onnx wave file.";
-        return false;
-    }
-
-    m_impl->diagnostic.clear();
-    return true;
+    return AudioMixer::instance().playEffect(std::move(sound), 100, request.stop, &diagnostic);
 #endif
 }
 
-bool TextToSpeechPlayer::ensureReady(std::string* error)
+void TextToSpeechPlayer::prepare()
 {
-    if (m_impl->voice) {
-        return true;
+    if (!m_impl->thread.joinable()) {
+        m_impl->thread = std::jthread([impl = m_impl.get()](std::stop_token quit) { impl->run(quit); });
     }
-
-    const auto initResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (SUCCEEDED(initResult)) {
-        m_impl->comInitialized = true;
-    }
-    else if (initResult != RPC_E_CHANGED_MODE) {
-        if (error != nullptr) {
-            *error = "Could not initialize COM for text-to-speech: "
-                + hresultText(initResult);
-        }
-        return false;
-    }
-
-    const auto createResult = CoCreateInstance(
-        CLSID_SpVoice,
-        nullptr,
-        CLSCTX_ALL,
-        IID_PPV_ARGS(&m_impl->voice));
-
-    if (FAILED(createResult) || !m_impl->voice) {
-        if (error != nullptr) {
-            *error = "Could not create the Windows text-to-speech voice: "
-                + hresultText(createResult);
-        }
-        return false;
-    }
-
-    return true;
 }
 
 bool TextToSpeechPlayer::speak(const std::string& text, std::string* error)
@@ -344,62 +398,35 @@ bool TextToSpeechPlayer::speak(const std::string& text, std::string* error)
     if (text.empty()) {
         return true;
     }
-
-    if (speakNeural(text)) {
-        m_impl->backend = "SHERPA";
-        OutputDebugStringA("nuRCADE TTS backend: sherpa-onnx\n");
-        return true;
+    std::string problem;
+    {
+        std::lock_guard lock(m_impl->mutex);
+        m_impl->utterance.request_stop();
+        m_impl->utterance = {};
+        m_impl->next = Impl::Request{ text, m_impl->utterance.get_token() };
+        problem = std::exchange(m_impl->error, {});
     }
-
-    if (!m_impl->diagnostic.empty()) {
-        OutputDebugStringA(("nuRCADE TTS sherpa-onnx fallback: "
-            + m_impl->diagnostic + "\n").c_str());
+    prepare();
+    m_impl->wake.notify_one();
+    if (!problem.empty() && error != nullptr) {
+        *error = problem;
     }
-
-    const auto wideText = utf8ToWide(text);
-    if (wideText.empty()) {
-        return true;
-    }
-
-    if (!ensureReady(error)) {
-        return false;
-    }
-
-    const auto speakResult = m_impl->voice->Speak(
-        wideText.c_str(),
-        SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML,
-        nullptr);
-
-    if (FAILED(speakResult)) {
-        if (error != nullptr) {
-            *error = "Could not speak event message: " + hresultText(speakResult);
-        }
-        return false;
-    }
-
-    m_impl->backend = "SAPI";
-    OutputDebugStringA("nuRCADE TTS backend: Windows SAPI\n");
-    return true;
+    return problem.empty();
 }
 
-const std::string& TextToSpeechPlayer::backendName() const noexcept
+std::string TextToSpeechPlayer::backendName() const
 {
+    std::lock_guard lock(m_impl->mutex);
     return m_impl->backend;
-}
-
-const std::string& TextToSpeechPlayer::diagnosticMessage() const noexcept
-{
-    return m_impl->diagnostic;
 }
 
 void TextToSpeechPlayer::stop() noexcept
 {
-#ifdef NURCADE_HAS_SHERPA_ONNX_TTS
-    PlaySoundW(nullptr, nullptr, 0);
-#endif
-    if (!m_impl || !m_impl->voice) {
-        return;
+    {
+        std::lock_guard lock(m_impl->mutex);
+        m_impl->utterance.request_stop();
+        m_impl->next.reset();
+        m_impl->silence = true;
     }
-
-    m_impl->voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+    m_impl->wake.notify_one();
 }

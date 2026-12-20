@@ -135,6 +135,8 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/WorldMap.h)
 
 set(NURCADE_WIN_SUPPORT_SOURCES
+    src/win/AudioMixer.cpp
+    src/win/AudioSession.cpp
     src/win/BackgroundMusicPlayer.cpp
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
@@ -143,12 +145,15 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/PlayerCapture.cpp
     src/render/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
+    src/win/SoundFile.cpp
     src/win/TextToSpeechPlayer.cpp
     src/win/WinFramePresenter.cpp
     src/win/WglSurface.cpp
     src/win/WinTextureLoader.cpp)
 
 set(NURCADE_WIN_SUPPORT_HEADERS
+    src/win/AudioMixer.h
+    src/win/AudioSession.h
     src/win/BackgroundMusicPlayer.h
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
@@ -160,6 +165,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/render/OpenGLSurface.h
     src/render/TextureLoader.h
     src/win/SoundEffectPlayer.h
+    src/win/SoundFile.h
     src/win/TextToSpeechPlayer.h
     src/win/WinFramePresenter.h
     src/win/WinTextureLoader.h)
@@ -327,6 +333,7 @@ target_link_libraries(nuRCADEWinSupport PUBLIC
     mfreadwrite
     mfuuid
     winmm
+    xaudio2
     windowscodecs
     sapi)
 
@@ -735,7 +742,7 @@ set_target_properties(nuRCADEFreshPackage PROPERTIES FOLDER "Packaging")
 
 if(BUILD_TESTING)
     include(cmake/EngineTests.cmake)
-    target_sources(nuRCADETests PRIVATE tests/PlayerCaptureTests.cpp)
+    target_sources(nuRCADETests PRIVATE tests/PlayerCaptureTests.cpp tests/WinAudioTests.cpp)
     target_link_libraries(nuRCADETests PRIVATE nuRCADEWinSupport)
 
     # Driver-dependent OpenGL rendering probe. Run it explicitly to capture a PNG.

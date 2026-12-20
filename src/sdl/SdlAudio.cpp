@@ -110,6 +110,10 @@ void SdlAudio::startMusic()
 
 void SdlAudio::playMusic(const std::string& file, bool loop, int volumePercent)
 {
+    if (m_music && file == m_musicFile && loop == m_musicLoops) {
+        setMusicVolume(volumePercent); // The same music goes on from one level to the next.
+        return;
+    }
     m_musicFile = file;
     m_musicLoops = loop;
     m_musicVolume = std::clamp(volumePercent, 0, 100);

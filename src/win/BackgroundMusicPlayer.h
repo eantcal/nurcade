@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <memory>
 #include <string>
 
 class BackgroundMusicPlayer {
@@ -33,17 +32,12 @@ public:
 private:
     enum class Backend {
         None,
-        Mci,
-        WaveOut
+        Mci, // MIDI files.
+        Mixer
     };
-
-    struct WaveBackend;
-
-    static void runWaveLoop(WaveBackend& backend) noexcept;
 
     std::string m_alias;
     std::string m_path;
-    std::unique_ptr<WaveBackend> m_wave;
     int m_volumePercent = 80;
     bool m_open = false;
     Backend m_backend = Backend::None;

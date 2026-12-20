@@ -304,7 +304,7 @@ The train between the two buildings is an ordinary level with animated walls. `L
 
 **Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
 
-**Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. Each player mixes and plays the result together with the music. Both play WAV and Ogg Vorbis files, the only formats used by the demo. Only Windows speaks and plays MP3 files.
+**Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. Each player mixes and plays the result together with the music. On Windows, [`AudioMixer`](../../src/win/AudioMixer.h) keeps one XAudio2 output open and gives every sound its own track and volume. Decoding and speech synthesis run outside the game thread. Both play WAV and Ogg Vorbis files, the only formats used by the demo. Only Windows speaks and plays MP3 files.
 
 **Capture.** [`PlayerCapture`](../../src/win/PlayerCapture.h) copies the 3D image before the HUD is added. F2 saves a PNG, and F3 records a GIF through [`GifWriter`](../../src/engine/GifWriter.h).
 
