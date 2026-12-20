@@ -738,7 +738,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -1167,7 +1167,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -1227,7 +1227,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -1273,7 +1273,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -1319,7 +1319,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -2573,7 +2573,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -3520,7 +3520,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Elevator_Opening_Sequence.mp3",
+        "openSound": "effects/Elevator_Opening_Sequence.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "d0",
@@ -3575,7 +3575,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -3634,7 +3634,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Doors_Opening.mp3",
+        "openSound": "effects/Doors_Opening.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "b0",
@@ -3789,7 +3789,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Elevator_Opening_Sequence.mp3",
+        "openSound": "effects/Elevator_Opening_Sequence.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "d0",
@@ -3904,7 +3904,7 @@
         "triggerDistanceCells": 1.35,
         "openTimeSeconds": 0.55,
         "closeDelaySeconds": 1.1,
-        "openSound": "effects/Elevator_Opening_Sequence.mp3",
+        "openSound": "effects/Elevator_Opening_Sequence.ogg",
         "openSoundVolumePercent": 100,
         "frames": [
           "d0",
@@ -11863,7 +11863,7 @@
       },
       "defaultHorizonImage": "textures/texture_red_sky_clouds.png",
       "backgroundMusic": {
-        "file": "audio/demo_theme.mp3",
+        "file": "audio/demo_theme.ogg",
         "enabled": true,
         "loop": true,
         "volumePercent": 20

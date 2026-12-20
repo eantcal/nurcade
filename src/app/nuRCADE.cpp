@@ -61,15 +61,16 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Combat.h"
 #include "EventText.h"
 #include "Footing.h"
-#include "GuideRoute.h"
-#include "GuideYield.h"
+#include "Footsteps.h"
+#include "Guide.h"
 #include "Hud.h"
-#include "MapHologram.h"
 #include "GdiHudCanvas.h"
 #include "JsonFields.h"
+#include "LandingIntro.h"
 #include "Lifts.h"
 #include "LoadingScreen.h"
 #include "Mission.h"
+#include "MissionSummary.h"
 #include "Pickups.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
@@ -193,51 +194,8 @@ static Cell g_current_cell_of_player = 0;
 std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<Player> g_player;
 
-struct LandingRamp {
-	std::size_t modelIndex;
-	std::array<float, 3> hinge;
-	float axisX, axisZ;
-	float closedAngle;
-
-	ModelPose pose(float angle, float lift) const noexcept
-	{
-		const auto c = std::cos(angle);
-		const auto s = std::sin(angle);
-		const auto xz = (1 - c) * axisX * axisZ;
-		ModelPose result{ modelIndex, {
-			c + (1 - c) * axisX * axisX, s * axisZ, xz, 0,
-			-s * axisZ, c, s * axisX, 0,
-			xz, -s * axisX, c + (1 - c) * axisZ * axisZ, 0,
-			0, 0, 0, 1
-		} };
-		// T(hinge) * R * T(-hinge) keeps the panel attached while it rotates.
-		for (std::size_t i = 0; i < hinge.size(); ++i) {
-			result.transform[12 + i] = hinge[i] - (result.transform[i] * hinge[0]
-				+ result.transform[4 + i] * hinge[1] + result.transform[8 + i] * hinge[2]);
-		}
-		result.transform[13] += lift;
-		return result;
-	}
-};
-
-struct LandingIntro {
-	Player camera;
-	std::size_t modelIndex;
-	std::optional<LandingRamp> ramp{};
-	double elapsed = 0.0;
-	bool dropshipAudio = false;
-	std::stop_source audioStop;
-};
-
-static constexpr double kLandingDescentSeconds = 5.0;
-static constexpr double kRampOpeningStart = kLandingDescentSeconds + 0.25;
-static constexpr double kRampOpeningSeconds = 1.65;
-static constexpr double kRampIntroSeconds = kRampOpeningStart + kRampOpeningSeconds + 0.65;
 static std::optional<LandingIntro> g_landingIntro;
-static constexpr std::string_view kDropshipAsset = "Tevy dropship";
-static constexpr double kInitialFootstepDistance = 0.42;
-static double g_footstepDistance = kInitialFootstepDistance;
-static std::size_t g_footstepVariant = 0;
+static Footsteps g_footsteps;
 static std::string g_bundledFootstepDir;
 
 std::unique_ptr<RaycastEngine> g_softwareRenderer;
@@ -262,78 +220,15 @@ HudImages g_hudImages;
 
 
 
-struct GuideTips {
-	bool map = false, hologram = false, radar = false, supplies = false, health = false, weapons = false;
-};
-GuideTips g_guideTips;
-
-struct Companion {
-	std::optional<GuideLift> lift;
-	double speechDelay = 0;
-	double cabinSide = 0;
-	size_t index = kInvalidSpriteIndex;
-	double cooldown = 0;
-	std::string label;
-	WorldMap::Point2d lastPlayer{}, next{};
-	std::optional<WorldMap::Point2d> turn;
-	std::vector<WorldMap::Point2d> route; // From the player to the destination.
-	GuideYield yield;
-	std::optional<WorldMap::Point2d> aside; // Where it steps to let the player pass.
-	double behind = 0; // How far it is from the place where it should lead.
-	double hold = 0; // Stays aside for a moment instead of squeezing past the player.
-	double detour = 1; // The side it takes around the player and other bodies.
-	double stuckSeconds = 0;
-	double cabinDepth = GuideLift::seatDepth;
-};
-Companion g_companion;
-
-// The floor map in the air above the guide.
-struct GuideProjection {
-	bool wanted = false; // The player switches it with M.
-	Texture image;
-	Hologram picture;
-	double clock = 0;
-	double repaint = 0;
-	double steadySeconds = 0;
-	double shift = 0;
-	double lookedAway = 0;
-};
-GuideProjection g_guideProjection;
-
-struct LeaderboardEntry {
-	std::string name;
-	int score = 0;
-	double completionSeconds = 0.0;
-};
-
-struct CompletionSummaryState {
-	bool active = false;
-	bool countingComplete = false;
-	bool enteringName = false;
-	bool awaitingRestart = false;
-	int counterStage = 0;
-	int displayedEnemies = 0;
-	int displayedItems = 0;
-	int displayedDestroyedProps = 0;
-	int displayedScore = 0;
-	double tickSoundCooldown = 0.0;
-	GameCompletionStats stats;
-	double completionSeconds = 0.0;
-	int itemPoints = 0;
-	int enemyPoints = 0;
-	int destructionPenalty = 0;
-	int timeBonus = 0;
-	int totalScore = 0;
-	std::string playerName;
-	std::vector<LeaderboardEntry> leaderboard;
-};
+static void guideSays(const std::string& message);
+static Guide g_guide{ guideSays };
 
 Mission g_mission;
 GameCheckpoint g_autoCheckpoint;
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
-CompletionSummaryState g_completionSummary;
+MissionSummary g_missionSummary;
 
 // A project load owns one parsed snapshot. Floor changes reuse its immutable
 // definitions and images, while an explicit reload reads the files again.
@@ -423,27 +318,25 @@ inline void emaUpdate(double& accumulator, double sample) noexcept {
 }
 
 namespace {
-	constexpr double kPi = 3.14159265358979323846;
-
 	constexpr const char* kAboutText =
 		"nuRCADE Player by antonino.calderone@gmail.com\r\n"
 		"Copyright (C) 2005 - 2018 Antonino Calderone\r\n"
 		"Licensed under the MIT License. See COPYING in the project root.\r\n"
 		"\r\n"
 		"Third-party demo audio resources:\r\n"
-		"- bling1.mp3, key pickup: JustinBW @ FreeSound (2009), "
+		"- bling1.ogg, key pickup: JustinBW @ FreeSound (2009), "
 		"CC-BY-3.0, https://freesound.org/s/80921/\r\n"
-		"- beep4.mp3, ammo pickup: KevanGC @ SoundBible (2010), "
+		"- beep4.ogg, ammo pickup: KevanGC @ SoundBible (2010), "
 		"CC0, http://soundbible.com/1645-Pling.html\r\n"
-		"- beep5.mp3, medikit pickup: Soundwarf @ FreeSound (2017), "
+		"- beep5.ogg, medikit pickup: Soundwarf @ FreeSound (2017), "
 		"CC0, https://freesound.org/s/387532/\r\n"
-		"- beep6.mp3, computer/map pickup: kickhat @ FreeSound (2015), "
+		"- beep6.ogg, computer/map pickup: kickhat @ FreeSound (2015), "
 		"CC0, https://freesound.org/s/264446/\r\n"
-		"- cannon2.mp3, super shotgun fire: Isaac200000 @ FreeSound (2013), "
+		"- cannon2.ogg, super shotgun fire: Isaac200000 @ FreeSound (2013), "
 		"CC0, https://freesound.org/s/184650/\r\n"
-		"- cannon1.mp3, item explosion: nps.gov @ SoundBible (2009), "
+		"- cannon1.ogg, item explosion: nps.gov @ SoundBible (2009), "
 		"CC0, http://soundbible.com/909-Cannon.html\r\n"
-		"- punch1.mp3, enemy melee hit: Vladimir @ SoundBible (2011), "
+		"- punch1.ogg, enemy melee hit: Vladimir @ SoundBible (2011), "
 		"CC0, http://soundbible.com/1952-Punch-Or-Whack.html\r\n"
 		"\r\n"
 		"The copied sound files keep their source license text beside them. "
@@ -1277,7 +1170,11 @@ namespace {
 		}
 		const auto baseDir = currentWorldAssetBaseDir();
 		if (!baseDir.empty()) {
-			playSoundEffectFile(joinPath(baseDir, relativePath), volumePercent, stop);
+			const auto path = joinPath(baseDir, relativePath);
+			if (!playSoundEffectFile(path, volumePercent, stop) && path.ends_with(".ogg")) {
+				// Worlds exported before the demo sounds became Ogg Vorbis carry them as MP3.
+				playSoundEffectFile(path.substr(0, path.size() - 4) + ".mp3", volumePercent, stop);
+			}
 		}
 	}
 
@@ -1286,46 +1183,13 @@ namespace {
 		if (!g_soundEffectsEnabled) {
 			return;
 		}
-		const auto [x, y] = g_player->getPosition();
-		const auto distance = std::hypot((x - previousPosition.first) / theWorldMap->getCellDx(),
-			(y - previousPosition.second) / theWorldMap->getCellDy());
-		if (distance <= 0.0) {
-			return;
-		}
-
-		const auto stride = running ? 1.22 : 0.84;
-		g_footstepDistance += distance;
-		if (g_footstepDistance < stride) {
-			return;
-		}
-		g_footstepDistance = std::fmod(g_footstepDistance, stride);
-
-		using nu::rcade::FootstepMaterial;
-		const WorldModelMesh* support = nullptr;
-		theWorldMap->groundHeightAt(x, y, &support);
-		auto material = theWorldMap->floorFootstepMaterialAt(x, y);
-		if (support) {
-			material = support->assetName == kDropshipAsset ? FootstepMaterial::Metal : support->footstepMaterial;
-		}
-		const char* name = nullptr;
-		switch (material) {
-		case FootstepMaterial::Silent: return;
-		case FootstepMaterial::Stone: name = "stone"; break;
-		case FootstepMaterial::Tile: name = "tile"; break;
-		case FootstepMaterial::Metal: name = "metal"; break;
-		case FootstepMaterial::Wood: name = "wood"; break;
-		}
-
-		const auto file = std::string("step-") + name + '-' + std::to_string(g_footstepVariant + 1) + ".ogg";
-		g_footstepVariant = (g_footstepVariant + 1) % 3;
-		const auto volume = running ? 62 : 52;
-		if (!playSoundEffectFile(joinPath(currentWorldAssetBaseDir(), "effects/footsteps/" + file), volume)
+		const auto step = g_footsteps.advance(*theWorldMap, previousPosition, g_player->getPosition(), running);
+		if (step && !playSoundEffectFile(
+				joinPath(currentWorldAssetBaseDir(), "effects/footsteps/" + step->file), step->volumePercent)
 			&& !g_bundledFootstepDir.empty()) {
-			playSoundEffectFile(joinPath(g_bundledFootstepDir, file), volume);
+			playSoundEffectFile(joinPath(g_bundledFootstepDir, step->file), step->volumePercent);
 		}
 	}
-
-	// Fades with the distance and behind walls.
 
 	void playDoorOpeningEffects(const std::vector<WorldMap::DoorEvent>& events)
 	{
@@ -1493,15 +1357,6 @@ namespace {
 		return ray < 0 ? ray + player.deg360() : ray;
 	}
 
-	double rayToRadians(const Player& player, int ray) noexcept
-	{
-		return static_cast<double>(normalizeRay(ray, player))
-			/ static_cast<double>(player.deg360())
-			* kPi * 2.0;
-	}
-
-
-
 	bool playerMovementHitsObstacle(
 		double previousX,
 		double previousY,
@@ -1517,7 +1372,7 @@ namespace {
 			(std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0);
 		// The guide moves out of the way. It never stops the player, not even in a corner.
 		return g_sceneSprites.bodyBlocksPlayer({ previousX, previousY }, { destinationX, destinationY }, playerRadius,
-			g_sceneSprites.get(g_companion.index));
+			g_sceneSprites.get(g_guide.spriteIndex()));
 	}
 
 	Player::Cell movePlayerRespectingDestructibleProps(int offset, int degrees = 0)
@@ -1630,202 +1485,15 @@ namespace {
 		const auto base = localAppData != nullptr && *localAppData != '\0'
 			? std::string(localAppData)
 			: g_currentWorldDir;
-		const auto directory = joinPath(base, "nuRCADE");
-		CreateDirectoryA(directory.c_str(), nullptr);
-		return joinPath(directory, "leaderboard.json");
-	}
-
-	std::vector<LeaderboardEntry> loadLeaderboard()
-	{
-		std::vector<LeaderboardEntry> entries;
-		std::ifstream input(leaderboardFilePath());
-		if (!input.is_open()) {
-			return entries;
+		const auto directory = std::filesystem::path(base) / "nuRCADE";
+		const auto file = directory / "leaderboard.json";
+		std::error_code error;
+		std::filesystem::create_directories(directory, error);
+		// Earlier versions forgot the separators.
+		if (!std::filesystem::exists(file, error)) {
+			std::filesystem::rename(base + "nuRCADEleaderboard.json", file, error);
 		}
-
-		try {
-			nlohmann::json document;
-			input >> document;
-			if (document.is_array()) {
-				for (const auto& item : document) {
-					if (!item.is_object()) {
-						continue;
-					}
-
-					entries.push_back({
-						item.value("name", std::string("PLAYER")),
-						item.value("score", 0),
-						item.value("completionSeconds", 0.0)
-					});
-				}
-			}
-		}
-		catch (...) {
-			entries.clear();
-		}
-
-		std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-			if (left.score != right.score) {
-				return left.score > right.score;
-			}
-			return left.completionSeconds < right.completionSeconds;
-		});
-		if (entries.size() > 5) {
-			entries.resize(5);
-		}
-		return entries;
-	}
-
-	void saveLeaderboard(const std::vector<LeaderboardEntry>& entries)
-	{
-		nlohmann::json document = nlohmann::json::array();
-		for (const auto& entry : entries) {
-			document.push_back({
-				{ "name", entry.name },
-				{ "score", entry.score },
-				{ "completionSeconds", entry.completionSeconds }
-			});
-		}
-
-		std::ofstream output(leaderboardFilePath(), std::ios::trunc);
-		if (output.is_open()) {
-			output << document.dump(2);
-		}
-	}
-
-	bool completionScoreQualifies(const CompletionSummaryState& summary) noexcept
-	{
-		if (summary.leaderboard.size() < 5) {
-			return true;
-		}
-
-		const auto& last = summary.leaderboard.back();
-		return summary.totalScore > last.score
-			|| (summary.totalScore == last.score
-				&& summary.completionSeconds < last.completionSeconds);
-	}
-
-	void beginCompletionSummary()
-	{
-		g_completionSummary = {};
-		auto& summary = g_completionSummary;
-		summary.active = true;
-		summary.stats = g_mission.stats(g_combat);
-		summary.completionSeconds = g_missionElapsedSeconds;
-		summary.enemyPoints = summary.stats.killedEnemies * 500;
-		summary.itemPoints = summary.stats.acquiredItems * 100;
-		summary.destructionPenalty = summary.stats.destroyedProps * 150;
-		summary.timeBonus = (std::max)(
-			0,
-			1800 - static_cast<int>(std::floor(summary.completionSeconds))) * 5;
-		summary.totalScore = (std::max)(
-			0,
-			5000 + summary.enemyPoints + summary.itemPoints
-			+ summary.timeBonus - summary.destructionPenalty);
-		summary.leaderboard = loadLeaderboard();
-	}
-
-	bool advanceCompletionCounter(int& displayed, int target)
-	{
-		if (displayed >= target) {
-			return false;
-		}
-
-		const auto step = (std::max)(1, target / 24);
-		displayed = (std::min)(target, displayed + step);
-		return true;
-	}
-
-	void updateCompletionSummary(double deltaSeconds)
-	{
-		auto& summary = g_completionSummary;
-		if (!summary.active || summary.countingComplete || deltaSeconds <= 0.0) {
-			return;
-		}
-
-		summary.tickSoundCooldown = maxDouble(0.0, summary.tickSoundCooldown - deltaSeconds);
-		bool changed = false;
-		switch (summary.counterStage) {
-		case 0:
-			changed = advanceCompletionCounter(
-				summary.displayedEnemies,
-				summary.stats.killedEnemies);
-			if (!changed) {
-				++summary.counterStage;
-			}
-			break;
-		case 1:
-			changed = advanceCompletionCounter(
-				summary.displayedItems,
-				summary.stats.acquiredItems);
-			if (!changed) {
-				++summary.counterStage;
-			}
-			break;
-		case 2:
-			changed = advanceCompletionCounter(
-				summary.displayedDestroyedProps,
-				summary.stats.destroyedProps);
-			if (!changed) {
-				++summary.counterStage;
-			}
-			break;
-		default:
-			changed = advanceCompletionCounter(summary.displayedScore, summary.totalScore);
-			if (!changed) {
-				summary.countingComplete = true;
-				summary.enteringName = completionScoreQualifies(summary);
-				summary.awaitingRestart = !summary.enteringName;
-			}
-			break;
-		}
-
-		if (changed && summary.tickSoundCooldown <= 0.0) {
-			playWorldSoundEffect(Combat::rangedAttackSound, 38);
-			summary.tickSoundCooldown = 0.075;
-		}
-	}
-
-	void submitCompletionLeaderboardName()
-	{
-		auto& summary = g_completionSummary;
-		if (!summary.enteringName) {
-			return;
-		}
-
-		if (summary.playerName.empty()) {
-			summary.playerName = "PLAYER";
-		}
-		summary.leaderboard.push_back({
-			summary.playerName,
-			summary.totalScore,
-			summary.completionSeconds
-		});
-		std::sort(
-			summary.leaderboard.begin(),
-			summary.leaderboard.end(),
-			[](const auto& left, const auto& right) {
-				if (left.score != right.score) {
-					return left.score > right.score;
-				}
-				return left.completionSeconds < right.completionSeconds;
-			});
-		if (summary.leaderboard.size() > 5) {
-			summary.leaderboard.resize(5);
-		}
-		saveLeaderboard(summary.leaderboard);
-		summary.enteringName = false;
-		summary.awaitingRestart = true;
-	}
-
-	std::string formatCompletionTime(double seconds)
-	{
-		const auto totalSeconds = (std::max)(0, static_cast<int>(std::round(seconds)));
-		const auto minutes = totalSeconds / 60;
-		const auto remainder = totalSeconds % 60;
-		char text[32]{};
-		std::snprintf(text, sizeof(text), "%02d:%02d", minutes, remainder);
-		return text;
+		return file.string();
 	}
 
 	void restoreAutoCheckpoint() noexcept
@@ -1846,7 +1514,7 @@ namespace {
 			}
 		}
 
-		g_autoCheckpoint.restore(currentProgress(), g_companion.index);
+		g_autoCheckpoint.restore(currentProgress(), g_guide.spriteIndex());
 		g_playerLife.stats.health = clampDouble(
 			g_playerLife.stats.health,
 			1.0,
@@ -1902,7 +1570,7 @@ namespace {
 		}
 
 		g_gameCompleted = true;
-		beginCompletionSummary();
+		g_missionSummary.begin(g_mission.stats(g_combat), g_missionElapsedSeconds, leaderboardFilePath());
 		if (!g_gameCompletedMessageShown) {
 			pushEventMessage("Mission complete");
 			g_gameCompletedMessageShown = true;
@@ -2107,654 +1775,22 @@ namespace {
 		}
 	}
 
-	struct GuideTarget {
-		WorldMap::Point2d position;
-		std::string label;
-		std::string message;
-		bool waitForPickup = false;
-	};
-
-	std::optional<GuideTarget> guideTarget()
+	GuideScene guideScene()
 	{
-		const auto cell = theWorldMap->getCellDx();
-		const auto center = [cell](int col, int row) {
-			return WorldMap::Point2d{ (col + 0.5) * cell, (row + 0.5) * cell };
-		};
-		for (const auto& item : g_combat.props) {
-			if (item.name == "shuttle_pistol" && !item.consumed) {
-				const auto* pistol = g_sceneSprites.get(item.spriteIndex);
-				if (pistol && pistol->visible) {
-					return GuideTarget{ { pistol->x, pistol->y }, "Pick up the pistol",
-						"Walk over the pistol to pick it up.", true };
-				}
-			}
-		}
-
-		// In the coastal facility, green unlocks the lab, red the library, blue the vault.
-		std::string destination = g_mission.goal().layerId;
-		std::string key;
-		for (const auto* color : { "green", "red", "blue" }) {
-			const auto found = g_mission.keyLayers().find(color);
-			if (found != g_mission.keyLayers().end() && !g_playerKit.hasKey(color)) {
-				key = color;
-				destination = found->second;
-				break;
-			}
-		}
-		if (destination == g_activeLayerId) {
-			if (key.empty()) {
-				return GuideTarget{ center(g_mission.goal().column, g_mission.goal().row), "Reach the vault",
-					"We made it. Follow me to the vault." };
-			}
-			for (const auto& item : g_combat.props) {
-				if (item.consumed || !isKeyPickup(item) || item.keyId != key) continue;
-				if (const auto* pickup = g_sceneSprites.get(item.spriteIndex)) {
-					return GuideTarget{ { pickup->x, pickup->y }, "Find the " + key + " key",
-						"Follow me. I'll show you where the " + key + " key is." };
-				}
-			}
-		}
-		for (const auto& trip : g_lifts.transitions()) {
-			if (trip.fromLayer != g_activeLayerId || trip.toLayer != destination || !trip.hasTriggerCell) continue;
-			const auto floor = g_lifts.displayName(destination);
-			std::string message = "Take the lift to " + floor + ".";
-			if (g_activeLayerId == "level_roof"
-				&& theWorldMap->groundHeightAt(g_player->getX(), g_player->getY()) > 0) {
-				message = "Down the ramp. Watch for guards. " + message;
-			}
-			else if (!key.empty()) message += " The " + key + " key is there.";
-			return GuideTarget{ center(trip.triggerColumn, trip.triggerRow), "Lift to " + floor, message };
-		}
-		return std::nullopt;
-	}
-
-	void guideSays(const std::string& message)
-	{
-		pushEventMessage(message, SpeechSource::Guide);
-		g_companion.speechDelay = 8.0;
-		if (g_guideSpeechEnabled) g_actorSounds.speechSecondsRemaining = 5.0;
-	}
-
-	void offerGuideTip()
-	{
-		if (g_companion.speechDelay > 0 || g_actorSounds.speechSecondsRemaining > 0 || g_lifts.panel().visible) return;
-		if (!g_guideTips.health && g_playerLife.stats.health < g_playerLife.stats.maxHealth - 0.5) {
-			g_guideTips.health = true;
-			guideSays("You're hurt. Walk over a first aid kit to restore energy.");
-		}
-		else if (!g_guideTips.weapons && g_arsenal.active()) {
-			g_guideTips.weapons = true;
-			guideSays("Walk over weapons to collect them. Use the number keys to switch weapons.");
-		}
-		else if (!g_playerKit.mapUnlocked && !g_guideTips.map) {
-			g_guideTips.map = true;
-			guideSays("Walk up to a computer to unlock the floor map. It appears automatically.");
-		}
-		else if (g_playerKit.mapUnlocked && g_openGLRenderer && !g_guideProjection.wanted && !g_guideTips.hologram) {
-			g_guideTips.hologram = true;
-			guideSays("Press M and I will project the map for you.");
-		}
-		else if (g_playerKit.mapUnlocked && !g_playerKit.mapShowsActors && !g_guideTips.radar) {
-			g_guideTips.radar = true;
-			guideSays("Find a second computer to show enemies and keys on the map.");
-		}
-		else if (g_playerKit.mapShowsActors && !g_playerKit.mapShowsSupplies && !g_guideTips.supplies) {
-			g_guideTips.supplies = true;
-			guideSays("A third computer will show first aid kits and weapons on the map.");
-		}
-	}
-
-	std::optional<GuideLift> findGuideLift()
-	{
-		const auto cell = static_cast<double>(theWorldMap->getCellDx());
-		for (const auto& trip : g_lifts.transitions()) {
-			if (trip.fromLayer != g_activeLayerId || !trip.hasTriggerCell) continue;
-			const auto* block = theWorldMap->blockAtCell(trip.triggerRow, trip.triggerColumn);
-			if (!block || !block->door.enabled || block->walls.empty()) continue;
-			const auto& faces = block->walls.front().facesEnabled;
-			if (std::count(faces.begin(), faces.end(), true) != 1) continue;
-			constexpr WorldMap::Point2d normals[] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
-			const auto face = std::find(faces.begin(), faces.end(), true) - faces.begin();
-			return GuideLift{ { (trip.triggerColumn + 0.5) * cell, (trip.triggerRow + 0.5) * cell },
-				normals[face], cell };
-		}
-		return std::nullopt;
-	}
-
-	bool guidePositionFree(const Sprite& robot, WorldMap::Point2d p)
-	{
-		const auto& lift = g_companion.lift;
-		return !(lift && lift->blocks(p, p, robot.collisionRadius))
-			&& !theWorldMap->blocksMovement(p, p, robot.collisionRadius, WorldMap::DoorPolicy::GuidePlan)
-			&& !g_sceneSprites.bodyBlocksPath(p, p, robot.collisionRadius, &robot);
-	}
-
-	std::optional<WorldMap::Point2d> liftWaitingSpot(const Sprite& robot, const GuideLift& lift)
-	{
-		const auto side = (robot.y - lift.center.second) * lift.outward.first
-			- (robot.x - lift.center.first) * lift.outward.second;
-		const double preferred = side < 0 ? -1 : 1;
-		// The vault corridor turns immediately outside the lift.
-		for (double forward : { 1.45, 1.0, 1.8, 2.0 }) {
-			for (double offset : { preferred, -preferred }) {
-				const auto p = lift.outside(forward, 0.85 * offset);
-				if (guidePositionFree(robot, p) && !theWorldMap->blocksMovement(
-					lift.outside(forward, 0), p, robot.collisionRadius)) return p;
-			}
-		}
-		return std::nullopt;
-	}
-
-	bool placeCompanion(Sprite& robot, WorldMap::Point2d player)
-	{
-		const auto free = [&](WorldMap::Point2d p) {
-			return guidePositionFree(robot, p) && !theWorldMap->blocksMovement(p, p, robot.collisionRadius);
-		};
-		const auto& lift = g_companion.lift;
-		if (lift && lift->contains(player)) {
-			const auto preferred = g_companion.cabinSide != 0 ? g_companion.cabinSide : lift->boardingSide(player, {robot.x, robot.y});
-			for (double sign : { preferred, -preferred }) {
-				const auto seat = lift->seat(sign);
-				if (theWorldMap->blocksMovement(seat, seat, robot.collisionRadius)
-					|| g_sceneSprites.bodyBlocksPath(seat, seat, robot.collisionRadius, &robot)) continue;
-				g_companion.cabinSide = sign;
-				robot.x = seat.first;
-				robot.y = seat.second;
-				return true;
-			}
-		}
-		if (lift && lift->blocks(player, player, 0)) {
-			if (const auto spot = liftWaitingSpot(robot, *lift)) {
-				robot.x = spot->first;
-				robot.y = spot->second;
-				return true;
-			}
-		}
-		// Prefer the authored seat in the ship. Elevator arrivals and restores
-		// can put the companion at the player's coordinates.
-		if (!free({ robot.x, robot.y })) {
-			const auto cell = theWorldMap->getCellDx();
-			for (double radius : { 0.48, 0.75, 1.0 }) {
-				for (int i = 0; i < 16; ++i) {
-					const auto angle = i * kPi / 8;
-					WorldMap::Point2d p{ player.first + radius * cell * std::cos(angle),
-						player.second + radius * cell * std::sin(angle) };
-					if (!free(p) || theWorldMap->blocksMovement(player, p, robot.collisionRadius)) continue;
-					robot.x = p.first;
-					robot.y = p.second;
-					return true;
-				}
-			}
-			return false;
-		}
-		return true;
-	}
-
-	// An enemy that can reach the player from close by.
-	std::optional<WorldMap::Point2d> nearbyThreat(WorldMap::Point2d player)
-	{
-		for (const auto& actor : g_combat.actors) {
-			const auto* enemy = g_sceneSprites.get(actor.spriteIndex);
-			if (actor.dead || actor.attackDamage <= 0 || !enemy || !enemy->visible) continue;
-			const WorldMap::Point2d threat{ enemy->x, enemy->y };
-			if (std::hypot(threat.first - player.first, threat.second - player.second) > 2.0 * theWorldMap->getCellDx()
-				|| theWorldMap->blocksAttack(player, threat)) continue;
-			return threat;
-		}
-		return std::nullopt;
-	}
-
-	void updateCompanion(double seconds)
-	{
-		auto& guide = g_companion;
-		if (guide.index == kInvalidSpriteIndex || !g_player || !theWorldMap || g_gameCompleted) return;
-		auto* robot = g_sceneSprites.get(guide.index);
-		if (!robot) return;
-		const auto player = g_player->getPosition();
-		if (!robot->visible) {
-			guide.lift = findGuideLift();
-			if (!placeCompanion(*robot, player)) return;
-			robot->visible = true;
-			guide.cooldown = 0;
-			guide.label.clear();
-			guide.yield = GuideYield(theWorldMap->getCellDx());
-		}
-		guide.yield.observe(player, seconds);
-		const WorldMap::Point2d here{ robot->x, robot->y };
-		const auto cell = theWorldMap->getCellDx();
-		const auto distance = [](auto a, auto b) { return std::hypot(a.first - b.first, a.second - b.second); };
-		// Once the player has entered, follow along the side, then wait for
-		// them to leave first. The ordinary route reserves the entire doorway.
-		const auto* cabin = guide.lift ? &*guide.lift : nullptr;
-		const bool aboard = cabin && cabin->contains(player);
-		if (aboard && !guide.cabinSide) {
-			guide.cabinSide = cabin->boardingSide(player, here);
-			guide.cooldown = 0;
-		}
-		if (!aboard && guide.cabinSide && (!cabin || !cabin->blocks(here, here, robot->collisionRadius))) {
-			guide.cabinSide = 0;
-			guide.cooldown = 0;
-		}
-		guide.speechDelay -= seconds;
-		guide.cooldown -= seconds;
-		const bool refreshRoute = guide.cooldown <= 0.0;
-		if (refreshRoute) {
-			guide.cooldown = 0.25;
-			const auto goal = guideTarget();
-			if (!goal) {
-				guide.label.clear();
-				guide.route.clear();
-				guide.next = here;
-				return;
-			}
-			const bool changed = goal->label != guide.label;
-			if (changed) {
-				guide.label = goal->label;
-				guideSays(goal->message);
-			}
-			else {
-				offerGuideTip();
-			}
-			if (changed || distance(guide.lastPlayer, player) > 0.12 * cell) {
-				guide.lastPlayer = player;
-				guide.route = guideRoute(*theWorldMap, player, goal->position);
-				guide.turn = guide.route.empty() ? std::nullopt : std::optional{ guide.route.front() };
-			}
-			// Lead by at most a few steps. Rejoin the player if they take a detour.
-			auto lead = player;
-			if (guide.turn && distance(here, player) < 2.5 * cell) {
-				// Go past the next turn when the player can still see the guide there.
-				auto from = player;
-				auto left = 1.4 * cell;
-				WorldMap::Point2d across{};
-				for (const auto& corner : guide.route) {
-					const auto length = distance(from, corner);
-					if (length <= 0) continue;
-					const auto fraction = (std::min)(1.0, left / length);
-					const WorldMap::Point2d ahead{ from.first + fraction * (corner.first - from.first),
-						from.second + fraction * (corner.second - from.second) };
-					if (from != player && theWorldMap->blocksLineOfSight(player, ahead)) break;
-					lead = ahead;
-					across = { -(corner.second - from.second) / length, (corner.first - from.first) / length };
-					from = corner;
-					left -= length;
-					if (left <= 0) break;
-				}
-				// Walk along one side, so the way ahead stays free.
-				const auto side = (here.first - lead.first) * across.first + (here.second - lead.second) * across.second < 0 ? -1.0 : 1.0;
-				for (const double sign : { side, -side }) {
-					const WorldMap::Point2d lane{ lead.first + sign * 0.22 * cell * across.first, lead.second + sign * 0.22 * cell * across.second };
-					if (!guidePositionFree(*robot, lane) || theWorldMap->blocksMovement(lead, lane,
-						robot->collisionRadius, WorldMap::DoorPolicy::GuidePlan)) continue;
-					lead = lane;
-					break;
-				}
-			}
-			// The HUD still points into the cabin. Only the robot waits outside.
-			const auto* lift = guide.lift ? &*guide.lift : nullptr;
-			const bool approachingLift = lift && goal->position == lift->center
-				&& distance(player, lift->center) < 2.8 * cell;
-			if (!goal->waitForPickup && !approachingLift && distance(lead, goal->position) < 0.4 * cell) {
-				const auto heading = std::atan2(lead.second - player.second, lead.first - player.first);
-				for (double offset : { kPi / 2, -kPi / 2, 0.0, kPi }) {
-					const WorldMap::Point2d side{ goal->position.first + 0.42 * cell * std::cos(heading + offset),
-						goal->position.second + 0.42 * cell * std::sin(heading + offset) };
-					if (theWorldMap->blocksMovement(goal->position, side, robot->collisionRadius)
-						|| g_sceneSprites.bodyBlocksPath(side, side, robot->collisionRadius, robot)) continue;
-					lead = side;
-					break;
-				}
-			}
-			if (guide.cabinSide) {
-				guide.next = here; // The boarding waypoints below replace ordinary routing.
-			}
-			else if (goal->waitForPickup) {
-				guide.next = here; // Leave the weapon visible on the cabin floor.
-			}
-			else {
-				// Yield the lane to approaching enemies. The guide is never a combat target.
-				if (const auto threat = nearbyThreat(player)) {
-					const auto heading = std::atan2(threat->second - player.second, threat->first - player.first);
-					const auto lateral = (here.second - player.second) * std::cos(heading)
-						- (here.first - player.first) * std::sin(heading);
-					const auto side = lateral < 0 ? -1.0 : 1.0;
-					for (double sign : { side, -side }) {
-						const WorldMap::Point2d perch{ player.first - sign * 0.52 * cell * std::sin(heading),
-							player.second + sign * 0.52 * cell * std::cos(heading) };
-						if (theWorldMap->blocksMovement(player, perch, robot->collisionRadius)
-							|| g_sceneSprites.bodyBlocksPath(here, perch, robot->collisionRadius, robot)) continue;
-						lead = perch;
-						break;
-					}
-				}
-				if (lift && (approachingLift || lift->blocks(lead, lead, robot->collisionRadius))) {
-					lead = liftWaitingSpot(*robot, *lift).value_or(here);
-				}
-				// A player waypoint near a jamb may be outside the guide's narrower lane.
-				if (!guidePositionFree(*robot, lead)) {
-					const auto original = lead;
-					lead = here;
-					for (double step : { 0.15, 0.3, 0.45 }) {
-						for (int i = 0; i < 8; ++i) {
-							const auto angle = i * kPi / 4;
-							const WorldMap::Point2d p{ original.first + cell * step * std::cos(angle),
-								original.second + cell * step * std::sin(angle) };
-							if (!guidePositionFree(*robot, p)) continue;
-							lead = p;
-							break;
-						}
-						if (lead != here) break;
-					}
-				}
-				// Do not squeeze in beside a player who stands at the destination.
-				if (guide.yield.inTheWay(lead, robot->collisionRadius) && distance(here, player) < 1.3 * cell
-					&& !guide.yield.inTheWay(here, robot->collisionRadius)) lead = here;
-				guide.behind = distance(here, lead);
-				const auto path = guideRoute(*theWorldMap, here, lead, robot->collisionRadius, lift);
-				guide.next = path.empty() ? here : path.front();
-			}
-		}
-		if (cabin && guide.cabinSide) {
-			const auto lane = GuideLift::laneOffset * guide.cabinSide;
-			const auto forward = cabin->forward(here);
-			if (aboard) {
-				if (forward > 1.65 || std::abs(cabin->side(here)) > 1.4) {
-					if (refreshRoute) {
-						const auto route = guideRoute(*theWorldMap, here, cabin->outside(1.0, lane));
-						guide.next = route.empty() ? here : route.front();
-					}
-				}
-				else if (forward > 0.85 && std::abs(cabin->side(here) - lane) > 0.05) {
-					guide.next = cabin->outside(0.9, lane);
-				}
-				else {
-					// Any corner will do. Change it when the player needs the space.
-					auto best = guide.yield.clearance(cabin->seat(guide.cabinSide, guide.cabinDepth)) + 0.05 * cell;
-					for (const double side : { guide.cabinSide, -guide.cabinSide }) {
-						for (const double depth : { GuideLift::seatDepth, -GuideLift::seatDepth }) {
-							const auto corner = cabin->seat(side, depth);
-							const auto room = guide.yield.clearance(corner);
-							if (room <= best || theWorldMap->blocksMovement(corner, corner, robot->collisionRadius)) continue;
-							best = room;
-							guide.cabinSide = side;
-							guide.cabinDepth = depth;
-						}
-					}
-					guide.next = cabin->seat(guide.cabinSide, guide.cabinDepth);
-				}
-			}
-			else if (forward < 0.88) {
-				guide.next = cabin->outside(0.95, lane);
-			}
-			else if (const auto spot = liftWaitingSpot(*robot, *cabin)) {
-				guide.next = *spot;
-			}
-			else guide.next = cabin->outside(1.45, lane);
-		}
-		const auto radius = robot->collisionRadius;
-		const bool inLiftLane = guide.lift && guide.lift->blocks(here, here, radius);
-		const auto bodyBetween = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
-			return g_sceneSprites.bodyBlocksPath(from, to, radius, robot, false);
-		};
-		const auto wallBetween = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
-			if (theWorldMap->blocksMovement(from, to, radius)) return true;
-			return !guide.cabinSide && ((guide.lift && !inLiftLane && guide.lift->blocks(from, to, radius))
-				|| theWorldMap->blocksMovement(from, to, radius, WorldMap::DoorPolicy::GuideStep));
-		};
-		const auto open = [&](WorldMap::Point2d from, WorldMap::Point2d to) {
-			return !wallBetween(from, to) && !bodyBetween(from, to);
-		};
-
-		// Step back or aside when the player walks up to the guide.
-		auto next = guide.next;
-		guide.hold -= seconds;
-		if (guide.cabinSide) guide.aside.reset();
-		else {
-			const auto arrived = [&] { return distance(here, *guide.aside) < 0.035 * cell; };
-			if (guide.yield.inTheWay(here, radius)) {
-				// Finish a step that still helps, instead of hesitating in front of a player who turns.
-				if (!guide.aside || arrived() || !open(here, *guide.aside)
-					|| guide.yield.clearance(*guide.aside) < guide.yield.clearance(here) + 0.1 * cell) {
-					guide.aside = guide.yield.retreat(here, open);
-				}
-				// Wait for a player who stands still. Overtake one who walks on.
-				guide.hold = guide.yield.playerSpeed() > 0.8 * cell ? 0.2 : 0.8;
-			}
-			else if (guide.aside && (arrived() || !open(here, *guide.aside))) guide.aside.reset();
-			if (guide.aside) next = *guide.aside;
-			else if (guide.hold > 0 && distance(here, player) < 0.9 * cell) next = here;
-		}
-
-		const auto remaining = distance(here, next);
-		const bool walking = remaining > 0.035 * cell;
-		// The next turn of a longer way. Do not stop there until the regular refresh.
-		if (!walking && !guide.aside && guide.hold <= 0 && guide.behind > 0.1 * cell && guide.cooldown < 0.17) guide.cooldown = 0;
-		const auto facing = walking && !guide.aside ? next : player;
-		robot->facingRadians = std::atan2(facing.second - here.second, facing.first - here.first);
-		robot->setAnimationOrFallback(walking ? "walk" : "idle", "idle");
-		if (!walking) return;
-
-		// Faster than the player, also when they run.
-		const auto speed = std::clamp((std::max)(3.0 * guide.behind,
-			1.3 * guide.yield.playerSpeed() + (guide.aside ? 1.5 * cell : 0.0)), 2.5 * cell, 7.0 * cell);
-		const auto length = (std::min)(remaining, seconds * speed);
-		const auto heading = std::atan2(next.second - here.second, next.first - here.first);
-		const auto toward = [&](double turn) {
-			return WorldMap::Point2d{ here.first + length * std::cos(heading + turn), here.second + length * std::sin(heading + turn) };
-		};
-		const auto crowds = [&](WorldMap::Point2d to) {
-			return !guide.aside && !guide.cabinSide && guide.yield.inTheWay(to, radius)
-				&& guide.yield.clearance(to) < guide.yield.clearance(here);
-		};
-		const auto step = [&](double turn) {
-			const auto to = toward(turn);
-			if (!open(here, to) || crowds(to)) return false;
-			robot->x = to.first;
-			robot->y = to.second;
-			return true;
-		};
-		if (step(0)) {
-			guide.stuckSeconds = 0;
-			return;
-		}
-		// Wait at a closed door. Only go around the player and moving bodies.
-		if (!bodyBetween(here, toward(0)) && !crowds(toward(0))) return;
-		for (const double turn : { kPi / 6, kPi / 3, kPi / 2 }) {
-			if (step(guide.detour * turn)) return;
-		}
-		guide.stuckSeconds += seconds;
-		if (guide.stuckSeconds > 0.5) {
-			guide.stuckSeconds = 0;
-			guide.detour = -guide.detour;
-		}
-	}
-
-	// The map opens above the guide once a computer has unlocked it.
-	void updateGuideProjection(double seconds)
-	{
-		auto& projection = g_guideProjection;
-		auto& picture = projection.picture;
-		const auto* robot = g_sceneSprites.get(g_companion.index);
-		if (!robot || !g_player || !theWorldMap) {
-			picture = {};
-			return;
-		}
-		const auto cell = static_cast<double>(theWorldMap->getCellDx());
-		const auto player = g_player->getPosition();
-		const WorldMap::Point2d here{ robot->x, robot->y };
-		const auto dx = here.first - player.first, dy = here.second - player.second;
-		const auto away = std::hypot(dx, dy) / cell;
-		const bool shows = projection.wanted && g_openGLRenderer && g_playerKit.mapUnlocked && robot->visible && g_playerLife.alive()
-			&& !g_gameCompleted && !g_lifts.ride() && away > 0.25 && away < 3.5
-			&& !theWorldMap->blocksLineOfSight(player, here) && !nearbyThreat(player);
-		// A corner or a step aside does not make it flicker.
-		projection.steadySeconds = std::clamp(projection.steadySeconds + (shows ? seconds : -seconds), 0.0, 0.5);
-		const bool opening = shows ? projection.steadySeconds > 0.2 : projection.wanted && projection.steadySeconds > 0;
-		picture.opacity = std::clamp(picture.opacity + (opening ? 3.0 : -5.0) * seconds, 0.0, 1.0);
-		if (picture.opacity <= 0) {
-			picture.image = nullptr;
-			projection.repaint = 0;
-			return;
-		}
-
-		const auto heading = rayToRadians(*g_player, g_player->getAlpha() + g_player->degHalfVisual());
-		const WorldMap::Point2d right{ -std::sin(heading), std::cos(heading) };
-		// Smaller when it is close. It opens upward from the lens.
-		const auto width = std::clamp(0.4 * away, 0.2, 0.5) * cell * (0.3 + 0.7 * picture.opacity);
-		// Beside a wall, the picture moves toward the middle of the room.
-		const auto fits = [&](double shift) {
-			for (const double edge : { -0.5, 0.5 }) {
-				const auto offset = shift * cell + edge * width;
-				if (theWorldMap->blocksMovement(here, { here.first + offset * right.first, here.second + offset * right.second }, 0.02 * cell))
-					return false;
-			}
-			return true;
-		};
-		double shift = 0;
-		for (const double candidate : { 0.0, 0.07, -0.07, 0.14, -0.14, 0.2, -0.2 }) {
-			if (!fits(candidate)) continue;
-			shift = candidate;
-			break;
-		}
-		projection.shift += (shift - projection.shift) * (std::min)(1.0, 8 * seconds);
-		picture.x = here.first + projection.shift * cell * right.first;
-		picture.y = here.second + projection.shift * cell * right.second;
-		picture.width = width;
-		picture.height = width * kHologramHeight / kHologramWidth;
-		picture.bottom = theWorldMap->groundHeightAt(here.first, here.second) + robot->verticalOffset + 0.8 * robot->scale;
-
-		const auto angle = std::remainder(std::atan2(dy, dx) - heading, 2 * kPi);
-		projection.lookedAway = std::abs(angle) < 0.5 ? 0 : projection.lookedAway + seconds;
-
-		projection.clock += seconds;
-		projection.repaint -= seconds;
-		if (projection.repaint <= 0) {
-			projection.repaint = 1.0 / 20;
-			paintMapHologram(projection.image, currentMinimapView(), g_companion.route, projection.clock);
-		}
-		picture.image = &projection.image;
+		return { *g_player, *theWorldMap, g_sceneSprites, g_combat, g_playerLife, g_playerKit, g_arsenal,
+			g_mission, g_lifts, g_activeLayerId,
+			g_openGLRenderer && !g_gameCompleted, // Can project.
+			g_actorSounds.speechSecondsRemaining > 0 }; // Talking.
 	}
 
 	void toggleGuideProjection()
 	{
-		if (!g_openGLRenderer || g_companion.index == kInvalidSpriteIndex || !g_playerLife.alive() || g_gameCompleted) return;
-		if (!g_playerKit.mapUnlocked) {
-			pushEventMessage("Find a computer to unlock the map");
-			return;
-		}
-		g_guideProjection.wanted = !g_guideProjection.wanted;
-		g_guideTips.hologram = true;
-	}
-
-	// The corner map returns while the player fights or looks elsewhere.
-	bool mapIsProjected()
-	{
-		const auto& picture = g_guideProjection.picture;
-		return picture.image && picture.opacity > 0.5 && g_guideProjection.lookedAway < 0.25;
-	}
-
-	std::string guideDirection()
-	{
-		if (!g_companion.turn) return "Route blocked";
-		const auto [x, y] = g_player->getPosition();
-		const auto [tx, ty] = *g_companion.turn;
-		if (std::hypot(tx - x, ty - y) < 0.32 * theWorldMap->getCellDx()) return "Here";
-		const auto heading = rayToRadians(*g_player, normalizeRay(g_player->getAlpha() + g_player->degHalfVisual(), *g_player));
-		const auto angle = std::remainder(std::atan2(ty - y, tx - x) - heading, 2 * std::numbers::pi);
-		if (std::abs(angle) > 2.5) return "Turn around";
-		if (std::abs(angle) < 0.35) return "Straight ahead";
-		return angle > 0 ? "Turn right" : "Turn left";
-	}
-
-	void drawCompletionSummaryPanel(HDC hdc, const RECT& viewport) noexcept
-	{
-		const auto& summary = g_completionSummary;
-		const auto viewportWidth = static_cast<int>(viewport.right - viewport.left);
-		const auto viewportHeight = static_cast<int>(viewport.bottom - viewport.top);
-		if (!hdc || !summary.active || viewportWidth < 360 || viewportHeight < 360) {
-			return;
-		}
-
-		static FontHandle titleFont(CreateFontA(
-			-30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-			ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-			CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-		static FontHandle bodyFont(CreateFontA(
-			-19, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-			ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-			CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas"));
-		const auto panelWidth = (std::min)(680, viewportWidth - 40);
-		const auto desiredHeight = summary.countingComplete ? 650 : 430;
-		const auto panelHeight = (std::min)(desiredHeight, viewportHeight - 30);
-		RECT panel{
-			viewport.left + (viewportWidth - panelWidth) / 2,
-			viewport.top + (viewportHeight - panelHeight) / 2,
-			viewport.left + (viewportWidth + panelWidth) / 2,
-			viewport.top + (viewportHeight + panelHeight) / 2
-		};
-		fillRect(hdc, panel, RGB(12, 16, 22));
-		PenHandle borderPen(CreatePen(PS_SOLID, 2, RGB(205, 162, 58)));
-		if (borderPen) {
-			SelectObjectScope penSelect(hdc, borderPen.get());
-			SelectObjectScope nullBrushSelect(hdc, GetStockObject(NULL_BRUSH));
-			Rectangle(hdc, panel.left, panel.top, panel.right, panel.bottom);
-		}
-
-		{
-			SelectObjectScope titleSelect(hdc, titleFont.get());
-			const std::string title = "MISSION COMPLETE";
-			SIZE titleSize{};
-			GetTextExtentPoint32A(hdc, title.c_str(), static_cast<int>(title.size()), &titleSize);
-			drawTextLine(hdc, panel.left + (panelWidth - titleSize.cx) / 2,
-				panel.top + 18, title, RGB(255, 220, 88));
-		}
-
-		SelectObjectScope bodySelect(hdc, bodyFont.get());
-		auto y = panel.top + 68;
-		const auto x = panel.left + 34;
-		auto line = [&](const std::string& label, COLORREF color = RGB(225, 230, 235)) {
-			drawTextLine(hdc, x, y, label, color);
-			y += 28;
-		};
-		line("TIME                 " + formatCompletionTime(summary.completionSeconds));
-		line("ENEMIES DEFEATED     " + std::to_string(summary.displayedEnemies)
-			+ "/" + std::to_string(summary.stats.totalEnemies)
-			+ "   +" + std::to_string(summary.displayedEnemies * 500));
-		line("ITEMS                " + std::to_string(summary.displayedItems)
-			+ "/" + std::to_string(summary.stats.totalItems)
-			+ "   +" + std::to_string(summary.displayedItems * 100));
-		line("PROPERTY DESTROYED   " + std::to_string(summary.displayedDestroyedProps)
-			+ "/" + std::to_string(summary.stats.totalDestructibleProps)
-			+ "   -" + std::to_string(summary.displayedDestroyedProps * 150),
-			RGB(240, 155, 130));
-		line("TIME BONUS                   +" + std::to_string(summary.timeBonus));
-		line("MISSION BONUS                +5000");
-		line("TOTAL SCORE                  " + std::to_string(summary.displayedScore), RGB(255, 220, 88));
-
-		if (!summary.countingComplete) {
-			return;
-		}
-
-		y += 8;
-		line("TOP FIVE", RGB(140, 205, 255));
-		if (summary.leaderboard.empty()) {
-			line("No completed missions recorded", RGB(140, 148, 160));
+		if (!g_openGLRenderer || !g_guide.present() || !g_playerLife.alive() || g_gameCompleted) return;
+		if (g_playerKit.mapUnlocked) {
+			g_guide.toggleProjection();
 		}
 		else {
-			for (size_t index = 0; index < summary.leaderboard.size(); ++index) {
-				const auto& entry = summary.leaderboard[index];
-				line(std::to_string(index + 1) + ". " + entry.name
-					+ "   " + std::to_string(entry.score)
-					+ "   " + formatCompletionTime(entry.completionSeconds));
-			}
-		}
-
-		if (summary.enteringName) {
-			line("TOP FIVE - ENTER NAME: " + summary.playerName + "_", RGB(150, 230, 150));
-			line("ENTER: SAVE   ESC: USE PLAYER", RGB(150, 158, 170));
-		}
-		else if (summary.awaitingRestart) {
-			line("START A NEW MISSION?   Y: YES   N: NO", RGB(150, 230, 150));
+			pushEventMessage("Find a computer to unlock the map");
 		}
 	}
 
@@ -2766,10 +1802,10 @@ namespace {
 			std::snprintf(text, sizeof(text), "FPS %.0f  (%.2f ms)", g_frameStats.fps, g_frameStats.frameMs);
 			performance = text;
 		}
-		const bool guided = !g_companion.label.empty();
+		const bool guided = !g_guide.label().empty();
 		return {
 			.minimap = currentMinimapView(),
-			.mapProjected = mapIsProjected(),
+			.mapProjected = g_guide.mapIsProjected(),
 			.life = g_playerLife,
 			.arsenal = g_arsenal,
 			.events = g_eventLog,
@@ -2777,8 +1813,8 @@ namespace {
 			.keyImage = keyHudTextureForId,
 			.portrait = currentPortrait(),
 			.clock = g_virtualClock.text(),
-			.objective = guided ? g_companion.label : g_mission.objective(g_playerKit, g_lifts),
-			.guide = guided ? "Guide  |  " + guideDirection() : std::string(),
+			.objective = guided ? g_guide.label() : g_mission.objective(g_playerKit, g_lifts),
+			.guide = guided ? "Guide  |  " + g_guide.direction(*g_player, *theWorldMap) : std::string(),
 			.performance = performance
 		};
 	}
@@ -2853,7 +1889,8 @@ namespace {
 		}
 
 		if (g_gameCompleted) {
-			drawCompletionSummaryPanel(hdc, viewport);
+			GdiHudCanvas canvas(hdc);
+			g_missionSummary.draw(canvas, toHudRect(viewport));
 		}
 		else if (g_playerLife.gameOver || !g_playerLife.alive()) {
 			GdiHudCanvas canvas(hdc);
@@ -3258,18 +2295,6 @@ static void ToggleFullscreen(HWND window)
 
 namespace {
 
-	int playerAlphaForFacingDegrees(const Player& player, double facingDegrees)
-	{
-		auto normalized = std::fmod(facingDegrees, 360.0);
-		if (normalized < 0.0) {
-			normalized += 360.0;
-		}
-
-		const auto facingRay = static_cast<int>(
-			std::round(normalized * static_cast<double>(player.deg360()) / 360.0));
-		return facingRay - player.degHalfVisual();
-	}
-
 	void loadWorldRules(
 		const std::string& worldPath, const nlohmann::json& document)
 	{
@@ -3312,11 +2337,10 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	bool preservePlayerStats = false)
 {
 	g_combat.clear();
-	g_companion = {};
-	g_guideProjection.picture = {};
+	g_guide.enterLevel();
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
-		g_guideTips = {};
+		g_guide.forgetTips();
 		g_playerKit.forgetMap();
 		g_hudImages.forgetKeys();
 	}
@@ -3381,13 +2405,13 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		camera->setPos(make_pair<int, int>(
 			static_cast<int>(playerStart.first * worldMap->getCellDx()),
 			static_cast<int>(playerStart.second * worldMap->getCellDy())));
-		camera->setAlpha(playerAlphaForFacingDegrees(*camera, worldMap->getPlayerFacingDegrees()));
+		camera->faceDegrees(worldMap->getPlayerFacingDegrees());
 	}
 
 	if (!preservePlayerStats) {
 		g_playerLife.restart();
 		g_missionElapsedSeconds = 0.0;
-		g_completionSummary = {};
+		g_missionSummary = {};
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
 		g_savePoints.reset();
@@ -3493,21 +2517,10 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		for (const auto& instance : scene->spriteInstances) {
 			const auto spriteIndex = g_combat.spawn(
 				instance, looks, *worldMap, sceneSprites, CELL_SIZE, worldPath, g_activeLayerId);
-			if (!spriteIndex || instance.name != "mission_guide" || instance.spriteSet != "guide_robot"
-				|| isActorInstance(instance)) {
-				continue;
+			if (spriteIndex && Guide::isGuide(instance)) {
+				Guide::prepare(*sceneSprites.get(*spriteIndex), playerStartOverride, CELL_SIZE);
+				g_guide.enterLevel(*spriteIndex);
 			}
-
-			auto& guide = *sceneSprites.get(*spriteIndex);
-			g_companion.index = *spriteIndex;
-			guide.visible = false; // The crew disembarks after the landing sequence.
-			if (playerStartOverride) {
-				guide.x = playerStartOverride->xCell * CELL_SIZE;
-				guide.y = playerStartOverride->yCell * CELL_SIZE;
-			}
-			guide.followsGround = true;
-			guide.solidBody = true;
-			if (guide.collisionRadius <= 0) guide.collisionRadius = guide.scale * 0.43;
 		}
 
 		reportLoading(0.92, "Loading weapons");
@@ -3541,8 +2554,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	setBackgroundMusicFromScene(scene, worldDir.empty() ? projectDir : worldDir);
 	g_hudImages.loadPortraits(worldDir.empty() ? projectDir : worldDir, loadHudImage);
 	g_worldFormatVersion = loadResult.version;
-	g_footstepDistance = kInitialFootstepDistance;
-	g_footstepVariant = 0;
+	g_footsteps.reset();
 	g_bundledFootstepDir = directoryOf(findBundledDemoFile("effects/footsteps/step-stone-1.ogg"));
 
 	return true;
@@ -3564,7 +2576,7 @@ bool LoadDefaultWorldIntoEngine()
 static void cancelLandingIntro() noexcept
 {
 	if (g_landingIntro) {
-		g_landingIntro->audioStop.request_stop();
+		g_landingIntro->silence();
 		g_landingIntro.reset();
 	}
 }
@@ -3682,49 +2694,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	}
 	cancelLandingIntro();
 	if (loadingDifferentProject && g_openGLRenderer) {
-		const auto asset = readJsonString(worldDocument, "landingIntroModel", {});
-		const auto& models = theWorldMap->getModels();
-		const auto model = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
-			return !asset.empty() && entry.mesh->assetName == asset;
-		});
-		if (model != models.end()) {
-			g_landingIntro = LandingIntro{ *g_player, static_cast<std::size_t>(model - models.begin()) };
-			auto& intro = *g_landingIntro;
-			intro.dropshipAudio = asset == kDropshipAsset;
-			intro.camera.setCenterProj(1.05);
-			const auto config = worldDocument.find("landingIntroRamp");
-			if (config != worldDocument.end() && config->is_object()) {
-				const auto rampName = readJsonString(*config, "asset", {});
-				const auto ramp = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
-					return !rampName.empty() && entry.mesh->assetName == rampName;
-				});
-				const auto hinge = config->find("hinge");
-				if (ramp != models.end() && ramp != model && hinge != config->end() && hinge->is_object()) {
-					const auto height = readJsonDouble(*hinge, "heightFraction", -1.0);
-					const auto forward = readJsonDouble(*hinge, "forwardFraction", 0.0);
-					const auto degrees = readJsonDouble(*hinge, "closedDegrees", 0.0);
-					if (height >= 0.0 && height <= 1.0 && std::isfinite(forward) && degrees > 0.0 && degrees <= 180.0) {
-						const auto yaw = std::remainder(ramp->yawDegrees, 360.0) * std::numbers::pi / 180.0;
-						const auto distance = forward * ramp->height;
-						const auto ground = theWorldMap->modelBaseHeight(*ramp);
-						intro.ramp = LandingRamp{ static_cast<std::size_t>(ramp - models.begin()), {
-							static_cast<float>(ramp->x - std::sin(yaw) * distance),
-							static_cast<float>(ground + height * ramp->height),
-							static_cast<float>(ramp->y + std::cos(yaw) * distance) },
-							static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)),
-							static_cast<float>(degrees * std::numbers::pi / 180.0) };
-					}
-				}
-				if (const auto camera = config->find("camera"); camera != config->end() && camera->is_object()) {
-					const auto start = readPlayerStart(*camera, {});
-					if (start.xCell >= 0.0 && start.xCell < theWorldMap->getColCount()
-						&& start.yCell >= 0.0 && start.yCell < theWorldMap->getRowCount()) {
-						intro.camera.setPos({ start.xCell * theWorldMap->getCellDx(), start.yCell * theWorldMap->getCellDy() });
-						intro.camera.setAlpha(playerAlphaForFacingDegrees(intro.camera, start.facingDegrees));
-					}
-				}
-			}
-		}
+		g_landingIntro = LandingIntro::create(worldDocument, *theWorldMap, *g_player);
 	}
 
 	g_projectAssets = std::move(assets);
@@ -3740,7 +2710,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 static void finishLandingIntro()
 {
-	const bool disembark = g_landingIntro->ramp.has_value();
+	const bool disembark = g_landingIntro->hasRamp();
 	cancelLandingIntro();
 	if (disembark) {
 		pushEventMessage("Use the rear ramp to reach the rooftop.");
@@ -3749,23 +2719,7 @@ static void finishLandingIntro()
 
 static void updateLandingIntro(double deltaSeconds)
 {
-	auto& intro = *g_landingIntro;
-	const auto previous = intro.elapsed;
-	intro.elapsed += deltaSeconds;
-	if (intro.dropshipAudio) {
-		const auto stop = intro.audioStop.get_token();
-		if (previous == 0.0) {
-			playWorldSoundEffect("effects/dropship/engine-descent.wav", 68, stop);
-		}
-		if (previous < kLandingDescentSeconds && intro.elapsed >= kLandingDescentSeconds) {
-			playWorldSoundEffect("effects/dropship/touchdown.ogg", 83, stop);
-		}
-		if (intro.ramp && previous < kRampOpeningStart && intro.elapsed >= kRampOpeningStart) {
-			playWorldSoundEffect("effects/dropship/hatch-opening.ogg", 67, stop);
-		}
-	}
-	const auto duration = intro.ramp ? kRampIntroSeconds : 6.5;
-	if (intro.elapsed >= duration) {
+	if (!g_landingIntro->advance(deltaSeconds, playWorldSoundEffect)) {
 		finishLandingIntro();
 	}
 }
@@ -3826,8 +2780,7 @@ void ToggleSoundEffects()
 {
 	g_soundEffectsEnabled = !g_soundEffectsEnabled;
 	if (!g_soundEffectsEnabled && g_landingIntro) {
-		g_landingIntro->audioStop.request_stop();
-		g_landingIntro->audioStop = std::stop_source{};
+		g_landingIntro->silence();
 	}
 	updateBackgroundMusicMenu();
 }
@@ -4273,10 +3226,8 @@ void UpdateLayerTransition(double deltaSeconds)
 	}
 
 	// Give the guide time to clear the threshold even on immediate floor selection.
-	const auto* robot = g_companion.lift ? g_sceneSprites.get(g_companion.index) : nullptr;
-	const auto guideBoarding = robot && robot->visible
-		&& !g_companion.lift->readyToDepart({ robot->x, robot->y });
-	const auto update = g_lifts.update(g_activeLayerId, *g_player, *theWorldMap, deltaSeconds, guideBoarding);
+	const auto update = g_lifts.update(g_activeLayerId, *g_player, *theWorldMap, deltaSeconds,
+		g_guide.boarding(g_sceneSprites));
 	if (update.panelOpened) {
 		pushEventMessage("Choose destination");
 	}
@@ -4286,14 +3237,14 @@ void UpdateLayerTransition(double deltaSeconds)
 
 	const auto& arrival = *update.arrival;
 	const auto* start = arrival.hasTargetPlayerStart ? &arrival.targetPlayerStart : nullptr;
-	const auto cabinSide = g_companion.cabinSide;
+	const auto cabinSide = g_guide.cabinSide();
 	g_activeLayerId = arrival.toLayer;
 	if (!SwitchToActiveLayer(start, true)) {
 		return;
 	}
 	g_lifts.arrive(arrival, *theWorldMap);
 	if (start != nullptr) {
-		g_companion.cabinSide = cabinSide;
+		g_guide.setCabinSide(cabinSide);
 		playDoorOpeningEffectAt(
 			static_cast<int>(std::floor(start->yCell)),
 			static_cast<int>(std::floor(start->xCell)));
@@ -4310,6 +3261,12 @@ ActorScene currentActorScene()
 	return { *g_player, *theWorldMap, g_sceneSprites };
 }
 
+static void guideSays(const std::string& message)
+{
+	pushEventMessage(message, SpeechSource::Guide);
+	if (g_guideSpeechEnabled) g_actorSounds.speechSecondsRemaining = 5.0;
+}
+
 static
 void UpdateActors(double deltaSeconds)
 {
@@ -4318,8 +3275,8 @@ void UpdateActors(double deltaSeconds)
 	}
 
 	auto actorPositions = g_combat.actorPositions(g_sceneSprites);
-	if (const auto* robot = g_sceneSprites.get(g_companion.index); robot && robot->visible) {
-		actorPositions.emplace_back(robot->x, robot->y);
+	if (const auto guide = g_guide.position(g_sceneSprites)) {
+		actorPositions.push_back(*guide);
 	}
 	std::vector<WorldMap::DoorEvent> doorEvents;
 	theWorldMap->advanceDynamicTextures(deltaSeconds);
@@ -4337,8 +3294,8 @@ void UpdateActors(double deltaSeconds)
 	g_sceneSprites.setPlayerBody(g_player->getPosition(),
 		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));
 	updatePlayerPickups();
-	if (g_playerLife.alive()) updateCompanion(deltaSeconds);
-	updateGuideProjection(deltaSeconds);
+	if (g_playerLife.alive() && !g_gameCompleted) g_guide.update(guideScene(), deltaSeconds);
+	g_guide.updateProjection(guideScene(), deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
 	g_playerLife.updateDamageFlash(deltaSeconds);
 	if (g_playerLife.alive()
@@ -4355,7 +3312,9 @@ void UpdateActors(double deltaSeconds)
 		announceWeaponReload();
 	}
 	updateGameCompletionState();
-	updateCompletionSummary(deltaSeconds);
+	if (g_gameCompleted && g_missionSummary.advance(deltaSeconds)) {
+		playWorldSoundEffect(Combat::rangedAttackSound, 38);
+	}
 }
 
 
@@ -4609,34 +3568,14 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
-		std::array<ModelPose, 2> poses{};
-		std::size_t poseCount = 0;
-		if (g_landingIntro) {
-			auto& intro = *g_landingIntro;
-			const auto eased = [](double fraction) {
-				const auto t = std::clamp(fraction, 0.0, 1.0);
-				return t * t * (3.0 - 2.0 * t);
-			};
-			const auto remaining = 1.0 - eased(intro.elapsed / kLandingDescentSeconds);
-			const auto lift = static_cast<float>(2.0 * theWorldMap->getCellDy() * remaining);
-			intro.camera.setSlope(static_cast<int>(std::lround(0.52 * remaining * intro.camera.getYProjRes())));
-			if (lift > 0.0f) {
-				poses[poseCount] = ModelPose{ intro.modelIndex };
-				poses[poseCount++].transform[13] = lift;
-			}
-			if (intro.ramp && intro.elapsed < kRampOpeningStart + kRampOpeningSeconds) {
-				const auto open = eased((intro.elapsed - kRampOpeningStart) / kRampOpeningSeconds);
-				const auto angle = static_cast<float>((1.0 - open) * intro.ramp->closedAngle);
-				poses[poseCount++] = intro.ramp->pose(angle, lift);
-			}
-		}
+		const auto poses = g_landingIntro ? g_landingIntro->pose() : std::span<const ModelPose>{};
 		const RenderSceneView scene{
-			g_landingIntro ? g_landingIntro->camera : *g_player,
+			g_landingIntro ? g_landingIntro->camera() : *g_player,
 			*theWorldMap,
 			g_sceneSprites.all(),
 			g_landingIntro ? nullptr : g_arsenal.active(),
-			std::span(poses).first(poseCount),
-			!g_landingIntro && g_guideProjection.picture.image ? &g_guideProjection.picture : nullptr
+			poses,
+			g_landingIntro ? nullptr : g_guide.hologram()
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.
@@ -4961,20 +3900,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_CHAR:
-		if (g_completionSummary.enteringName) {
-			const auto character = static_cast<unsigned int>(wParam);
-			if (character == '\r') {
-				submitCompletionLeaderboardName();
+		if (g_missionSummary.enteringName()) {
+			if (wParam == '\r') {
+				g_missionSummary.submitName();
 			}
-			else if (character == '\b') {
-				if (!g_completionSummary.playerName.empty()) {
-					g_completionSummary.playerName.pop_back();
-				}
+			else if (wParam == '\b') {
+				g_missionSummary.erase();
 			}
-			else if (character >= 32 && character <= 126
-				&& g_completionSummary.playerName.size() < 16) {
-				g_completionSummary.playerName.push_back(
-					static_cast<char>(character));
+			else if (wParam < 128) {
+				g_missionSummary.type(static_cast<char>(wParam));
 			}
 			return 0L;
 		}
@@ -5003,14 +3937,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			finishLandingIntro();
 			return 0L;
 		}
-		if (g_completionSummary.enteringName && wParam == VK_ESCAPE) {
+		if (g_missionSummary.enteringName() && wParam == VK_ESCAPE) {
 			g_escapeConsumedByOverlay = true;
-			g_completionSummary.playerName = "PLAYER";
-			submitCompletionLeaderboardName();
+			g_missionSummary.skipName();
 			return 0L;
 		}
 
-		if (g_completionSummary.awaitingRestart) {
+		if (g_missionSummary.awaitingRestart()) {
 			if (wParam == 'Y') {
 				RestartGameFromBeginning();
 				return 0L;
@@ -5048,7 +3981,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 		switch (wParam) {
 		case 'M':
-			if ((HIWORD(lParam) & KF_REPEAT) == 0 && !g_completionSummary.enteringName) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0 && !g_missionSummary.enteringName()) {
 				toggleGuideProjection();
 			}
 			return 0L;

@@ -36,8 +36,8 @@ Two companion documents cover the rest. The [README](../../README.md) explains h
 | [`src/engine`](../../src/engine) | `nuRCADEEngine` | World, rules, software renderer, HUD layout |
 | [`src/render`](../../src/render) | part of both support libraries | OpenGL renderer and the interfaces it needs |
 | [`src/win`](../../src/win) | `nuRCADEWinSupport` | Windows graphics, images, audio, speech, capture |
-| [`src/sdl`](../../src/sdl) | `nuRCADESdlSupport` and the Linux player | SDL 3 graphics, images and window |
-| [`src/app`](../../src/app) | Windows player | Window, menus, main loop, guide robot, landing sequence |
+| [`src/sdl`](../../src/sdl) | `nuRCADESdlSupport` and the Linux player | SDL 3 graphics, images, audio and window |
+| [`src/app`](../../src/app) | Windows player | Window, menus and main loop |
 | [`tools/NuRcade.Editor`](../../tools/NuRcade.Editor) | WPF editor | Edits the same world files in C# |
 
 Four small interfaces separate shared code from the platform:
@@ -47,7 +47,7 @@ Four small interfaces separate shared code from the platform:
 | [`OpenGLSurface`](../../src/render/OpenGLSurface.h), the OpenGL context | `WglSurface` | `SdlSurface` |
 | [`loadTextureFromFile`](../../src/render/TextureLoader.h), image files | Windows Imaging Component | stb |
 | [`HudCanvas`](../../src/engine/HudCanvas.h), 2D drawing | `GdiHudCanvas` | `SdlHudCanvas` |
-| [`ActorSounds`](../../src/engine/ActorSounds.h), enemy sounds | Plays through a callback | Silent for now |
+| [`ActorSounds`](../../src/engine/ActorSounds.h), enemy sounds | Callback to `SoundEffectPlayer` | Callback to `SdlAudio` |
 
 The editor shares the file format with the engine, not its code.
 
@@ -67,7 +67,7 @@ Each step follows this order:
 
 The order matters. Doors move before the enemies, so an enemy tests the door as it is now. The shot comes before the enemies act, so a defeated enemy does not attack in the same step.
 
-On Windows the steps are `MovePlayer` and `UpdateActors` in [`nuRCADE.cpp`](../../src/app/nuRCADE.cpp). On Linux they are `Game::advance` in [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp). Both call the same engine classes.
+On Windows the steps are `MovePlayer` and `UpdateActors` in [`nuRCADE.cpp`](../../src/app/nuRCADE.cpp). On Linux they are `Game::advance` in [`Game.cpp`](../../src/sdl/Game.cpp). Both call the same engine classes.
 
 ## 4. Loading a level
 
@@ -255,6 +255,10 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers |
 | [`Lifts`](../../src/engine/Lifts.h) | Floor choice, ride and arrival |
 | [`Mission`](../../src/engine/Mission.h) | Goal, objective text and statistics |
+| [`MissionSummary`](../../src/engine/MissionSummary.h) | Score, best five and the player's name after the goal |
+| [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, what it says, the map it projects |
+| [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship: camera, poses and sounds |
+| [`Footsteps`](../../src/engine/Footsteps.h) | When the player steps and on which material |
 | [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and saved progress |
 
 ### Enemies
@@ -287,7 +291,7 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 
 **Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
 
-**Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. The Windows player mixes and plays the result, together with music and speech.
+**Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. Each player mixes and plays the result together with the music. Both play WAV and Ogg Vorbis files, the only formats used by the demo. Only Windows speaks and plays MP3 files.
 
 **Capture.** [`PlayerCapture`](../../src/win/PlayerCapture.h) copies the 3D image before the HUD is added. F2 saves a PNG, and F3 records a GIF through [`GifWriter`](../../src/engine/GifWriter.h).
 
@@ -299,7 +303,7 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 | `nuRCADEOpenGLPreview` | Draws small test rooms with OpenGL and exports them as images. Windows only, started by hand |
 | `nuRCADEBenchmark` | Speed of the software renderer |
 
-On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level without opening the game window.
+On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level without opening the game window. `--after=seconds` runs the game first.
 
 ## 12. Limits and trade-offs
 
@@ -308,7 +312,7 @@ On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level wit
 - **Only one lamp per level casts shadows,** and moving characters cast none.
 - **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
 - **Checkpoints live in memory.** Closing the player ends the game.
-- **Linux has no sound, menus, guide robot or mission ending yet.**
+- **Linux has no menus, speech, captures or MP3 sound yet.**
 
 ## 13. Where to change things
 

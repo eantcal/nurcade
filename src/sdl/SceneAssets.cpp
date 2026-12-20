@@ -3,6 +3,7 @@
 
 #include "SceneAssets.h"
 
+#include "Guide.h"
 #include "SpriteLooks.h"
 #include "TextureLoader.h"
 #include "WorldJsonLoader.h"
@@ -158,8 +159,7 @@ LoadedScene SceneAssets::load(const std::string& layerId,
         auto& camera = *result.camera;
         const auto [column, row] = map.getPlayerCellPos();
         camera.setPos({ column * map.getCellDx(), row * map.getCellDy() });
-        const auto ray = std::lround(map.getPlayerFacingDegrees() * camera.deg360() / 360.0);
-        camera.setAlpha(static_cast<int>(ray) - camera.degHalfVisual());
+        camera.faceDegrees(map.getPlayerFacingDegrees());
     }
 
     const auto loadTexture = [this](const std::string& file, int width, int height) {
@@ -176,9 +176,9 @@ LoadedScene SceneAssets::load(const std::string& layerId,
     for (const auto& instance : scene.spriteInstances) {
         const auto index = combat.spawn(
             instance, looks, map, result.sprites, kCellSize, m_worldFile, result.layer);
-        if (index && instance.name == "mission_guide" && !isActorInstance(instance)) {
-            // It starts inside the lift and cannot step aside yet.
-            result.sprites.get(*index)->visible = false;
+        if (index && Guide::isGuide(instance)) {
+            Guide::prepare(*result.sprites.get(*index), start ? &*start : nullptr, kCellSize);
+            result.guideSprite = *index;
         }
     }
     arsenal.load(scene, {
@@ -188,6 +188,7 @@ LoadedScene SceneAssets::load(const std::string& layerId,
     });
 
     result.playerStats = scene.playerStats;
+    result.music = scene.backgroundMusic;
     result.lighting = { scene.brightness, std::max(1.0, scene.depthShading) };
     return result;
 }

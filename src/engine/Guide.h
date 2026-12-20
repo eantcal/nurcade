@@ -1,0 +1,131 @@
+// This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
+// Licensed under the MIT License. See COPYING file in the project root.
+
+#pragma once
+
+#include "Combat.h"
+#include "GuideRoute.h"
+#include "GuideYield.h"
+#include "RenderSceneView.h"
+#include "SceneLoader.h"
+#include "Texture.h"
+#include "WorldMap.h"
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+class Arsenal;
+class Lifts;
+class Mission;
+class Player;
+class SpriteCollection;
+struct PlayerKit;
+struct PlayerLife;
+
+// The game as the guide sees it.
+struct GuideScene {
+    const Player& player;
+    const WorldMap& map;
+    SpriteCollection& sprites;
+    const Combat& combat;
+    const PlayerLife& life;
+    const PlayerKit& kit;
+    const Arsenal& arsenal;
+    const Mission& mission;
+    const Lifts& lifts;
+    const std::string& layer;
+    bool canProject = true; // The renderer draws holograms.
+    bool talking = false; // Somebody is speaking. Tips can wait.
+};
+
+// The robot that leads the player to the next objective and projects the floor map.
+class Guide {
+public:
+    explicit Guide(std::function<void(const std::string& message)> say);
+
+    static bool isGuide(const SceneLoader::SpriteInstance& instance) noexcept;
+    // The arrival is the player start of a lift ride. Otherwise the robot starts where the level places it.
+    static void prepare(Sprite& robot, const SceneLoader::PlayerStart* arrival, double cell);
+
+    void enterLevel(std::size_t spriteIndex = kInvalidSpriteIndex); // Invalid on levels without a guide.
+    void forgetTips() { m_tips = {}; } // For a new game.
+
+    bool present() const noexcept { return m_body.index != kInvalidSpriteIndex; }
+    std::size_t spriteIndex() const noexcept { return m_body.index; }
+    std::optional<WorldMap::Point2d> position(const SpriteCollection& sprites) const; // While visible.
+
+    // The lift should wait a moment.
+    bool boarding(const SpriteCollection& sprites) const;
+    // The side of the cabin where it stands. Set it again after a ride.
+    double cabinSide() const noexcept { return m_body.cabinSide; }
+    void setCabinSide(double side) noexcept { m_body.cabinSide = side; }
+
+    // Call it at every simulation step while the player is alive.
+    void update(const GuideScene& scene, double seconds);
+
+    void toggleProjection() noexcept;
+    void updateProjection(const GuideScene& scene, double seconds);
+    const Hologram* hologram() const noexcept { return m_projection.picture.image ? &m_projection.picture : nullptr; }
+    bool mapIsProjected() const noexcept; // The corner map is not needed.
+
+    const std::string& label() const noexcept { return m_body.label; } // The objective. Empty without a guide.
+    std::string direction(const Player& player, const WorldMap& map) const; // Where to turn now.
+
+private:
+    struct Target;
+    struct Tips {
+        bool map = false;
+        bool hologram = false;
+        bool radar = false;
+        bool supplies = false;
+        bool health = false;
+        bool weapons = false;
+    };
+    struct Body {
+        std::optional<GuideLift> lift;
+        double speechDelay = 0;
+        double cabinSide = 0;
+        std::size_t index = kInvalidSpriteIndex;
+        double cooldown = 0;
+        std::string label;
+        WorldMap::Point2d lastPlayer{};
+        WorldMap::Point2d next{};
+        std::optional<WorldMap::Point2d> turn;
+        std::vector<WorldMap::Point2d> route; // From the player to the destination.
+        GuideYield yield;
+        std::optional<WorldMap::Point2d> aside; // Where it steps to let the player pass.
+        double behind = 0; // How far it is from the place where it should lead.
+        double hold = 0; // Stays aside for a moment instead of squeezing past the player.
+        double detour = 1; // The side it takes around the player and other bodies.
+        double stuckSeconds = 0;
+        double cabinDepth = GuideLift::seatDepth;
+    };
+    // The floor map in the air above the guide.
+    struct Projection {
+        bool wanted = false;
+        Texture image;
+        Hologram picture;
+        double clock = 0;
+        double repaint = 0;
+        double steadySeconds = 0;
+        double shift = 0;
+        double lookedAway = 0;
+    };
+
+    std::optional<Target> target(const GuideScene& scene) const;
+    void say(const std::string& message);
+    void offerTip(const GuideScene& scene);
+    std::optional<GuideLift> findLift(const GuideScene& scene) const;
+    bool positionFree(const GuideScene& scene, const Sprite& robot, WorldMap::Point2d p) const;
+    std::optional<WorldMap::Point2d> liftWaitingSpot(
+        const GuideScene& scene, const Sprite& robot, const GuideLift& lift) const;
+    bool place(const GuideScene& scene, Sprite& robot, WorldMap::Point2d player);
+
+    std::function<void(const std::string&)> m_say;
+    Tips m_tips;
+    Body m_body;
+    Projection m_projection;
+};

@@ -15,6 +15,7 @@
 
 #include "MapCell.h"
 
+#include <cmath>
 #include <math.h>
 #include <map>
 #include <vector>
@@ -158,6 +159,13 @@ public:
 
 	void rotate(double rad) noexcept {
 		setAlpha(int(m_alpha + rad));
+	}
+
+	// Looks toward a direction of the map, where 0 is east and 90 is south.
+	void faceDegrees(double degrees) noexcept {
+		const auto turn = std::fmod(degrees, 360.0);
+		setAlpha(static_cast<int>(std::round((turn < 0.0 ? turn + 360.0 : turn)
+			* static_cast<double>(m_deg360) / 360.0)) - m_degVisual2);
 	}
 
 	int getSlope() const noexcept {

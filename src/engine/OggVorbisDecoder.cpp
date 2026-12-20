@@ -9,10 +9,14 @@
 
 #include <cstdlib>
 
+#ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 4244 4267 4996)
+#endif
 #include "../../third_party/stb/stb_vorbis.c"
+#ifdef _MSC_VER
 #pragma warning(pop)
+#endif
 
 bool decodeVorbisFile(
     const std::string& path,

@@ -58,6 +58,6 @@ private:
     void drawImage(const Texture& image, const HudRect& area, bool blend);
 
     SDL_Renderer* m_renderer;
-    std::array<Font, 2> m_fonts;
+    std::array<Font, 4> m_fonts; // By HudFont.
     std::map<std::tuple<const Texture*, int, int>, TextureHandle> m_images; // At the size they are drawn.
 };

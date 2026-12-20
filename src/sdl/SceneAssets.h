@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -29,6 +30,8 @@ struct LoadedScene {
     OpenGLLighting lighting;
     SceneLoader::CombatStats playerStats;
     std::string layer;
+    std::size_t guideSprite = kInvalidSpriteIndex;
+    SceneLoader::BackgroundMusic music;
 };
 
 // Reads the levels of one world file. Images are decoded once and shared between levels.

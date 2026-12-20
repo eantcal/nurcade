@@ -1,0 +1,269 @@
+// The arrival, the steps, the guide and the mission summary.
+#include "Arsenal.h"
+#include "Combat.h"
+#include "Footsteps.h"
+#include "Guide.h"
+#include "LandingIntro.h"
+#include "Lifts.h"
+#include "Mission.h"
+#include "MissionSummary.h"
+#include "Pickups.h"
+#include "Player.h"
+#include "SpriteCollection.h"
+#include "WorldMap.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr double kCell = 64.0;
+constexpr double kStep = 0.05;
+
+struct Hall {
+    Hall()
+    {
+        const std::vector<Cell> cells(12 * 12, 0);
+        EXPECT_TRUE(map.setCells(cells.data(), 12, 12));
+        map.resizeCell(static_cast<uint32_t>(kCell), static_cast<uint32_t>(kCell));
+        player.setPos({ 2.5 * kCell, 6.5 * kCell });
+        player.faceDegrees(0.0);
+    }
+
+    void addModel(const std::string& name)
+    {
+        auto mesh = std::make_shared<WorldModelMesh>();
+        mesh->assetName = name;
+        auto models = map.getModels();
+        models.push_back({ .mesh = mesh, .x = 6 * kCell, .y = 6 * kCell, .yawDegrees = 0, .height = kCell });
+        map.setModels(std::move(models));
+    }
+
+    WorldMap map;
+    Player player{ 0, 0, 60, 320, 200 };
+};
+
+struct LandingIntroTests : ::testing::Test, Hall {
+    // Returns the duration in seconds.
+    double fly(LandingIntro& intro)
+    {
+        int steps = 1;
+        while (steps < 1000 && intro.advance(kStep, [this](const char* file, int, std::stop_token) {
+            sounds.push_back(file);
+        })) {
+            ++steps;
+        }
+        return steps * kStep;
+    }
+
+    std::vector<std::string> sounds;
+};
+
+struct FootstepsTests : ::testing::Test, Hall {
+    FootstepsTests()
+    {
+        nu::rcade::BlockDefinition block;
+        block.floor.footstepMaterial = nu::rcade::FootstepMaterial::Wood;
+        map.setBlockDefinition(1, block);
+        for (int row = 0; row < map.getRowCount(); ++row) {
+            for (int column = 0; column < map.getColCount(); ++column) {
+                map.setBlockId(row, column, 1);
+            }
+        }
+    }
+
+    int walk(double cells, bool running)
+    {
+        int steps = 0;
+        for (double x = 0.0; x < cells - 1e-9; x += 0.05) {
+            steps += footsteps.advance(map, { x * kCell, kCell }, { (x + 0.05) * kCell, kCell }, running).has_value();
+        }
+        return steps;
+    }
+
+    Footsteps footsteps;
+};
+
+struct MissionSummaryTests : ::testing::Test {
+    MissionSummaryTests() { std::filesystem::remove(file); }
+    ~MissionSummaryTests() override { std::filesystem::remove(file); }
+
+    void finish(double seconds)
+    {
+        GameCompletionStats stats;
+        stats.killedEnemies = 2;
+        stats.acquiredItems = 3;
+        stats.destroyedProps = 1;
+        summary.begin(stats, seconds, file);
+        for (int step = 0; step < 1000 && !summary.enteringName() && !summary.awaitingRestart(); ++step) {
+            ticks += summary.advance(kStep);
+        }
+    }
+
+    const std::string file = (std::filesystem::temp_directory_path() / "nurcade_story_test.json").string();
+    MissionSummary summary;
+    int ticks = 0;
+};
+
+struct GuideTests : ::testing::Test, Hall {
+    GuideTests()
+    {
+        mission.load("world", nlohmann::json::parse(
+            R"({ "gameGoal": { "layer": "hall", "row": 6, "column": 10 }, "layers": [ { "id": "hall" } ] })"));
+        Sprite robot;
+        robot.x = 4.5 * kCell;
+        robot.y = 6.5 * kCell;
+        robot.scale = 20.0;
+        Guide::prepare(robot, nullptr, kCell);
+        guide.enterLevel(sprites.add(robot));
+    }
+
+    GuideScene scene()
+    {
+        return { player, map, sprites, combat, life, kit, arsenal, mission, lifts, layer };
+    }
+
+    void run(double seconds)
+    {
+        for (double time = 0.0; time < seconds; time += kStep) {
+            guide.update(scene(), kStep);
+            guide.updateProjection(scene(), kStep);
+        }
+    }
+
+    SpriteCollection sprites;
+    PlayerLife life;
+    ActorSounds sounds;
+    Combat combat{ life, sounds };
+    PlayerKit kit;
+    Arsenal arsenal;
+    Mission mission;
+    Lifts lifts;
+    std::string layer = "hall";
+    std::vector<std::string> messages;
+    Guide guide{ [this](const std::string& message) { messages.push_back(message); } };
+};
+
+} // namespace
+
+TEST_F(LandingIntroTests, AWorldWithoutTheModelHasNoArrival)
+{
+    EXPECT_FALSE(LandingIntro::create(nlohmann::json::object(), map, player));
+    EXPECT_FALSE(LandingIntro::create({ { "landingIntroModel", "shuttle" } }, map, player));
+}
+
+TEST_F(LandingIntroTests, TheModelDescendsToItsPlace)
+{
+    addModel("shuttle");
+    auto intro = LandingIntro::create({ { "landingIntroModel", "shuttle" } }, map, player);
+    ASSERT_TRUE(intro);
+    EXPECT_FALSE(intro->hasRamp());
+    ASSERT_EQ(intro->pose().size(), 1u);
+    EXPECT_FLOAT_EQ(intro->pose()[0].transform[13], 2.0f * static_cast<float>(kCell));
+    EXPECT_NEAR(fly(*intro), 6.5, 2 * kStep);
+    EXPECT_TRUE(intro->pose().empty());
+    EXPECT_TRUE(sounds.empty()); // Only the dropship has an engine.
+}
+
+TEST_F(LandingIntroTests, TheDropshipOpensItsRamp)
+{
+    addModel(std::string(kDropshipAsset));
+    addModel("ramp");
+    auto intro = LandingIntro::create(nlohmann::json::parse(R"({
+        "landingIntroModel": "Tevy dropship",
+        "landingIntroRamp": { "asset": "ramp",
+            "hinge": { "heightFraction": 0.2, "forwardFraction": 0.5, "closedDegrees": 90 },
+            "camera": { "xCell": 8, "yCell": 9, "facingDegrees": 270 } } })"), map, player);
+    ASSERT_TRUE(intro);
+    EXPECT_TRUE(intro->hasRamp());
+    EXPECT_DOUBLE_EQ(intro->camera().getX(), 8 * kCell);
+    EXPECT_DOUBLE_EQ(intro->camera().getY(), 9 * kCell);
+    EXPECT_EQ(intro->pose().size(), 2u);
+    EXPECT_NEAR(fly(*intro), 7.55, 2 * kStep);
+    EXPECT_TRUE(intro->pose().empty()); // Both models are where the level has them.
+    EXPECT_EQ(sounds.size(), 3u);
+}
+
+TEST_F(FootstepsTests, RunningTakesLongerSteps)
+{
+    const auto walking = walk(10.0, false);
+    footsteps.reset();
+    EXPECT_GT(walking, walk(10.0, true));
+    EXPECT_NEAR(walking, 12, 1);
+    EXPECT_FALSE(footsteps.advance(map, { 0, 0 }, { 0, 0 }, false)); // Standing still.
+    const auto step = footsteps.advance(map, { 0, 0 }, { 2 * kCell, 0 }, false);
+    ASSERT_TRUE(step);
+    EXPECT_TRUE(step->file.starts_with("step-wood-"));
+}
+
+TEST_F(MissionSummaryTests, TheScoreRewardsEnemiesItemsAndTime)
+{
+    finish(800.0);
+    EXPECT_EQ(summary.totalScore(), 5000 + 2 * 500 + 3 * 100 + 1000 * 5 - 150);
+    EXPECT_TRUE(summary.enteringName());
+    EXPECT_GT(ticks, 0);
+}
+
+TEST_F(MissionSummaryTests, KeepsTheBestFiveAcrossMissions)
+{
+    for (const auto seconds : { 900.0, 500.0, 700.0, 300.0, 1100.0 }) {
+        finish(seconds);
+        summary.type('A');
+        summary.type('\n');
+        summary.type('B');
+        summary.erase();
+        summary.submitName();
+        EXPECT_TRUE(summary.awaitingRestart());
+    }
+    finish(1500.0);
+    EXPECT_TRUE(summary.awaitingRestart()); // Not among the best.
+    ASSERT_EQ(summary.leaderboard().size(), 5u);
+    EXPECT_EQ(summary.leaderboard().front().seconds, 300.0);
+    EXPECT_EQ(summary.leaderboard().front().name, "A");
+
+    finish(100.0);
+    summary.skipName();
+    EXPECT_EQ(summary.leaderboard().size(), 5u);
+    EXPECT_EQ(summary.leaderboard().front().name, "PLAYER");
+}
+
+TEST_F(MissionSummaryTests, ADamagedFileCountsAsEmpty)
+{
+    for (const auto* text : { "not json", R"([ { "name": 7 } ])", "{}" }) {
+        std::ofstream(file) << text;
+        finish(800.0);
+        EXPECT_TRUE(summary.leaderboard().empty());
+    }
+}
+
+TEST_F(GuideTests, LeadsTowardTheGoal)
+{
+    EXPECT_FALSE(guide.position(sprites)); // Hidden until the first update.
+    run(3.0);
+    const auto here = guide.position(sprites);
+    ASSERT_TRUE(here);
+    EXPECT_GT(here->first, player.getX());
+    EXPECT_FALSE(guide.label().empty());
+    EXPECT_FALSE(messages.empty());
+    EXPECT_EQ(guide.direction(player, map), "Straight ahead");
+}
+
+TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)
+{
+    run(1.0);
+    guide.toggleProjection();
+    run(3.0);
+    EXPECT_FALSE(guide.hologram());
+    kit.mapUnlocked = true;
+    run(3.0);
+    EXPECT_TRUE(guide.hologram());
+    guide.enterLevel();
+    EXPECT_FALSE(guide.present());
+    EXPECT_FALSE(guide.hologram());
+}

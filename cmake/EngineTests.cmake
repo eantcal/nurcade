@@ -28,6 +28,7 @@ add_executable(nuRCADETests
     tests/SpriteSetTests.cpp
     tests/SpriteProjectionTests.cpp
     tests/SpriteTests.cpp
+    tests/StoryTests.cpp
     tests/TextureTests.cpp
     tests/ViewWeaponTests.cpp
     tests/VirtualClockTests.cpp

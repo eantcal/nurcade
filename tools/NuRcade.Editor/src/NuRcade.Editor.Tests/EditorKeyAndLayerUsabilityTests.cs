@@ -173,7 +173,7 @@ public sealed class EditorKeyAndLayerUsabilityTests
         Assert.AreEqual("21", finalRows[3].EnumerateArray().ElementAt(14).GetString());
         Assert.AreNotEqual("21", finalRows[3].EnumerateArray().ElementAt(15).GetString());
         Assert.AreEqual(
-            "audio/demo_theme.mp3",
+            "audio/demo_theme.ogg",
             finalLayer.GetProperty("backgroundMusic").GetProperty("file").GetString());
 
         Assert.HasCount(7, layers);

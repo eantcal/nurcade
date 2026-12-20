@@ -17,10 +17,10 @@
 
 namespace {
 
-constexpr const char* kKeySound = "effects/pickups/bling1.mp3";
-constexpr const char* kAmmoSound = "effects/pickups/beep4.mp3"; // Weapons sound the same.
-constexpr const char* kMedikitSound = "effects/pickups/beep5.mp3";
-constexpr const char* kComputerSound = "effects/pickups/beep6.mp3";
+constexpr const char* kKeySound = "effects/pickups/bling1.ogg";
+constexpr const char* kAmmoSound = "effects/pickups/beep4.ogg"; // Weapons sound the same.
+constexpr const char* kMedikitSound = "effects/pickups/beep5.ogg";
+constexpr const char* kComputerSound = "effects/pickups/beep6.ogg";
 
 bool identifiedAs(const RuntimeSpriteInfo& info, const char* word)
 {

@@ -10,7 +10,7 @@ formats use the nuRCADE identity.
 
 nuRCADE is a C++ engine and toolkit for first-person games. It began as a 1990s-style ray caster, and that renderer is still here, readable from end to end. A second renderer now uses **OpenGL 3.3**, with sunlight, shadows, 3D models and full-resolution, antialiased images. It is the default. Start the player with `--renderer=software` to play the classic demo in the ray caster.
 
-The player runs on Windows, with a [Linux version in progress](#linux-work-in-progress). A Windows editor builds the worlds.
+The player runs on Windows, with a [Linux version](#linux) that lacks only a few features. A Windows editor builds the worlds.
 
 ![The dropship lands on the rooftop in the OpenGL renderer](screenshots/opengl-landing.gif)
 
@@ -74,6 +74,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `R` | Reload |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
+| `F4` | Jump to the next of morning, noon and sunset |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F6` | Toggle performance diagnostics |
 | `F7` | Toggle immortality |
@@ -198,14 +199,18 @@ You can also pass a world package directly:
 .\out\build\vs2026-x64\Release\nuRCADEPlayer.exe .\res\worlds\demo_embedded\demo.world.json
 ```
 
-### Linux (work in progress)
+### Linux
 
-The engine, its tests and a first Linux player build with GCC. The player opens
-an SDL 3 window and renders in OpenGL. You can shoot and reload, collect weapons,
-ammunition, keys, first aid kits and computers, and ride the lifts between levels.
-The HUD matches the OpenGL view on Windows. Recovery stations save your progress:
-after dying you continue from the last one, or from the start. Sound, menus, the
-guide robot and the mission ending are still available only on Windows.
+The Linux player opens an SDL 3 window and renders in OpenGL. It plays the same game as
+the Windows player: the landing, the guide robot and its hologram, weapons, pickups, lifts,
+recovery stations, the mission ending with its best scores, music and sound effects.
+The keys are the same too.
+
+Still available only on Windows:
+
+- the menus, the spoken messages and the classic software renderer
+- pictures and GIF recordings (**F2** and **F3**)
+- MP3, WMA and MIDI files. The demo uses only WAV and Ogg Vorbis, which play on both systems.
 
 On Ubuntu 26.04:
 
@@ -221,13 +226,12 @@ The Linux build does not generate the coastal demo. Pass the path of the
 `coastal.world.json` produced by a Windows build. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
-Arrows move and turn, **Shift** runs and strafes, **Page Up/Down** look up and
-down, **Space** fires, **R** reloads and **1-9** switch weapons. In a lift, choose
-the floor with a click, **1-9** or the arrows and **Enter**, or press **Esc** to stay.
-At a recovery station press **Enter** to save or **Esc** to refuse.
-**F1-F9** jump to a level, **H** advances the clock by one hour and **F11** or
-**Esc** toggles fullscreen. Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`,
-`--immortal`, `--quality=fast` or `--screenshot=file.bmp` to choose the starting view.
+In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
+**Esc** to stay. At a recovery station press **Enter** to save or **Esc** to refuse.
+For testing, **Ctrl+1-9** jumps to a level. Use `--layer=`, `--hour=`, `--size=`,
+`--fullscreen`, `--immortal`, `--skip-intro` or `--quality=fast` to choose how the game
+starts. `--screenshot=file.bmp` saves one image and quits, and `--after=seconds` lets the
+game run before it. Best scores are kept in `~/.local/share/nurcade`.
 
 ### OpenGL renderer
 

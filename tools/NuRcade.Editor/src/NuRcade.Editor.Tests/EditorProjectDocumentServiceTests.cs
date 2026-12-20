@@ -512,7 +512,7 @@ public sealed class EditorProjectDocumentServiceTests
             File.WriteAllBytes(Path.Combine(hudDirectory.FullName, "status_100.png"), [0x43]);
             var effectsDirectory = Directory.CreateDirectory(
                 Path.Combine(sourceDirectory.FullName, "effects", "pickups"));
-            File.WriteAllBytes(Path.Combine(effectsDirectory.FullName, "bling1.mp3"), [0x44]);
+            File.WriteAllBytes(Path.Combine(effectsDirectory.FullName, "bling1.ogg"), [0x44]);
             var extraSpriteDirectory = Directory.CreateDirectory(
                 Path.Combine(sourceDirectory.FullName, "sprites", "unused_bundle"));
             File.WriteAllText(Path.Combine(extraSpriteDirectory.FullName, "metadata.json"), "{}");
@@ -532,7 +532,7 @@ public sealed class EditorProjectDocumentServiceTests
                 exportDirectory.FullName,
                 "effects",
                 "pickups",
-                "bling1.mp3")));
+                "bling1.ogg")));
             Assert.IsTrue(File.Exists(Path.Combine(
                 exportDirectory.FullName,
                 "sprites",

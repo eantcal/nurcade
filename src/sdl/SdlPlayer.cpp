@@ -1,33 +1,24 @@
 // This file is part of nuRCADE (New (nu) Raycasting Classic Arcade Development Engine).
 // Licensed under the MIT License. See COPYING file in the project root.
 
-// The Linux player so far: explore a world, fight its enemies and collect what they guard.
-// Sound, menus, the guide and the mission ending still live in the Windows player.
+// The Linux player. Menus, speech and captures still live in the Windows player.
 
-#include "ActorSounds.h"
-#include "Arsenal.h"
-#include "Checkpoint.h"
-#include "Combat.h"
-#include "EventText.h"
-#include "Footing.h"
 #include "FrameBuffer.h"
+#include "Game.h"
 #include "Hud.h"
-#include "Lifts.h"
-#include "Mission.h"
 #include "OpenGLRenderer.h"
-#include "Pickups.h"
-#include "PlayerLife.h"
 #include "RenderSceneView.h"
 #include "SceneAssets.h"
+#include "SdlAudio.h"
 #include "SdlHudCanvas.h"
 #include "SimulationClock.h"
-#include "TextureLoader.h"
 #include "VirtualClock.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -43,10 +34,6 @@
 
 namespace {
 
-constexpr int kStepDistance = 10;
-constexpr int kWalkingFactor = 2;
-constexpr int kRunningFactor = 4;
-
 struct Options {
     std::string world = "res/worlds/demo_embedded/demo.world.json";
     std::string layer;
@@ -57,6 +44,8 @@ struct Options {
     int samples = 4;
     bool fullscreen = false;
     bool immortal = false;
+    bool intro = true;
+    double playedSeconds = 0.0; // Before the screenshot.
 };
 
 template<class Number>
@@ -84,6 +73,9 @@ Options parseOptions(int argc, char* argv[])
         else if (argument == "--immortal") {
             options.immortal = true;
         }
+        else if (argument == "--skip-intro") {
+            options.intro = false;
+        }
         else if (argument == "--quality=fast") {
             options.samples = 1;
         }
@@ -92,6 +84,9 @@ Options parseOptions(int argc, char* argv[])
         }
         else if (const auto hour = value("--hour=")) {
             options.hour = parseNumber<double>(*hour);
+        }
+        else if (const auto seconds = value("--after=")) {
+            options.playedSeconds = parseNumber<double>(*seconds);
         }
         else if (const auto file = value("--screenshot=")) {
             options.screenshot = *file;
@@ -107,7 +102,8 @@ Options parseOptions(int argc, char* argv[])
         else if (argument.starts_with("--")) {
             throw std::invalid_argument("Unknown option " + std::string(argument)
                 + "\nUsage: nuRCADEPlayer [world.json] [--layer=id] [--hour=8.5] [--size=1280x720]"
-                  " [--fullscreen] [--immortal] [--quality=fast] [--screenshot=file.bmp]");
+                  " [--fullscreen] [--immortal] [--skip-intro] [--quality=fast]"
+                  " [--screenshot=file.bmp [--after=seconds]]");
         }
         else {
             options.world = argument;
@@ -123,333 +119,9 @@ void check(bool succeeded, const char* action)
     }
 }
 
-// Turns at a rate that ramps up while the key is held, like the Windows player.
-class TurnRamp {
-public:
-    void advance(Player& camera, const WorldMap& map, int direction, double seconds)
-    {
-        if (direction == 0 || direction != m_direction) {
-            m_degreesPerSecond = map.getPlayerTurnBaseDegPerSec();
-            m_pendingSteps = 0.0;
-        }
-        else {
-            m_degreesPerSecond = std::min(map.getPlayerTurnMaxDegPerSec(),
-                m_degreesPerSecond + map.getPlayerTurnAccelDegPerSecSq() * seconds);
-        }
-        m_direction = direction;
-        if (direction == 0) {
-            return;
-        }
-        m_pendingSteps += m_degreesPerSecond * seconds * camera.deg360() / 360.0;
-        const auto steps = static_cast<int>(m_pendingSteps);
-        m_pendingSteps -= steps;
-        camera.rotate(direction * steps);
-    }
-
-private:
-    int m_direction = 0;
-    double m_degreesPerSecond = 0.0;
-    double m_pendingSteps = 0.0;
-};
-
-double playerRadius(const WorldMap& map)
-{
-    return std::max(4.0, std::min(map.getCellDx(), map.getCellDy()) / 8.0);
-}
-
-void walk(LoadedScene& scene, int offset, int rays = 0)
-{
-    auto& camera = *scene.camera;
-    const auto previous = camera.getPosition();
-    camera.moveTo(offset, *scene.map, rays);
-    if (scene.sprites.bodyBlocksPlayer(previous, camera.getPosition(), playerRadius(*scene.map))) {
-        camera.setPos(previous);
-    }
-    else {
-        softenStep(camera, *scene.map, previous);
-    }
-}
-
-void movePlayer(LoadedScene& scene, TurnRamp& turn, const bool* keys, double seconds)
-{
-    auto& camera = *scene.camera;
-    const int side = int(keys[SDL_SCANCODE_RIGHT]) - int(keys[SDL_SCANCODE_LEFT]);
-    const int forward = int(keys[SDL_SCANCODE_UP]) - int(keys[SDL_SCANCODE_DOWN]);
-    const int look = int(keys[SDL_SCANCODE_PAGEUP]) - int(keys[SDL_SCANCODE_PAGEDOWN]);
-    const bool running = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-
-    turn.advance(camera, *scene.map, running ? 0 : side, seconds);
-    if (running && side != 0) {
-        walk(scene, -side * kStepDistance, -camera.deg90());
-    }
-    if (forward != 0) {
-        walk(scene, forward * kStepDistance * (running ? kRunningFactor : kWalkingFactor));
-    }
-    if (look != 0) {
-        camera.setSlope(camera.getSlope() + look * kStepDistance);
-    }
-}
-
-Arsenal::Controls weaponControls(const bool* keys)
-{
-    Arsenal::Controls controls{ .fire = keys[SDL_SCANCODE_SPACE], .reload = keys[SDL_SCANCODE_R] };
-    for (std::size_t index = 0; index < controls.select.size(); ++index) {
-        controls.select[index] = keys[SDL_SCANCODE_1 + index];
-    }
-    return controls;
-}
-
-// One visit to a world: the current level, the player and what happened on every level.
-class Game {
-public:
-    Game(SceneAssets& assets, const std::string& layer, bool immortal)
-        : m_assets(assets)
-    {
-        m_lifts.load(assets.world());
-        m_mission.load(assets.worldFile(), assets.world());
-        m_images.loadPortraits(assets.directory(), loadHudImage);
-        m_life.immortal = immortal;
-        m_life.onDeath = [this] { say("Energy depleted"); };
-        start(layer);
-    }
-    Game(const Game&) = delete;
-    Game& operator=(const Game&) = delete;
-
-    LoadedScene& scene() noexcept { return m_scene; }
-    const std::string& currentLayer() const noexcept { return m_scene.layer; }
-    const PlayerLife& life() const noexcept { return m_life; }
-    const PlayerKit& kit() const noexcept { return m_kit; }
-    const Arsenal& arsenal() const noexcept { return m_arsenal; }
-    const Lifts& lifts() const noexcept { return m_lifts; }
-    const EventLog& events() const noexcept { return m_events; }
-    bool savePointOpen() const noexcept { return m_savePoints.panel().visible; }
-
-    HudView hud(std::string clock)
-    {
-        return {
-            .minimap = { *m_scene.map, *m_scene.camera, m_scene.sprites, m_combat, m_kit, m_lifts, m_scene.layer },
-            .life = m_life,
-            .arsenal = m_arsenal,
-            .events = m_events,
-            .nowMs = nowMs(),
-            .keyImage = [this](const std::string& key) {
-                return m_images.key(key, m_assets.directory(), loadHudImage);
-            },
-            .portrait = m_images.portrait(m_life.stats.health / std::max(1.0, m_life.stats.maxHealth)),
-            .clock = std::move(clock),
-            .objective = m_mission.objective(m_kit, m_lifts)
-        };
-    }
-
-    // Enemies and props stay as the player left them.
-    void enterLevel(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start = {})
-    {
-        m_combat.syncActorStates(m_scene.sprites);
-        m_combat.syncPropStates();
-        const auto weapons = m_arsenal.state();
-        load(layer, start);
-        m_arsenal.restore(weapons);
-    }
-
-    void jumpToLevel(const std::string& layer)
-    {
-        m_lifts.reset();
-        m_savePoints.cancel();
-        enterLevel(layer);
-    }
-
-    // Starts the world again.
-    void restart()
-    {
-        m_life.restart();
-        start(m_assets.startLayer());
-    }
-
-    void moveFloorSelection(int offset) noexcept { m_lifts.moveSelection(offset); }
-    void chooseFloor(std::size_t floor)
-    {
-        say(m_lifts.selectFloor(floor, m_scene.layer, m_kit));
-    }
-    void leaveFloorSelection() { m_lifts.cancelSelection(); }
-
-    void answerSavePoint(bool confirmed)
-    {
-        if (confirmed) {
-            m_checkpoint = GameCheckpoint::take(m_scene.layer, progress());
-            m_savePoints.confirm();
-            say("Recovery data secured");
-        }
-        else {
-            m_savePoints.cancel();
-            say("Recovery cancelled");
-        }
-    }
-
-    // Returns true when another level has been loaded.
-    bool advance(const bool* keys, double seconds)
-    {
-        m_playedSeconds += seconds;
-        bool moving = false;
-        if (m_life.alive() && !m_lifts.ride() && !m_lifts.panel().visible && !savePointOpen()) {
-            const auto previous = m_scene.camera->getPosition();
-            movePlayer(m_scene, m_turn, keys, seconds);
-            moving = m_scene.camera->getPosition() != previous;
-            useWeapon(keys);
-        }
-        auto& map = *m_scene.map;
-        auto& camera = *m_scene.camera;
-        map.advanceDynamicTextures(seconds);
-        map.updateDoors(camera.getX(), camera.getY(), m_combat.actorPositions(m_scene.sprites), seconds);
-
-        const auto lift = m_lifts.update(m_scene.layer, camera, map, seconds);
-        if (lift.panelOpened) {
-            say("Choose destination");
-        }
-        if (lift.arrival) {
-            enterLevel(lift.arrival->toLayer, lift.arrival->hasTargetPlayerStart
-                ? std::optional(lift.arrival->targetPlayerStart) : std::nullopt);
-            m_lifts.arrive(*lift.arrival, *m_scene.map);
-            return true;
-        }
-
-        if (m_life.alive() && m_savePoints.update(camera, map, m_scene.sprites, m_combat, m_kit, m_arsenal,
-                m_mission.stats(m_combat).killedEnemies)) {
-            say("Recovery station ready");
-        }
-        if (!m_lifts.ride() && !m_lifts.shaking()) {
-            easeViewHeight(camera, map, m_scene.sprites, m_combat);
-        }
-        m_scene.sprites.setPlayerBody(camera.getPosition(), playerRadius(map));
-        for (const auto& notice : collectPickups(
-                camera, map, m_scene.sprites, m_combat, m_life, m_kit, m_arsenal)) {
-            say(notice.message);
-        }
-
-        switch (m_life.update(seconds)) {
-        case PlayerLife::Event::None:
-            break;
-        case PlayerLife::Event::RespawnDue:
-            return restoreCheckpoint();
-        case PlayerLife::Event::GameOver:
-            say("No recovery attempts remaining");
-            break;
-        }
-        m_life.updateDamageFlash(seconds);
-        if (m_life.alive()) {
-            m_combat.update(actorScene(), seconds);
-        }
-        m_combat.advanceAnimations(m_scene.sprites, seconds);
-        if (m_arsenal.advance(seconds, moving)) {
-            announceReload();
-        }
-        return false;
-    }
-
-private:
-    static std::shared_ptr<Texture> loadHudImage(const std::string& file)
-    {
-        return std::filesystem::exists(file) ? loadTextureFromFile(file, 0, 0) : nullptr;
-    }
-
-    void load(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start)
-    {
-        m_scene = m_assets.load(layer, start, m_combat, m_arsenal);
-        m_scene.map->setDoorKeyring(m_kit.keys);
-        m_events.clear();
-    }
-
-    void start(const std::string& layer)
-    {
-        m_combat.ledger = {};
-        m_kit = {};
-        load(layer, {});
-        m_life.stats.maxHealth = std::max(1.0, m_scene.playerStats.maxHealth);
-        m_life.stats.health = std::clamp(m_scene.playerStats.health, 0.0, m_life.stats.maxHealth);
-        m_life.damageFlashSeconds = 0.0;
-        m_life.revive();
-        leaveLift();
-        m_savePoints.reset();
-        m_checkpoint = GameCheckpoint::take(m_scene.layer, progress());
-    }
-
-    // Returns true when the checkpoint is on another level.
-    bool restoreCheckpoint()
-    {
-        const bool moves = m_checkpoint.layerId != m_scene.layer;
-        if (moves) {
-            m_combat.ledger = m_checkpoint.ledger;
-            load(m_checkpoint.layerId, {});
-        }
-        m_checkpoint.restore(progress());
-        m_life.stats.health = std::clamp(m_life.stats.health, 1.0, std::max(1.0, m_life.stats.maxHealth));
-        m_life.damageFlashSeconds = 0.0;
-        m_life.revive();
-        leaveLift();
-        say("Recovery data restored");
-        return moves;
-    }
-
-    // The player may start inside a lift: its panel opens only after stepping out and in again.
-    void leaveLift()
-    {
-        m_lifts.reset();
-        m_lifts.cancelSelection();
-    }
-
-    GameProgress progress()
-    {
-        return { *m_scene.camera, *m_scene.map, m_scene.sprites, m_combat, m_life, m_kit, m_arsenal };
-    }
-    std::uint64_t nowMs() const noexcept { return static_cast<std::uint64_t>(m_playedSeconds * 1000.0); }
-
-    ActorScene actorScene() { return { *m_scene.camera, *m_scene.map, m_scene.sprites }; }
-
-    void useWeapon(const bool* keys)
-    {
-        const auto action = m_arsenal.operate(weaponControls(keys));
-        if (action.fired) {
-            m_combat.alertActors(actorScene(), *m_arsenal.active());
-            m_combat.firePlayerWeapon(actorScene(), *m_arsenal.active());
-        }
-        if (action.reloaded) {
-            announceReload();
-        }
-    }
-
-    void announceReload()
-    {
-        say(formatEventMessage(m_scene.map->messageLog().weaponReload, prettifyEventName(m_arsenal.active()->name())));
-    }
-
-    void say(const std::string& message)
-    {
-        if (!message.empty()) {
-            addEvent(m_events, message, nowMs());
-        }
-    }
-
-    SceneAssets& m_assets;
-    PlayerLife m_life;
-    ActorSounds m_sounds;
-    Combat m_combat{ m_life, m_sounds };
-    PlayerKit m_kit;
-    Arsenal m_arsenal;
-    Lifts m_lifts;
-    LoadedScene m_scene;
-    Mission m_mission;
-    SavePoints m_savePoints;
-    GameCheckpoint m_checkpoint;
-    HudImages m_images;
-    TurnRamp m_turn;
-    EventLog m_events;
-    double m_playedSeconds = 0.0;
-};
-
 const FrameBuffer& draw(OpenGLRenderer& renderer, Game& game, int width, int height)
 {
-    const auto& scene = game.scene();
-    return renderer.render({ *scene.camera, *scene.map, scene.sprites.all(), game.arsenal().active() },
-        width, height, scene.lighting, OpenGLProjection::Panoramic);
+    return renderer.render(game.view(), width, height, game.scene().lighting, OpenGLProjection::Panoramic);
 }
 
 // Composes finished frames: the 3D view, the red tints and the HUD.
@@ -461,7 +133,7 @@ public:
     {
     }
 
-    void compose(const FrameBuffer& frame, Game& game, const VirtualClock& clock)
+    void compose(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance = {})
     {
         const auto width = static_cast<int>(frame.width());
         const auto height = static_cast<int>(frame.height());
@@ -478,8 +150,17 @@ public:
         tint(170, life.deathOverlayOpacity());
 
         const HudRect viewport{ 0, 0, width, height };
+        if (game.landing()) {
+            const HudRect hint{ width / 2 - 170, height - 40, width / 2 + 170, height - 12 };
+            drawHudLabel(m_canvas, hint, "Rooftop arrival  |  Enter to skip", hudRgb(240, 244, 249));
+            return;
+        }
+        if (const auto* summary = game.summary()) {
+            summary->draw(m_canvas, viewport);
+            return;
+        }
         if (life.alive() && !life.gameOver) {
-            drawHud(m_canvas, viewport, game.hud(clock.text()));
+            drawHud(m_canvas, viewport, game.hud(clock.text(), performance));
         }
         drawLifeMessage(m_canvas, viewport, life);
         m_liftButtons = drawLiftPanel(m_canvas, viewport, game.lifts(), game.kit(), game.currentLayer());
@@ -515,8 +196,14 @@ private:
     LiftButtons m_liftButtons;
 };
 
-void saveScreenshot(const Options& options, OpenGLRenderer& renderer, Game& game, const VirtualClock& clock)
+void saveScreenshot(const Options& options, OpenGLRenderer& renderer, Game& game, VirtualClock clock)
 {
+    constexpr std::array<bool, SDL_SCANCODE_COUNT> untouched{};
+    for (double played = 0.0; played < options.playedSeconds; played += SimulationClock::stepSeconds) {
+        clock.advance(SimulationClock::stepSeconds);
+        game.advance(untouched.data(), SimulationClock::stepSeconds);
+    }
+    game.scene().lighting.solarMinute = clock.minuteOfDay();
     const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
         SDL_CreateSurface(options.width, options.height, SDL_PIXELFORMAT_XRGB8888), &SDL_DestroySurface);
     check(surface != nullptr, "Could not create the screenshot");
@@ -549,12 +236,26 @@ public:
 
     void toggleFullscreen()
     {
-        SDL_SetWindowFullscreen(window(), !(SDL_GetWindowFlags(window()) & SDL_WINDOW_FULLSCREEN));
+        SDL_SetWindowFullscreen(window(), !fullscreen());
     }
 
-    void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock)
+    bool fullscreen() const noexcept { return SDL_GetWindowFlags(window()) & SDL_WINDOW_FULLSCREEN; }
+
+    bool confirmExit() const
     {
-        m_view->compose(frame, game, clock);
+        constexpr SDL_MessageBoxButtonData buttons[]{
+            { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep playing" },
+            { 0, 1, "Exit" }
+        };
+        const SDL_MessageBoxData question{ SDL_MESSAGEBOX_INFORMATION, window(), "Confirm exit",
+            "Exit the game?\nUnsaved progress will be lost.", 2, buttons, nullptr };
+        int choice = 0;
+        return !SDL_ShowMessageBox(&question, &choice) || choice == 1;
+    }
+
+    void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance)
+    {
+        m_view->compose(frame, game, clock, performance);
         check(SDL_RenderPresent(m_renderer.get()), "Could not show the frame");
     }
 
@@ -615,18 +316,65 @@ bool answer(Game& game, SDL_Keycode key)
     return false;
 }
 
-void play(const Options& options, const SceneAssets& assets, Game& game, OpenGLRenderer& renderer, VirtualClock clock)
+// Jumps to the next of morning, noon and sunset. Time keeps running from there.
+void nextTimeOfDay(Game& game, VirtualClock& clock)
+{
+    constexpr std::array hours{ 8.0, 12.0, 18.0 };
+    constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
+    const auto next = std::find_if(hours.begin(), hours.end(),
+        [&clock](double hour) { return hour > clock.hours() + 1e-6; });
+    const auto choice = next == hours.end() ? 0 : next - hours.begin();
+    clock.setHour(hours[choice]);
+    game.say(labels[choice]);
+}
+
+// Returns true when the key belongs to the mission summary.
+bool editSummary(Game& game, SDL_Keycode key)
+{
+    auto* summary = game.summary();
+    if (!summary || !summary->enteringName()) {
+        return false;
+    }
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        summary->submitName();
+    }
+    else if (key == SDLK_BACKSPACE) {
+        summary->erase();
+    }
+    else if (key == SDLK_ESCAPE) {
+        summary->skipName();
+    }
+    else {
+        return key < SDLK_F1 || key > SDLK_F12; // The letters arrive as text.
+    }
+    return true;
+}
+
+void play(const Options& options, const SceneAssets& assets, Game& game, SdlAudio& audio,
+    OpenGLRenderer& renderer, VirtualClock clock)
 {
     Presenter presenter(options.width, options.height, options.fullscreen);
     SimulationClock simulation;
     auto previous = SDL_GetTicksNS();
     auto titleTime = previous;
     Uint64 titleFrames = 0;
+    bool showPerformance = false;
+    std::string performance;
+    const auto levelLoaded = [&] {
+        renderer.invalidateWorld();
+        previous = SDL_GetTicksNS(); // Loading time is not play time.
+    };
     for (;;) {
+        bool leaving = false;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) {
-                return;
+                leaving = true;
+            }
+            if (event.type == SDL_EVENT_TEXT_INPUT && game.summary()) {
+                for (const char* character = event.text.text; *character; ++character) {
+                    game.summary()->type(*character);
+                }
             }
             if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT
                 && game.lifts().panel().visible) {
@@ -635,29 +383,70 @@ void play(const Options& options, const SceneAssets& assets, Game& game, OpenGLR
                 }
                 continue;
             }
-            if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat) {
+            if (event.type != SDL_EVENT_KEY_DOWN || (event.key.repeat && event.key.key != SDLK_BACKSPACE)) {
                 continue;
             }
             const auto key = event.key.key;
-            if (answer(game, key)) {
+            const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
+            if (editSummary(game, key) || answer(game, key)) {
                 continue;
             }
-            if (game.life().gameOver && (key == SDLK_RETURN || key == SDLK_KP_ENTER)) {
-                game.restart();
-                renderer.invalidateWorld();
-                previous = SDL_GetTicksNS();
+            if (game.landing() && enter) {
+                game.skipLanding();
             }
-            else if (key == SDLK_ESCAPE || key == SDLK_F11) {
+            else if (game.summary() && game.summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
+                if (key == SDLK_N) {
+                    return;
+                }
+                game.restart();
+                levelLoaded();
+            }
+            else if (game.life().gameOver && enter) {
+                game.restart();
+                levelLoaded();
+            }
+            else if ((event.key.mod & SDL_KMOD_CTRL) && key >= SDLK_1 && key <= SDLK_9) {
+                if (key - SDLK_1 < assets.layers().size()) {
+                    game.jumpToLevel(assets.layers()[key - SDLK_1]);
+                    levelLoaded();
+                }
+            }
+            else if (key == SDLK_M) {
+                game.toggleMap();
+            }
+            else if (key == SDLK_F4) {
+                nextTimeOfDay(game, clock);
+            }
+            else if (key == SDLK_F5 || (key == SDLK_ESCAPE && presenter.fullscreen())) {
                 presenter.toggleFullscreen();
             }
-            else if (key == SDLK_H) {
-                clock.setHour(clock.hours() + 1.0);
+            else if (key == SDLK_F6) {
+                showPerformance = !showPerformance;
             }
-            else if (key >= SDLK_F1 && key <= SDLK_F9 && key - SDLK_F1 < assets.layers().size()) {
-                game.jumpToLevel(assets.layers()[key - SDLK_F1]);
-                renderer.invalidateWorld();
-                previous = SDL_GetTicksNS(); // Loading time is not play time.
+            else if (key == SDLK_F7) {
+                game.toggleImmortality();
             }
+            else if (key == SDLK_F8) {
+                audio.toggleEffects();
+                game.say(audio.effectsEnabled() ? "Sound effects on" : "Sound effects off");
+            }
+            else if (key == SDLK_F9) {
+                audio.toggleMusic();
+                game.say(audio.musicEnabled() ? "Music on" : "Music off");
+            }
+            else if (key == SDLK_F10 || key == SDLK_F11) {
+                audio.setMusicVolume(audio.musicVolume() + (key == SDLK_F10 ? -5 : 5));
+                game.say("Music volume " + std::to_string(audio.musicVolume()) + "%");
+            }
+            else if (key == SDLK_F12 || key == SDLK_ESCAPE) {
+                leaving = true;
+            }
+        }
+        if (leaving) {
+            if (presenter.confirmExit()) {
+                return;
+            }
+            previous = SDL_GetTicksNS();
         }
 
         const auto now = SDL_GetTicksNS();
@@ -667,10 +456,14 @@ void play(const Options& options, const SceneAssets& assets, Game& game, OpenGLR
         for (int step = 0; step < steps; ++step) {
             clock.advance(SimulationClock::stepSeconds);
             if (game.advance(keys, SimulationClock::stepSeconds)) {
-                renderer.invalidateWorld();
-                previous = SDL_GetTicksNS();
+                levelLoaded();
                 break;
             }
+        }
+        audio.update();
+        const bool typing = game.summary() && game.summary()->enteringName();
+        if (typing != SDL_TextInputActive(presenter.window())) {
+            typing ? SDL_StartTextInput(presenter.window()) : SDL_StopTextInput(presenter.window());
         }
         auto& scene = game.scene();
         scene.lighting.solarMinute = clock.minuteOfDay();
@@ -682,11 +475,12 @@ void play(const Options& options, const SceneAssets& assets, Game& game, OpenGLR
             SDL_Delay(50);
             continue;
         }
-        presenter.show(draw(renderer, game, width, height), game, clock);
+        presenter.show(draw(renderer, game, width, height), game, clock, showPerformance ? performance : std::string());
 
         ++titleFrames;
         if (now - titleTime >= SDL_NS_PER_SECOND) {
             const auto rate = titleFrames * SDL_NS_PER_SECOND / (now - titleTime);
+            performance = "FPS " + std::to_string(rate);
             SDL_SetWindowTitle(presenter.window(), ("nuRCADE Player - " + scene.layer + " - " + clock.text()
                 + " - " + std::to_string(rate) + " fps").c_str());
             titleTime = now;
@@ -705,7 +499,8 @@ int main(int argc, char* argv[])
         check(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
         std::cout << "Loading " << options.world << "..." << std::endl;
         SceneAssets assets(options.world);
-        Game game(assets, options.layer.empty() ? assets.startLayer() : options.layer, options.immortal);
+        SdlAudio audio;
+        Game game(assets, audio, { options.layer, options.intro, options.immortal });
         VirtualClock clock;
         if (options.hour) {
             clock.setHour(*options.hour);
@@ -716,7 +511,7 @@ int main(int argc, char* argv[])
         renderer.setAntialiasing(options.samples);
         std::cout << "OpenGL " << renderer.driverDescription() << std::endl;
         if (options.screenshot.empty()) {
-            play(options, assets, game, renderer, clock);
+            play(options, assets, game, audio, renderer, clock);
         }
         else {
             saveScreenshot(options, renderer, game, clock);

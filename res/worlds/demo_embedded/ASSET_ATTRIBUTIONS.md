@@ -5,35 +5,37 @@ their original license note next to each copied sound file.
 
 ## Sound Effects
 
+The Ogg Vorbis files listed below were converted from the original MP3 files. Nothing else was changed.
+
 - The [dropship sound credits](effects/dropship/CREDITS.md) cover landing and hatch audio.
 - The [footstep credits](effects/footsteps/CREDITS.md) cover the surface sounds used throughout the demo.
 - The [Cyborg guard sound credits](effects/enemies/cyborg/CREDITS.md) cover its steps and servos.
 - The [Tusked brute](effects/enemies/brute/CREDITS.md), [Missile brute](effects/enemies/gunner/CREDITS.md), and [Berserk soldier](effects/enemies/soldier/CREDITS.md) sound credits cover their spoken lines, grunts, steps, and the brutes' attacks. The lines use a synthetic voice based on the CSTR VCTK Corpus (CC BY 4.0).
-- `effects/pickups/bling1.mp3` - key pickup sound. Source:
+- `effects/pickups/bling1.ogg` - key pickup sound. Source:
   https://freesound.org/s/80921/. Copyright: JustinBW @ FreeSound (2009).
   License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0),
   https://creativecommons.org/licenses/by/3.0/.
-- `effects/pickups/beep4.mp3` - ammo pickup sound. Source:
+- `effects/pickups/beep4.ogg` - ammo pickup sound. Source:
   http://soundbible.com/1645-Pling.html. Copyright: KevanGC @ SoundBible
   (2010). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `effects/pickups/beep5.mp3` - medikit pickup sound. Source:
+- `effects/pickups/beep5.ogg` - medikit pickup sound. Source:
   https://freesound.org/s/387532/. Copyright: Soundwarf @ FreeSound (2017).
   License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `effects/pickups/beep6.mp3` - computer/map pickup sound. Source:
+- `effects/pickups/beep6.ogg` - computer/map pickup sound. Source:
   https://freesound.org/s/264446/. Copyright: kickhat @ FreeSound (2015).
   License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `weapons/super_shotgun/sounds/cannon2.mp3` - super shotgun fire sound.
+- `weapons/super_shotgun/sounds/cannon2.ogg` - super shotgun fire sound.
   Source: https://freesound.org/s/184650/. Copyright: Isaac200000 @ FreeSound
   (2013). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `effects/explosions/cannon1.mp3` - item explosion sound. Source:
+- `effects/explosions/cannon1.ogg` - item explosion sound. Source:
   http://soundbible.com/909-Cannon.html. Copyright: nps.gov @ SoundBible
   (2009). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `effects/enemies/punch1.mp3` - enemy melee hit sound. Source:
+- `effects/enemies/punch1.ogg` - enemy melee hit sound. Source:
   http://soundbible.com/1952-Punch-Or-Whack.html. Copyright: Vladimir @
   SoundBible (2011). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.

@@ -33,7 +33,7 @@ SDL_FColor sdlColor(HudColor color)
 // The first installed font of those that distributions usually ship, or empty.
 std::string findFontFile(HudFont font)
 {
-    const auto names = font == HudFont::Small
+    const auto names = font == HudFont::Small || font == HudFont::Table
         ? std::vector<std::string>{ "dejavu/DejaVuSansMono-Bold.ttf", "liberation/LiberationMono-Bold.ttf" }
         : std::vector<std::string>{ "dejavu/DejaVuSans-Bold.ttf", "liberation/LiberationSans-Bold.ttf" };
     for (const auto* directory : { "/usr/share/fonts/truetype/", "/usr/share/fonts/", "/usr/share/fonts/TTF/" }) {
@@ -68,13 +68,14 @@ std::vector<SDL_FPoint> ellipseCorners(const HudRect& area, float inset)
 
 SdlHudCanvas::SdlHudCanvas(SDL_Renderer* renderer)
     : m_renderer(renderer)
-    , m_fonts{ loadFont(HudFont::Small), loadFont(HudFont::Large) }
+    , m_fonts{ loadFont(HudFont::Small), loadFont(HudFont::Large), loadFont(HudFont::Table), loadFont(HudFont::Title) }
 {
 }
 
 SdlHudCanvas::Font SdlHudCanvas::loadFont(HudFont font) const
 {
-    const float size = font == HudFont::Small ? 13.0f : 20.0f;
+    constexpr std::array sizes{ 13.0f, 20.0f, 17.0f, 27.0f };
+    const float size = sizes[static_cast<std::size_t>(font)];
     Font result;
     result.height = font == HudFont::Small ? SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE : 2 * SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
 

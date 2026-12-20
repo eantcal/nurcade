@@ -20,8 +20,8 @@
 namespace {
 
 constexpr double kPi = std::numbers::pi;
-constexpr const char* kExplosionSound = "effects/explosions/cannon1.mp3";
-constexpr const char* kMeleeAttackSound = "effects/enemies/punch1.mp3";
+constexpr const char* kExplosionSound = "effects/explosions/cannon1.ogg";
+constexpr const char* kMeleeAttackSound = "effects/enemies/punch1.ogg";
 constexpr double kNoiseAlertSeconds = 6.0;
 constexpr double kNoiseRadiusMultiplier = 2.75;
 constexpr double kNoiseExtraRadiusCells = 6.0;

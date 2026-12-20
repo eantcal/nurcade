@@ -20,7 +20,7 @@ public sealed class WeaponMetadataLoaderTests
         Assert.AreEqual(45.0, result.Document.Damage, 1e-9);
         Assert.AreEqual(7.5, result.Document.RangeCells, 1e-9);
         Assert.IsNotNull(result.Document.Sounds);
-        Assert.AreEqual("sounds/cannon2.mp3", result.Document.Sounds!.Fire);
+        Assert.AreEqual("sounds/cannon2.ogg", result.Document.Sounds!.Fire);
         Assert.IsNotNull(result.Document.Ammo);
         Assert.AreEqual(2, result.Document.Ammo!.MagazineSize);
         Assert.AreEqual(14, result.Document.Ammo.MaxAmmo);

@@ -105,7 +105,7 @@ public sealed class WorldJsonDocumentServiceTests
                     TriggerDistanceCells = 1.75,
                     OpenTimeSeconds = 0.35,
                     CloseDelaySeconds = 1.25,
-                    OpenSound = "effects/Elevator_Opening_Sequence.mp3",
+                    OpenSound = "effects/Elevator_Opening_Sequence.ogg",
                     OpenSoundVolumePercent = 100,
                     Frames = [ "door_closed", "door_open" ],
                     LockedOverlays = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
@@ -224,7 +224,7 @@ public sealed class WorldJsonDocumentServiceTests
             Assert.AreEqual(1.75, ledge.Door!.TriggerDistanceCells, 1e-9);
             Assert.AreEqual(0.35, ledge.Door.OpenTimeSeconds, 1e-9);
             Assert.AreEqual(1.25, ledge.Door.CloseDelaySeconds, 1e-9);
-            Assert.AreEqual("effects/Elevator_Opening_Sequence.mp3", ledge.Door.OpenSound);
+            Assert.AreEqual("effects/Elevator_Opening_Sequence.ogg", ledge.Door.OpenSound);
             Assert.AreEqual(100, ledge.Door.OpenSoundVolumePercent);
             CollectionAssert.AreEqual(
                 new[] { "door_closed", "door_open" },

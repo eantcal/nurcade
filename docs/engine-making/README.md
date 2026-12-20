@@ -804,7 +804,7 @@ A weapon metadata file mirrors the runtime model:
   "bob": { "enabled": true, "amplitudeX": 6, "amplitudeY": 4, "frequencyHz": 3 },
   "fireBehavior": { "automatic": false, "intervalMs": 0, "soundIntervalMs": 0 },
   "ammo": { "magazineSize": 2, "maxAmmo": 14, "initialAmmo": 14 },
-  "sounds": { "fire": "super_shotgun/cannon2.mp3" },
+  "sounds": { "fire": "super_shotgun/cannon2.ogg" },
   "animations": {
     "idle":   { "frameDurationMs": 0,  "loop": true,  "files": ["super_shotgun/idle.png"] },
     "fire":   { "frameDurationMs": 70, "loop": false, "files": ["super_shotgun/fire_0.png", "..."] },

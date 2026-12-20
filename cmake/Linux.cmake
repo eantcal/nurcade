@@ -17,6 +17,8 @@ add_library(nuRCADESdlSupport STATIC
     src/render/OpenGLRenderer.h
     src/render/OpenGLSurface.h
     src/render/TextureLoader.h
+    src/sdl/SdlAudio.cpp
+    src/sdl/SdlAudio.h
     src/sdl/SdlHudCanvas.cpp
     src/sdl/SdlHudCanvas.h
     src/sdl/SdlSurface.cpp
@@ -28,6 +30,8 @@ target_link_libraries(nuRCADESdlSupport PUBLIC nuRCADEEngine SDL3::SDL3 OpenGL::
 
 add_executable(nuRCADEPlayer
     src/sdl/SdlPlayer.cpp
+    src/sdl/Game.cpp
+    src/sdl/Game.h
     src/sdl/SceneAssets.cpp
     src/sdl/SceneAssets.h
     src/app/SimulationClock.h

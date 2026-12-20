@@ -339,7 +339,7 @@ TEST(WorldJsonLoaderTests, LoadsDoorOpeningSoundMetadata)
                 ],
                 "door": {
                     "enabled": true,
-                    "openSound": "effects/Elevator_Opening_Sequence.mp3",
+                    "openSound": "effects/Elevator_Opening_Sequence.ogg",
                     "openSoundVolumePercent": 100,
                     "frames": [ "01" ]
                 }
@@ -357,7 +357,7 @@ TEST(WorldJsonLoaderTests, LoadsDoorOpeningSoundMetadata)
     ASSERT_TRUE(result.success) << (result.errors.empty() ? std::string("no errors") : result.errors.front());
     const auto* block = map.blockAtCell(0, 0);
     ASSERT_NE(nullptr, block);
-    EXPECT_EQ("effects/Elevator_Opening_Sequence.mp3", block->door.openSound);
+    EXPECT_EQ("effects/Elevator_Opening_Sequence.ogg", block->door.openSound);
     EXPECT_EQ(100, block->door.openSoundVolumePercent);
 }
 

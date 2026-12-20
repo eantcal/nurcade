@@ -51,11 +51,16 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
     src/engine/Footing.cpp
+    src/engine/Footsteps.cpp
     src/engine/GifWriter.cpp
+    src/engine/Guide.cpp
     src/engine/Hud.cpp
+    src/engine/LandingIntro.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
     src/engine/Mission.cpp
+    src/engine/MissionSummary.cpp
+    src/engine/OggVorbisDecoder.cpp
     src/engine/Pickups.cpp
     src/engine/Player.cpp
     src/engine/RayCaster.cpp
@@ -82,16 +87,21 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Combat.h
     src/engine/EventText.h
     src/engine/Footing.h
+    src/engine/Footsteps.h
     src/engine/GifWriter.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
+    src/engine/Guide.h
     src/engine/GuideRoute.h
     src/engine/GuideYield.h
     src/engine/HudCanvas.h
     src/engine/JsonFields.h
+    src/engine/LandingIntro.h
     src/engine/Lifts.h
     src/engine/MapHologram.h
     src/engine/Mission.h
+    src/engine/MissionSummary.h
+    src/engine/OggVorbisDecoder.h
     src/engine/Pickups.h
     src/engine/Player.h
     src/engine/PlayerLife.h
@@ -122,7 +132,6 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/DdxDevice.cpp
     src/win/GdiHudCanvas.cpp
     src/win/LoadingScreen.cpp
-    src/win/OggVorbisDecoder.cpp
     src/win/PlayerCapture.cpp
     src/render/OpenGLRenderer.cpp
     src/win/SoundEffectPlayer.cpp
@@ -137,7 +146,6 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/DdxDevice.h
     src/win/GdiHudCanvas.h
     src/win/LoadingScreen.h
-    src/win/OggVorbisDecoder.h
     src/win/PlayerCapture.h
     src/render/OpenGLDaylight.h
     src/render/OpenGLRenderer.h

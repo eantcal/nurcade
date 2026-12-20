@@ -39,7 +39,9 @@ struct HudRect {
 
 enum class HudFont {
     Small, // Fixed pitch, for the overlays.
-    Large // For the panels that wait for an answer.
+    Large, // For the panels that wait for an answer.
+    Table, // Fixed pitch, for the mission summary.
+    Title
 };
 
 struct HudPen {

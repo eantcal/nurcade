@@ -74,7 +74,20 @@ HFONT gdiFont(HudFont font)
         -22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-    return font == HudFont::Large ? largeFont.get() : smallFont.get();
+    static const GdiHandle<HFONT> tableFont(CreateFontA(
+        -19, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas"));
+    static const GdiHandle<HFONT> titleFont(CreateFontA(
+        -30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
+    switch (font) {
+    case HudFont::Large: return largeFont.get();
+    case HudFont::Table: return tableFont.get();
+    case HudFont::Title: return titleFont.get();
+    default: return smallFont.get();
+    }
 }
 
 void stretchPixels(HDC dc, const HudRect& area, int width, int height, const Texture::Pixel* pixels)
