@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -1313,7 +1314,8 @@ public static class WorldPreview3DBuilder
         }
 
         // The preview is rebuilt on every edit, so decoded images are kept until their file changes.
-        private static readonly Dictionary<string, (DateTime Modified, BitmapImage Image)> Bitmaps =
+        // Previews can be built on more than one thread; the images are frozen, so sharing them is safe.
+        private static readonly ConcurrentDictionary<string, (DateTime Modified, BitmapImage Image)> Bitmaps =
             new(StringComparer.OrdinalIgnoreCase);
 
         private static BitmapImage LoadBitmap(TextureAsset asset)
