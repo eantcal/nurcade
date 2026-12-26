@@ -51,6 +51,8 @@ public sealed class WeaponMetadataLoaderTests
             loaded.Document.Damage = 12.5;
             loaded.Document.RangeCells = 4.25;
             loaded.Document.Sounds!.Fire = "sounds/alternate.ogg";
+            loaded.Document.Sounds.Hit = "sounds/shotgun_fire.ogg";
+            loaded.Document.Silent = true;
             loaded.Document.FireBehavior = new WeaponFireBehaviorMetadata {
                 Automatic = true,
                 IntervalMs = 125.0,
@@ -75,6 +77,8 @@ public sealed class WeaponMetadataLoaderTests
             Assert.AreEqual(12.5, reloaded.Document.Damage, 1e-9);
             Assert.AreEqual(4.25, reloaded.Document.RangeCells, 1e-9);
             Assert.AreEqual("sounds/alternate.ogg", reloaded.Document.Sounds!.Fire);
+            Assert.AreEqual("sounds/shotgun_fire.ogg", reloaded.Document.Sounds.Hit);
+            Assert.IsTrue(reloaded.Document.Silent);
             Assert.IsNotNull(reloaded.Document.FireBehavior);
             Assert.IsTrue(reloaded.Document.FireBehavior!.Automatic);
             Assert.AreEqual(125.0, reloaded.Document.FireBehavior.IntervalMs, 1e-9);

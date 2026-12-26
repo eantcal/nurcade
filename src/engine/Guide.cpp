@@ -196,7 +196,7 @@ void Guide::offerTip(const GuideScene& scene)
         m_tips.health = true;
         say("You're hurt. Walk over a first aid kit to restore energy.");
     }
-    else if (!m_tips.weapons && scene.arsenal.active()) {
+    else if (!m_tips.weapons && scene.arsenal.armed()) {
         m_tips.weapons = true;
         say("Walk over weapons to collect them. Use the number keys to switch weapons.");
     }

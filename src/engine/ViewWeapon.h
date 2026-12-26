@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class ViewWeapon {
@@ -45,6 +46,14 @@ public:
 
     void setFireSoundPath(std::string path);
     const std::string& fireSoundPath() const noexcept;
+
+    // Played when the shot hurts something, besides the fire sound.
+    void setHitSoundPath(std::string path) { m_hitSoundPath = std::move(path); }
+    const std::string& hitSoundPath() const noexcept { return m_hitSoundPath; }
+
+    // Nobody hears a silent weapon.
+    void setSilent(bool value) noexcept { m_silent = value; }
+    bool silent() const noexcept { return m_silent; }
 
     void setAmmo(int magazineSize, int maxAmmo, int initialAmmo = -1) noexcept;
     bool usesAmmo() const noexcept;
@@ -122,6 +131,8 @@ private:
     double m_damage = 0.0;
     double m_rangeCells = 8.0;
     std::string m_fireSoundPath;
+    std::string m_hitSoundPath;
+    bool m_silent = false;
     bool m_usesAmmo = false;
     int m_magazineSize = 0;
     int m_maxAmmo = 0;

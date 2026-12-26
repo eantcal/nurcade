@@ -130,7 +130,8 @@ public:
     void advanceAnimations(SpriteCollection& sprites, double deltaSeconds);
 
     void alertActors(const ActorScene& scene, const ViewWeapon& weapon);
-    void firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon);
+    // True when the shot hurts something.
+    bool firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon);
 
     void damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage);
 

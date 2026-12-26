@@ -32,6 +32,7 @@ std::string validProjectJson()
             "visible": true,
             "screenHeightFraction": 0.34
           },
+          "unarmedWeapon": { "file": "weapons/fist/fist.weapon.json" },
           "backgroundMusic": {
             "file": "audio/holst_mars_15s_no_fadein.ogg",
             "enabled": true,
@@ -126,6 +127,7 @@ TEST(SceneLoader, LoadsValidProjectFile)
     EXPECT_TRUE(result.scene.playerWeapon.visible);
     EXPECT_DOUBLE_EQ(result.scene.playerWeapon.screenHeightFraction, 0.34);
     ASSERT_EQ(result.scene.playerWeapons.size(), 1u);
+    EXPECT_EQ(result.scene.unarmedWeapon.file, "weapons/fist/fist.weapon.json");
     EXPECT_EQ(
         result.scene.playerWeapons.front().file,
         "weapons/super_shotgun/super_shotgun.weapon.json");

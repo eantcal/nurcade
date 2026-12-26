@@ -380,6 +380,14 @@ SceneLoader::Result SceneLoader::loadFromDocument(
 			"playerWeapon");
 	}
 
+	if (document.contains("unarmedWeapon")) {
+		readPlayerWeapon(
+			document["unarmedWeapon"],
+			result.scene.unarmedWeapon,
+			result.errors,
+			"unarmedWeapon");
+	}
+
 	if (document.contains("playerWeapons")) {
 		if (!document["playerWeapons"].is_array()) {
 			result.errors.push_back("playerWeapons must be an array.");

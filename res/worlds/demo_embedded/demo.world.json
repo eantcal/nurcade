@@ -33,6 +33,12 @@
     "unlocked": false,
     "screenHeightFraction": 0.48
   },
+  "unarmedWeapon": {
+    "file": "weapons/fist/fist.weapon.json",
+    "visible": true,
+    "unlocked": true,
+    "screenHeightFraction": 0.62
+  },
   "playerWeapons": [
     {
       "file": "weapons/pistol/pistol.weapon.json",

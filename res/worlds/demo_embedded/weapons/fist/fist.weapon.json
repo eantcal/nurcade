@@ -1,0 +1,48 @@
+{
+  "weapon": "fist",
+  "format": "PNG",
+  "frameWidth": 640,
+  "frameHeight": 440,
+  "screenHeightFraction": 0.62,
+  "damage": 15,
+  "rangeCells": 1.25,
+  "silent": true,
+  "anchor": {
+    "x": 0.5,
+    "y": 1
+  },
+  "baseOffset": {
+    "x": 0,
+    "y": 4
+  },
+  "bob": {
+    "enabled": true,
+    "amount": 0.6,
+    "amplitudeX": 8,
+    "amplitudeY": 6,
+    "frequencyHz": 2.8
+  },
+  "animations": {
+    "idle": {
+      "frameDurationMs": 140,
+      "loop": true,
+      "files": [
+        "idle/idle_00.png"
+      ]
+    },
+    "fire": {
+      "frameDurationMs": 75,
+      "loop": false,
+      "files": [
+        "fire/fire_00.png",
+        "fire/fire_01.png",
+        "fire/fire_02.png",
+        "fire/fire_03.png"
+      ]
+    }
+  },
+  "sounds": {
+    "fire": "sounds/swing.ogg",
+    "hit": "sounds/hit.ogg"
+  }
+}

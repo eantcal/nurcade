@@ -408,7 +408,7 @@ void Combat::advanceAnimations(SpriteCollection& sprites, double deltaSeconds)
 void Combat::alertActors(const ActorScene& scene, const ViewWeapon& weapon)
 {
     const auto cellSize = averageCellSize(scene.map);
-    if (cellSize <= 0.0) {
+    if (cellSize <= 0.0 || weapon.silent()) {
         return;
     }
     for (auto& actor : actors) {
@@ -429,10 +429,10 @@ void Combat::alertActors(const ActorScene& scene, const ViewWeapon& weapon)
     }
 }
 
-void Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
+bool Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
 {
     if (weapon.damage() <= 0.0 || weapon.rangeCells() <= 0.0) {
-        return;
+        return false;
     }
     const auto range = weapon.rangeCells() * averageCellSize(scene.map);
     const auto aim = cameraRadians(scene.player);
@@ -483,6 +483,7 @@ void Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
     else if (bestActor) {
         damageActor(scene, *bestActor, *scene.sprites.get(bestActor->spriteIndex), weapon.damage());
     }
+    return bestProp || bestActor;
 }
 
 void Combat::damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage)

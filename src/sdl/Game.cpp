@@ -404,7 +404,9 @@ void Game::useWeapon(const bool* keys)
             m_audio.playEffect(weapon.fireSoundPath(), 100);
         }
         m_combat.alertActors(actorScene(), weapon);
-        m_combat.firePlayerWeapon(actorScene(), weapon);
+        if (m_combat.firePlayerWeapon(actorScene(), weapon) && !weapon.hitSoundPath().empty()) {
+            m_audio.playEffect(weapon.hitSoundPath(), 100);
+        }
     }
     if (action.reloaded) {
         announceReload();

@@ -72,6 +72,7 @@ public static class WeaponMetadataLoader
             document.BaseOffset = ReadPoint(json.RootElement, "baseOffset", new WeaponPointMetadata());
             document.Bob = ReadBob(json.RootElement);
             document.FireBehavior = ReadFireBehavior(json.RootElement);
+            document.Silent = ReadOptionalBool(json.RootElement, "silent", false);
             document.Sounds = ReadSounds(json.RootElement, metadataDirectory, result.Errors);
             document.Ammo = ReadAmmo(json.RootElement, result.Errors);
 
@@ -211,13 +212,17 @@ public static class WeaponMetadataLoader
         }
 
         var sounds = new WeaponSoundMetadata {
-            Fire = ReadOptionalString(soundsJson, "fire", string.Empty)
+            Fire = ReadOptionalString(soundsJson, "fire", string.Empty),
+            Hit = ReadOptionalString(soundsJson, "hit", string.Empty)
         };
 
-        if (!string.IsNullOrWhiteSpace(sounds.Fire)) {
-            var absolutePath = Path.GetFullPath(Path.Combine(metadataDirectory, sounds.Fire));
+        foreach (var (use, file) in new[] { ("fire", sounds.Fire), ("hit", sounds.Hit) }) {
+            if (string.IsNullOrWhiteSpace(file)) {
+                continue;
+            }
+            var absolutePath = Path.GetFullPath(Path.Combine(metadataDirectory, file));
             if (!File.Exists(absolutePath)) {
-                errors.Add($"Missing weapon fire sound file: {absolutePath}");
+                errors.Add($"Missing weapon {use} sound file: {absolutePath}");
             }
         }
 

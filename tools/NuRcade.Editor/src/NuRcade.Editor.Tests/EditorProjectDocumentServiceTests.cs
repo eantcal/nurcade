@@ -272,6 +272,7 @@ public sealed class EditorProjectDocumentServiceTests
                 Path.Combine(weaponDirectory.FullName, "test.weapon.json"),
                 """{ "weapon": "test", "screenHeightFraction": 0.34 }""");
             File.WriteAllBytes(Path.Combine(weaponDirectory.FullName, "idle.png"), [0x42]);
+            map.UnarmedWeapon = new WorldPlayerWeapon { File = "weapons/test_weapon/test.weapon.json" };
             map.PlayerWeapon = new WorldPlayerWeapon {
                 File = "weapons/test_weapon/test.weapon.json",
                 Visible = true,
@@ -301,6 +302,7 @@ public sealed class EditorProjectDocumentServiceTests
             Assert.AreEqual("sprites/sprite_test.sprite.json", loaded.Document.SpriteSets[0]);
             Assert.IsTrue(File.Exists(Path.Combine(exportDirectory.FullName, "textures", "sky_texture_sky_clouds.png")));
             Assert.IsTrue(File.Exists(Path.Combine(exportDirectory.FullName, "textures", "01_wall.bmp")));
+            StringAssert.Contains(File.ReadAllText(result.WorldPath), "\"unarmedWeapon\"");
             Assert.IsNotNull(loaded.Document.PlayerWeapon);
             Assert.AreEqual(
                 "weapons/test_weapon/test.weapon.json",

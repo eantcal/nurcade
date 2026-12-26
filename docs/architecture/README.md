@@ -274,7 +274,7 @@ Enemies walk straight toward the player and slide along walls. They do not plan 
 
 ### The player's shot
 
-A shot has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. Explosions damage everything in their radius, the player included, and can set off other barrels.
+A shot has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the fists of the demo. `Arsenal` hands it out while the player has no weapon. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. Explosions damage everything in their radius, the player included, and can set off other barrels.
 
 ### Lives and checkpoints
 

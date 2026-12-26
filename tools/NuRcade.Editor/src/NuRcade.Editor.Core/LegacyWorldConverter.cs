@@ -36,7 +36,8 @@ public static class LegacyWorldConverter
                 CellDepth = map.CellHeight,
                 DefaultWallHeight = defaultWallHeight
             },
-            PlayerWeapon = ClonePlayerWeapon(map.PlayerWeapon)
+            PlayerWeapon = ClonePlayerWeapon(map.PlayerWeapon),
+            UnarmedWeapon = ClonePlayerWeapon(map.UnarmedWeapon)
         };
         CopyPlayerWeapons(map.PlayerWeapons, world.PlayerWeapons);
         world.BackgroundMusic = CloneBackgroundMusic(map.BackgroundMusic);
@@ -210,6 +211,7 @@ public static class LegacyWorldConverter
             Brightness = world.Brightness,
             DepthShading = world.DepthShading,
             PlayerWeapon = ClonePlayerWeapon(world.PlayerWeapon),
+            UnarmedWeapon = ClonePlayerWeapon(world.UnarmedWeapon),
             BackgroundMusic = CloneBackgroundMusic(activeLayer?.BackgroundMusic ?? world.BackgroundMusic)
         };
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);

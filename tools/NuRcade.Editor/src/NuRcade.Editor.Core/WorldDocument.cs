@@ -22,6 +22,8 @@ public sealed class WorldDocument
     public bool Panorama360 { get; set; }
     public string? SolarSkyMask { get; set; }
     public WorldPlayerWeapon? PlayerWeapon { get; set; }
+    /// <summary>In use while the player has no weapon.</summary>
+    public WorldPlayerWeapon? UnarmedWeapon { get; set; }
     public List<WorldPlayerWeapon> PlayerWeapons { get; set; } = [];
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
     public string? ActiveLayer { get; set; }

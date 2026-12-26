@@ -103,6 +103,7 @@ public:
 		CombatStats playerStats;
 		PlayerWeapon playerWeapon;
 		std::vector<PlayerWeapon> playerWeapons;
+		PlayerWeapon unarmedWeapon; // In use while the player has no weapon. May have no file.
 		BackgroundMusic backgroundMusic;
 		std::vector<std::string> spriteSets;
 		std::vector<SpriteInstance> spriteInstances;

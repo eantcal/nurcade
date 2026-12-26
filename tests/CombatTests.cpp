@@ -2,6 +2,7 @@
 #include "Footing.h"
 #include "Player.h"
 #include "SpriteCollection.h"
+#include "ViewWeapon.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
@@ -134,6 +135,33 @@ TEST_F(CombatTests, MeleeNeedsToBeCloseAndWaitsForItsCooldown)
     EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
     update();
     EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
+}
+
+TEST_F(CombatTests, APunchHurtsOnlyWhatIsCloseAndMakesNoNoise)
+{
+    ViewWeapon fist;
+    fist.setDamage(15.0);
+    fist.setRangeCells(1.25);
+    fist.setSilent(true);
+    player.faceDegrees(0);
+
+    auto far = enemy("far", 4.5);
+    far.detectionRadiusCells = 1.0;
+    spawn(far);
+    combat.alertActors({ player, map, sprites }, fist);
+    EXPECT_DOUBLE_EQ(combat.actors.front().noiseAlertSecondsRemaining, 0.0);
+    EXPECT_FALSE(combat.firePlayerWeapon({ player, map, sprites }, fist));
+    EXPECT_DOUBLE_EQ(combat.actors.front().health, 30.0);
+
+    spawn(enemy("near", 2.5));
+    EXPECT_TRUE(combat.firePlayerWeapon({ player, map, sprites }, fist));
+    EXPECT_DOUBLE_EQ(combat.actors.back().health, 15.0);
+    EXPECT_TRUE(combat.firePlayerWeapon({ player, map, sprites }, fist));
+    EXPECT_TRUE(combat.actors.back().dead);
+
+    fist.setSilent(false);
+    combat.alertActors({ player, map, sprites }, fist);
+    EXPECT_GT(combat.actors.front().noiseAlertSecondsRemaining, 0.0);
 }
 
 TEST_F(CombatTests, ABarrelStopsTheShotAndHurtsWhoeverIsNear)

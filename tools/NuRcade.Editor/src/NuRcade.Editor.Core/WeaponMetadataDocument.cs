@@ -9,6 +9,8 @@ public sealed class WeaponMetadataDocument
     public double ScreenHeightFraction { get; set; } = 0.45;
     public double Damage { get; set; }
     public double RangeCells { get; set; } = 8.0;
+    /// <summary>Firing does not alert the enemies.</summary>
+    public bool Silent { get; set; }
     public WeaponFireBehaviorMetadata? FireBehavior { get; set; }
     public WeaponSoundMetadata? Sounds { get; set; }
     public WeaponAmmoMetadata? Ammo { get; set; }
@@ -21,6 +23,7 @@ public sealed class WeaponMetadataDocument
 public sealed class WeaponSoundMetadata
 {
     public string Fire { get; set; } = string.Empty;
+    public string Hit { get; set; } = string.Empty;
 }
 
 public sealed class WeaponFireBehaviorMetadata

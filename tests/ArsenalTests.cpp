@@ -145,4 +145,35 @@ TEST_F(ArsenalTests, EmptyHandsTakeTheFirstWeaponFound)
     EXPECT_TRUE(arsenal.refillActive());
 }
 
+TEST_F(ArsenalTests, BareHandsFightUntilAWeaponIsFound)
+{
+    write("fist.json", R"({ "weapon": "fist", "damage": 15, "rangeCells": 1.25, "silent": true,
+        "sounds": { "fire": "swing.wav", "hit": "hit.wav" }, "animations": {
+            "idle": { "files": ["a.png"] },
+            "fire": { "files": ["a.png", "b.png"], "frameDurationMs": 30, "loop": false } } })");
+    scene.playerWeapons = { { "pistol.json", true, false } };
+    scene.unarmedWeapon = { "fist.json" };
+    arsenal.load(scene, source);
+
+    EXPECT_FALSE(arsenal.armed());
+    ASSERT_NE(arsenal.active(), nullptr);
+    EXPECT_EQ(arsenal.active()->name(), "fist");
+    EXPECT_TRUE(arsenal.active()->silent());
+    EXPECT_EQ(arsenal.active()->hitSoundPath(), (directory / "").string() + "hit.wav");
+    EXPECT_EQ(arsenal.entries().size(), 1u); // Hands take no weapon slot.
+    EXPECT_TRUE(step(fire).fired);
+    EXPECT_FALSE(step(fire).fired); // One punch for every press.
+    EXPECT_FALSE(arsenal.refillActive());
+
+    const auto unarmed = arsenal.state();
+    EXPECT_TRUE(unarmed.activeFile.empty());
+    EXPECT_EQ(arsenal.pickUp("pistol.json"), Arsenal::Pickup::Unlocked);
+    EXPECT_TRUE(arsenal.armed());
+    EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+
+    arsenal.restore(unarmed);
+    EXPECT_FALSE(arsenal.armed());
+    EXPECT_EQ(arsenal.active()->name(), "fist");
+}
+
 } // namespace

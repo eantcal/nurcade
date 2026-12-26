@@ -8,6 +8,7 @@
             "visible": true,
             "screenHeightFraction": 0.34
           },
+          "unarmedWeapon": { "file": "weapons/fist/fist.weapon.json" },
           "backgroundMusic": {
             "file": "audio/holst_mars_15s_no_fadein.ogg",
             "enabled": true,

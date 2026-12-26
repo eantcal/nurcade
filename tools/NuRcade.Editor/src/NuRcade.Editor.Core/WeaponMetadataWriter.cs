@@ -47,10 +47,16 @@ public static class WeaponMetadataWriter
                 })
         };
 
+        if (document.Silent) {
+            payload["silent"] = true;
+        }
+
         if (document.Sounds is not null) {
-            payload["sounds"] = new {
-                fire = document.Sounds.Fire
-            };
+            var sounds = new Dictionary<string, string> { ["fire"] = document.Sounds.Fire };
+            if (!string.IsNullOrWhiteSpace(document.Sounds.Hit)) {
+                sounds["hit"] = document.Sounds.Hit;
+            }
+            payload["sounds"] = sounds;
         }
 
         if (document.FireBehavior is not null) {

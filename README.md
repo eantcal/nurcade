@@ -51,7 +51,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 - **Guide robot** — a flying robot leads the way to the next objective, speaks its directions and projects the floor map as a hologram (Windows).
 - **Sprites** — Doom-style eight-direction billboards with multi-frame animation clips (idle / walk / attack / death) and per-distance LOD (mip-map) selection.
 - **Actor AI** — sprites can patrol, detect, chase, return home, and attack; enemies have health, melee or ranged (burst-fire) attacks, and death animations. Weapon fire makes *noise* that temporarily widens nearby enemies' alert radius.
-- **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys.
+- **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys. Until you find a weapon you fight with your fists: a punch is weak and needs contact, but no other enemy hears it.
 - **Pickups** — medikits (health), ammo boxes, key cards (open locked doors), and a computer that unlocks the minimap, plus decorative props.
 - **Interactive doors** — door blocks open on approach (optionally gated by a required key), animate through texture frames, play a sound, and auto-close.
 - **HUD** — an unlockable minimap with a player marker and compass heading, player status (health / weapon / ammo), and an event log for pickups and events.
@@ -69,7 +69,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `PgUp` / `PgDn` | Look up / down (horizon slope) |
 | `Home` / `End` | Shift the projection center (look far up / down) |
 | `1`–`9` | Select weapon by slot |
-| `Space` | Fire the active weapon |
+| `Space` | Fire the active weapon, or punch when unarmed |
 | `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
 | `Tab` | Show or hide the mission status (coastal demo) |

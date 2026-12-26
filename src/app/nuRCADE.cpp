@@ -1186,14 +1186,14 @@ namespace {
 		}
 	}
 
-	void playViewWeaponFireSound(const ViewWeapon& weapon)
+	void playWeaponSound(const std::string& file)
 	{
-		if (!g_soundEffectsEnabled || weapon.fireSoundPath().empty()) {
+		if (!g_soundEffectsEnabled || file.empty()) {
 			return;
 		}
 
 		std::string error;
-		if (!SoundEffectPlayer::playOnce(weapon.fireSoundPath(), 100, &error)
+		if (!SoundEffectPlayer::playOnce(file, 100, &error)
 			&& !g_soundEffectWarningShown) {
 			MessageBox(
 				g_hWnd,
@@ -3490,10 +3490,12 @@ void MovePlayer(double deltaSeconds)
 	if (action.fired) {
 		const auto& weapon = *g_arsenal.active();
 		if (action.fireSound) {
-			playViewWeaponFireSound(weapon);
+			playWeaponSound(weapon.fireSoundPath());
 		}
 		g_combat.alertActors(currentActorScene(), weapon);
-		g_combat.firePlayerWeapon(currentActorScene(), weapon);
+		if (g_combat.firePlayerWeapon(currentActorScene(), weapon)) {
+			playWeaponSound(weapon.hitSoundPath());
+		}
 	}
 	if (action.reloaded) {
 		announceWeaponReload();

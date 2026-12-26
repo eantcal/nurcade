@@ -80,6 +80,10 @@ public static class EditorSceneExporter
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(document.UnarmedWeapon?.File)) {
+            exportDocument.UnarmedWeapon = CopyPlayerWeapon(document, document.UnarmedWeapon, projectDirectory);
+        }
+
         project.SpriteSets.Clear();
         exportDocument.SpriteSetFiles.Clear();
         foreach (var spriteSet in document.SpriteSetFiles) {
@@ -231,6 +235,7 @@ public static class EditorSceneExporter
                 Health = document.PlayerStats.Health
             },
             PlayerWeapon = ClonePlayerWeapon(document.PlayerWeapon),
+            UnarmedWeapon = ClonePlayerWeapon(document.UnarmedWeapon),
             BackgroundMusic = CloneBackgroundMusic(document.BackgroundMusic),
             ActiveLayerId = document.ActiveLayerId,
             StartLayerId = document.StartLayerId,

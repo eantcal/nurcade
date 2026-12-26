@@ -55,6 +55,7 @@ public sealed class EditorMapDocument
     public double Brightness { get; set; } = 1.0;
     public double DepthShading { get; set; } = 100.0;
     public WorldPlayerWeapon? PlayerWeapon { get; set; }
+    public WorldPlayerWeapon? UnarmedWeapon { get; set; }
     public List<WorldPlayerWeapon> PlayerWeapons { get; } = [];
     public WorldBackgroundMusic? BackgroundMusic { get; set; }
 

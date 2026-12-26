@@ -62,7 +62,10 @@ public:
     const std::vector<Entry>& entries() const noexcept { return m_entries; }
     std::size_t activeIndex() const noexcept { return m_active; }
 
-    // The weapon in hand, or null.
+    // True when the player holds a weapon of the arsenal.
+    bool armed() const noexcept { return m_active < m_entries.size(); }
+
+    // The weapon in hand, or the bare hands. Null when the world has no bare hands either.
     const ViewWeapon* active() const noexcept;
 
     // Takes an unlocked weapon in hand.
@@ -77,7 +80,7 @@ public:
         Refilled,
         Full
     };
-    // Unlocks the weapon, or refills it when the player already has it. Equips it when the hands are empty.
+    // Unlocks the weapon, or refills it when the player already has it. Equips it when the player is unarmed.
     Pickup pickUp(const std::string& file);
     // Display name of a weapon of the arsenal, or empty.
     std::string displayName(const std::string& file) const;
@@ -105,6 +108,7 @@ private:
 
     std::vector<Entry> m_entries;
     std::size_t m_active = kNone;
+    std::optional<ViewWeapon> m_bareHands;
     Controls m_previous;
     bool m_reloadPending = false;
 };

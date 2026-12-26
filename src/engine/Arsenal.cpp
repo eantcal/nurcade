@@ -36,6 +36,7 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
     weapon.setScreenHeightFraction(readJsonDouble(document, "screenHeightFraction", 0.45));
     weapon.setDamage(readJsonDouble(document, "damage", 0.0));
     weapon.setRangeCells(readJsonDouble(document, "rangeCells", 8.0));
+    weapon.setSilent(readJsonBool(document, "silent", false));
     if (const auto* fire = section("fireBehavior")) {
         weapon.setFireBehavior(
             readJsonBool(*fire, "automatic", false),
@@ -50,6 +51,9 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
     if (const auto* sounds = section("sounds")) {
         if (const auto sound = readJsonString(*sounds, "fire", {}); !sound.empty()) {
             weapon.setFireSoundPath(joinPath(directory, sound));
+        }
+        if (const auto sound = readJsonString(*sounds, "hit", {}); !sound.empty()) {
+            weapon.setHitSoundPath(joinPath(directory, sound));
         }
     }
     if (const auto* ammo = section("ammo")) {
@@ -104,19 +108,27 @@ void Arsenal::load(const SceneLoader::Scene& scene, const ArsenalSource& source)
         configs.push_back(scene.playerWeapon);
     }
 
-    std::size_t preferred = 0;
-    for (const auto& config : configs) {
+    const auto open = [&source](const SceneLoader::PlayerWeapon& config) -> std::optional<ViewWeapon> {
         if (!config.visible || config.file.empty()) {
-            continue;
+            return std::nullopt;
         }
         const auto path = joinPath(source.directory, config.file);
         auto weapon = loadViewWeapon(path, source);
         if (!weapon) {
             source.reportError("Failed to load player weapon metadata:\n" + path);
-            continue;
         }
-        if (config.screenHeightFraction > 0.0) {
+        else if (config.screenHeightFraction > 0.0) {
             weapon->setScreenHeightFraction(config.screenHeightFraction);
+        }
+        return weapon;
+    };
+
+    m_bareHands = open(scene.unarmedWeapon);
+    std::size_t preferred = 0;
+    for (const auto& config : configs) {
+        auto weapon = open(config);
+        if (!weapon) {
+            continue;
         }
         if (config.file == scene.playerWeapon.file) {
             preferred = m_entries.size();
@@ -130,12 +142,12 @@ void Arsenal::load(const SceneLoader::Scene& scene, const ArsenalSource& source)
 
 const ViewWeapon* Arsenal::active() const noexcept
 {
-    return m_active < m_entries.size() ? &m_entries[m_active].weapon : nullptr;
+    return armed() ? &m_entries[m_active].weapon : m_bareHands ? &*m_bareHands : nullptr;
 }
 
 ViewWeapon* Arsenal::hand() noexcept
 {
-    return m_active < m_entries.size() ? &m_entries[m_active].weapon : nullptr;
+    return const_cast<ViewWeapon*>(std::as_const(*this).active());
 }
 
 std::size_t Arsenal::find(const std::string& file) const
@@ -173,7 +185,7 @@ Arsenal::State Arsenal::state() const
         state.entries.push_back({ entry.file, entry.unlocked,
             entry.weapon.ammoInMagazine(), entry.weapon.reserveAmmo() });
     }
-    if (m_active < m_entries.size()) {
+    if (armed()) {
         state.activeFile = m_entries[m_active].file;
     }
     return state;
@@ -207,7 +219,7 @@ Arsenal::Pickup Arsenal::pickUp(const std::string& file)
     auto& entry = m_entries[index];
     if (!entry.unlocked) {
         entry.unlocked = true;
-        if (!active()) {
+        if (!armed()) {
             equip(index);
         }
         return Pickup::Unlocked;
@@ -246,7 +258,7 @@ bool Arsenal::unlockAll() noexcept
         changed = !entry.unlocked || changed;
         entry.unlocked = true;
     }
-    if (!active()) {
+    if (!armed()) {
         equipFirstUnlocked();
     }
     return changed;
