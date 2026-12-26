@@ -638,9 +638,11 @@ foreach ($level in $world.layers) {
 }
 if ($LandingIntro) {
     . (Join-Path $PSScriptRoot 'Add-DemoStory.ps1')
-    $annex = Add-DemoStory -World $world -TextureKeys $textureKeys -Fixtures $fixtures -PropsDirectory $textureDirectory.FullName
-    $annex | ConvertTo-Json -Depth 100 -Compress |
-        Set-Content -LiteralPath (Join-Path $OutputDirectory 'annex.world.json') -Encoding utf8NoBOM
+    $buildings = Add-DemoStory -World $world -TextureKeys $textureKeys -Fixtures $fixtures -PropsDirectory $textureDirectory.FullName
+    foreach ($file in $buildings.Keys) {
+        $buildings[$file] | ConvertTo-Json -Depth 100 -Compress |
+            Set-Content -LiteralPath (Join-Path $OutputDirectory $file) -Encoding utf8NoBOM
+    }
 }
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

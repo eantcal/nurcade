@@ -294,7 +294,7 @@ A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`]
 - With `restartOnDeath` there are no lives and no recovery stations. The only checkpoint is the one at the entrance, so a death resets the whole building.
 - After the count, `nextWorld` replaces the ending. The player loads that file and hands over a [`CampaignProgress`](../../src/engine/Campaign.h): score, time and weapons. Keys, maps and the ledger belong to the world and start empty. Only the last world writes to the best scores.
 
-The train between the two buildings is an ordinary level with animated walls. `Lifts` ends the ride after `automaticSeconds` and keeps the player's position, because the carriage stands on the same cells in both levels.
+The train between two buildings is an ordinary level with animated walls. `Lifts` ends the ride after `automaticSeconds` and keeps the player's position, because the carriage stands on the same cells in both levels.
 
 ## 10. HUD, sound and capture
 

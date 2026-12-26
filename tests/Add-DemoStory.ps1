@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 
-# The Breach: alien nodes and a maglev terminal in the coastal facility, and the annex at the other end of the line.
+# The Breach: alien nodes and a maglev terminal in the coastal facility, and the other buildings along the line.
 
 function Copy-DemoValue($Value) {
     return $Value | ConvertTo-Json -Depth 100 -Compress | ConvertFrom-Json -AsHashtable
@@ -76,6 +76,30 @@ function New-StoryPartition($Arms, $Texture) {
     }
 }
 
+# Glass from floor to ceiling between metal profiles. All of it lets the view through.
+function New-StoryGlassWall($Arms, $Glass, $Frame) {
+    $pane = {
+        param($x0, $z0, $x1, $z1, $texture, $bottom, $top)
+        $span = New-StorySpan $x0 $z0 $x1 $z1 $texture $bottom $top
+        $span.kind = 'transparent'
+        $span
+    }
+    & $pane 0.485 0.485 0.515 0.515 $Frame 0 512
+    foreach ($arm in $Arms.ToCharArray()) {
+        $near, $far = if ($arm -cin 'n', 'w') { 0, 0.485 } else { 0.515, 1 }
+        foreach ($part in @(0.49, 0.51, $Frame, 0, 20), @(0.497, 0.503, $Glass, 20, 496), @(0.49, 0.51, $Frame, 496, 512)) {
+            $from, $to, $texture, $bottom, $top = $part
+            $span = if ($arm -cin 'n', 's') { & $pane $from $near $to $far $texture $bottom $top }
+                else { & $pane $near $from $far $to $texture $bottom $top }
+            $long = if ($arm -cin 'n', 's') { 'east', 'west' } else { 'north', 'south' }
+            $span.facesEnabled = @{ north = $false; south = $false; east = $false; west = $false }
+            foreach ($face in $long) { $span.facesEnabled[$face] = $true }
+            if ($texture -eq $Glass) { $span.Remove('faceTextures') }
+            $span
+        }
+    }
+}
+
 function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
     $texture = { param($name) Get-StoryTexture $Factory $name }
     $room = @{
@@ -107,6 +131,12 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
 
     switch -CaseSensitive ($Symbol) {
         '.' { return $room }
+        ',' { $room.floor.texture = & $texture $Theme.carpet; return $room }
+        'P' { $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.panel)); return $room }
+        'G' {
+            $room.walls = @(New-StoryGlassWall $Arms (& $texture 'office-glass') (& $texture 'facility-window-trim'))
+            return $room
+        }
         '#' { $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.wall)); return $room }
         'S' {
             $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.wall))
@@ -119,8 +149,17 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
             $room.walls = @(New-StoryWindow $side[0] 0.45 0.55 (& $texture $Theme.wall) '9e' $side[1] $glass @($side[1]))
             return $room
         }
-        'd' {
+        { $_ -cin 'd', 'D' } {
             $block = Copy-DemoValue $Factory.CorridorDoor
+            if ($Symbol -ceq 'D') {
+                $block.door.frames = @(0..7 | ForEach-Object { & $texture "office-door-$_" })
+                foreach ($wall in $block.walls) {
+                    $wall.texture = if ($wall.kind -eq 'transparent') { $block.door.frames[0] } else { & $texture $Theme.wall }
+                    if ($wall.faceTextures) {
+                        foreach ($face in @($wall.faceTextures.Keys)) { $wall.faceTextures[$face] = $wall.texture }
+                    }
+                }
+            }
             $block.floor = $room.floor
             $block.ceiling = $room.ceiling
             $along = $Arms.Contains('e') -and $Arms.Contains('w')
@@ -184,13 +223,13 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
 function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
-    $walls = '#SwdM'
+    $walls = '#PSwdDGM'
     $cells = @(foreach ($row in 0..15) {
         if ($Plan.rows[$row].Length -ne 16) { throw "Row $row of '$($Plan.id)' does not have 16 cells." }
         ,@(foreach ($column in 0..15) {
             $symbol = $Plan.rows[$row][$column].ToString()
             $arms = ''
-            if ($symbol -cin '#', 'S', 'd') {
+            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G') {
                 foreach ($side in @('n', -1, 0), @('e', 0, 1), @('s', 1, 0), @('w', 0, -1)) {
                     $r = $row + $side[1]; $c = $column + $side[2]
                     if ($r -in 0..15 -and $c -in 0..15 -and $walls.Contains($Plan.rows[$r][$c])) { $arms += $side[0] }
@@ -225,16 +264,21 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
             @{ xCell = $post[0]; yCell = $post[1]; radius = 88; height = 512; texture = '9e'; collision = $true }
         })
     }
+    $fixture = $theme.light ?? 'Ceiling strip light'
+    $thickness = $theme.light ? $Factory.ModelScales[$fixture] : 0.05
     $level.models = @(foreach ($light in $Plan.lights) {
         @{
-            asset = 'Ceiling strip light'; xCell = $light[0]; yCell = $light[1]; yawDegrees = 90
-            scaleCells = 0.05; elevationCells = 0.95; collision = $false
+            asset = $fixture; xCell = $light[0]; yCell = $light[1]; yawDegrees = 90
+            scaleCells = $thickness; elevationCells = 1 - $thickness; collision = $false
             light = @{ color = '#ECF4FF'; rangeCells = 3.0; intensity = $light[2] ?? 1.7; heightFraction = 0.0 }
         }
     }) + @(foreach ($item in $Plan.models) {
         $scale = $Factory.ModelScales[$item[0]]
         if (!$scale) { throw "The demo has no '$($item[0])' to take the size from." }
-        @{ asset = $item[0]; xCell = $item[1]; yCell = $item[2]; yawDegrees = $item[3]; scaleCells = $scale; collision = $true }
+        $model = @{ asset = $item[0]; xCell = $item[1]; yCell = $item[2]; yawDegrees = $item[3]; scaleCells = $scale; collision = $true }
+        # Pictures and screens hang on a wall, out of the way.
+        if ($item[4]) { $model.elevationCells = $item[4]; $model.collision = $false }
+        $model
     })
     return $level
 }
@@ -304,7 +348,19 @@ function Get-StoryStop($Level, $RequiredKey) {
     }
 }
 
-# Adds the story to the coastal facility and returns the world of the annex.
+function Add-StoryTextures($World, $TextureKeys, $Textures, $Fixtures, $PropsDirectory) {
+    $free = [Collections.Generic.Queue[string]]::new([string[]]@(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
+        Where-Object { !$World.textures.ContainsKey($_) }))
+    foreach ($id in $Textures.Keys | Sort-Object) {
+        if (!$free.Count) { throw 'No texture IDs left for the story.' }
+        $key = $free.Dequeue()
+        $TextureKeys[$id] = $key
+        Copy-Item -LiteralPath (Join-Path $Fixtures "$id.png") -Destination $PropsDirectory
+        $World.textures[$key] = @{ name = $Textures[$id]; file = "props/$id.png" }
+    }
+}
+
+# Adds the story to the coastal facility and returns the worlds of the other buildings by file name.
 function Add-DemoStory {
     param(
         [Parameter(Mandatory)] [System.Collections.IDictionary] $World,
@@ -315,16 +371,9 @@ function Add-DemoStory {
 
     $read = { param($name) Get-Content -LiteralPath (Join-Path $Fixtures $name) -Raw | ConvertFrom-Json -AsHashtable }
     $story = & $read 'story.json'
+    $office = & $read 'story-office.json'
 
-    $freeTextures = [Collections.Generic.Queue[string]]::new([string[]]@(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
-        Where-Object { !$World.textures.ContainsKey($_) }))
-    foreach ($id in $story.textures.Keys | Sort-Object) {
-        if (!$freeTextures.Count) { throw 'No texture IDs left for the story.' }
-        $key = $freeTextures.Dequeue()
-        $TextureKeys[$id] = $key
-        Copy-Item -LiteralPath (Join-Path $Fixtures "$id.png") -Destination $PropsDirectory
-        $World.textures[$key] = @{ name = $story.textures[$id]; file = "props/$id.png" }
-    }
+    Add-StoryTextures $World $TextureKeys $story.textures $Fixtures $PropsDirectory
 
     $node = & $read 'alien-node.mesh.json'
     $remains = & $read 'alien-node-models.json'
@@ -360,8 +409,9 @@ function Add-DemoStory {
     $argine.health = $argine.maxHealth = 90
     $factory.Sprites['argine07'] = $argine
 
-    # The annex starts from the facility as it was before the story.
+    # The other buildings start from the facility as it was before the story.
     $annex = Copy-DemoValue $World
+    $headquarters = Copy-DemoValue $World
 
     $research = $story.research
     foreach ($id in $research.nodes.Keys) {
@@ -384,18 +434,38 @@ function Add-DemoStory {
     $World.gameGoal = $research.goal
     $World.mission = $research.mission
 
-    return New-DemoAnnex $annex $story $factory
+    $office.transit = $story.annex.transit
+    foreach ($id in $office.themes.Keys) { $story.themes[$id] = $office.themes[$id] }
+    foreach ($name in $office.furniture.Keys) { $factory.ModelScales[$name] = $office.furniture[$name].scaleCells }
+
+    Remove-UnusedStoryTextures $headquarters @(
+        $TextureKeys.Values; $story.themes.Values.Values; $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
+        ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
+    )
+    Add-StoryTextures $headquarters $TextureKeys $office.textures $Fixtures $PropsDirectory
+    foreach ($name in $office.furniture.Keys) {
+        $mesh = & $read "$($office.furniture[$name].id).mesh.json"
+        $mesh.texture = $TextureKeys['office-furniture']
+        $mesh.material = @{ metallic = 0.0; roughness = 0.55; emissiveTexture = $TextureKeys['office-furniture-glow'] }
+        $headquarters.modelAssets[$name] = $mesh
+    }
+
+    return [ordered]@{
+        'office.world.json' = New-StoryBuilding $headquarters $story $factory $office
+        'annex.world.json' = New-StoryBuilding $annex $story $factory $story.annex
+    }
 }
 
-function New-DemoAnnex($World, $Story, $Factory) {
-    $plan = $Story.annex
+# A building at the next stop of the train. It keeps the rooftop of the facility only when its plan has one.
+function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     $roof = $World.layers | Where-Object id -EQ 'level_roof'
     $roofStop = $World.layerTransitions | Where-Object fromLayer -EQ 'level_roof' | Select-Object -First 1
     $roofArrival = ($World.layerTransitions | Where-Object toLayer -EQ 'level_roof' | Select-Object -First 1).targetPlayerStart
 
     # Only the rooftop keeps its blocks.
     $blocks = @{}
-    foreach ($id in @($roof.cells | ForEach-Object { $_ }) + $roofStop.trigger.blockId + '00') {
+    $kept = if ($Plan.roof) { @($roof.cells | ForEach-Object { $_ }) + $roofStop.trigger.blockId }
+    foreach ($id in @($kept) + '00') {
         if ($World.blocks.ContainsKey($id)) { $blocks[$id] = $World.blocks[$id] }
     }
     $World.blocks = $blocks
@@ -404,21 +474,21 @@ function New-DemoAnnex($World, $Story, $Factory) {
     $Factory.Spares = [Collections.Generic.Queue[string]]::new([string[]]@(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
         Where-Object { !$blocks.ContainsKey($_) }))
 
-    $World.name = $plan.name
+    $World.name = $Plan.name
     foreach ($field in 'landingIntroModel', 'landingIntroRamp') { $World.Remove($field) }
     $World.layers = @()
     $World.layerTransitions = @()
     $World.spriteInstances = @()
 
-    $transit = ConvertTo-StoryLevel $Factory $plan.transit -Moving
+    $transit = ConvertTo-StoryLevel $Factory $Plan.transit -Moving
     Add-StoryGuide $transit
     $station = ConvertTo-StoryLevel $Factory $Story.station
-    Add-StoryActors $Factory $station $plan.stationActors
-    Add-StoryNodes $Factory $station $plan.stationNodes
+    Add-StoryActors $Factory $station $Plan.stationActors
+    Add-StoryNodes $Factory $station $Plan.stationNodes
     Add-StoryGuide $station
     $stops = [ordered]@{ $station.id = Get-StoryStop $station }
     $World.layers = @($transit, $station)
-    foreach ($floor in $plan.floors) {
+    foreach ($floor in $Plan.floors) {
         $level = ConvertTo-StoryLevel $Factory $floor
         Add-StoryActors $Factory $level $floor.actors
         Add-StoryNodes $Factory $level $floor.nodes
@@ -435,23 +505,25 @@ function New-DemoAnnex($World, $Story, $Factory) {
         $World.layers += $level
     }
 
-    $roof.name = $plan.roof.name
-    $roof.spriteInstances = @()
-    $roof.playerStart = $roofArrival
-    Add-StoryActors $Factory $roof $plan.roof.actors
-    Add-StoryGuide $roof
-    $stops[$roof.id] = @{ trigger = $roofStop.trigger; arrival = $roofArrival }
-    $World.layers += $roof
+    if ($Plan.roof) {
+        $roof.name = $Plan.roof.name
+        $roof.spriteInstances = @()
+        $roof.playerStart = $roofArrival
+        Add-StoryActors $Factory $roof $Plan.roof.actors
+        Add-StoryGuide $roof
+        $stops[$roof.id] = @{ trigger = $roofStop.trigger; arrival = $roofArrival }
+        $World.layers += $roof
+    }
     Connect-StoryLifts $World $stops @($stops.Keys)
-    $World.layerTransitions += @{ fromLayer = $transit.id; toLayer = $station.id; automaticSeconds = $plan.rideSeconds }
+    $World.layerTransitions += @{ fromLayer = $transit.id; toLayer = $station.id; automaticSeconds = $Plan.rideSeconds }
 
     $World.startLayer = $transit.id
     # The root repeats a level without music of its own, because its music plays on all such levels.
     $World.activeLayer = $station.id
     $World.playerStart = $station.playerStart
     $World.cells = $station.cells
-    $World.gameGoal = $plan.goal
-    $World.mission = $plan.mission
+    $World.gameGoal = $Plan.goal
+    $World.mission = $Plan.mission
     Remove-UnusedStoryAssets $World
     return $World
 }
@@ -479,7 +551,11 @@ function Remove-UnusedStoryAssets($World) {
         if (!$models.Contains($name)) { $World.modelAssets.Remove($name) }
     }
 
-    # Every texture ID in the blocks, the models and the levels.
+    Remove-UnusedStoryTextures $World
+}
+
+# Keeps the textures of the blocks, the models and the levels, and any ID found in the extra values.
+function Remove-UnusedStoryTextures($World, $Extra) {
     $used = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $note = {
         param($value)
@@ -487,6 +563,7 @@ function Remove-UnusedStoryAssets($World) {
         elseif ($value -is [System.Collections.IDictionary]) { foreach ($item in $value.Values) { & $note $item } }
         elseif ($value -is [System.Collections.IEnumerable]) { foreach ($item in $value) { & $note $item } }
     }
+    & $note $Extra
     foreach ($block in $World.blocks.Values) { & $note $block }
     foreach ($mesh in $World.modelAssets.Values) { & $note $mesh.texture; & $note $mesh.material }
     foreach ($level in $World.layers) { & $note $level.solarSkyMask; & $note $level.columns }

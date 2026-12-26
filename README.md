@@ -93,13 +93,14 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 ### The mission
 
-The coastal demo tells a story in two buildings, **The Breach**. Aliens have taken over a research facility and planted biological nodes on its floors.
+The coastal demo tells a story in three buildings, **The Breach**. Aliens have taken over a research facility and planted biological nodes on its floors.
 
 1. The guide robot gives you your orders on the rooftop. Press **Enter** to begin.
 2. Destroy the eight nodes of the research building. The robot leads you to them. A node explodes, so shoot it from a distance.
 3. Take the lift to the **Maglev Terminal** and board the train. It does not leave while a node is alive. The score of the first building is counted here.
-4. The train takes you to the annex. You keep your weapons and your score, while keys, maps and nodes start again from zero.
-5. Destroy the last five nodes, including the origin behind the blue key, and board the dropship on the annex rooftop.
+4. The train takes you to the headquarters, an office building with a reception, an open space, meeting rooms and an executive floor. You keep your weapons and your score, while keys, maps and nodes start again from zero.
+5. Find the green key in the personnel office, destroy the five nodes and go back to the train. The boardroom and the server room are behind that key.
+6. The last stop is the annex. Destroy its five nodes, including the origin behind the blue key, and board the dropship on the annex rooftop.
 
 There are no lives to count and no recovery stations. If you die, you start the building again from its entrance. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 
@@ -242,7 +243,7 @@ ctest --test-dir out/build/linux-x64
 ```
 
 The Linux build does not generate the coastal demo. Pass the path of the
-`coastal.world.json` produced by a Windows build, and keep `annex.world.json` and `props` beside it. On WSL, start the player with
+`coastal.world.json` produced by a Windows build, and keep `office.world.json`, `annex.world.json` and `props` beside it. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -437,8 +438,9 @@ or down. The panorama is a distant coastal city below the terrace, with the sea 
 
 #### Stories across worlds
 
-The player build also generates `annex.world.json`, the second building. Its
-floors are drawn with symbols in `tests/fixtures/environment-props/story.json`
+The player build also generates `office.world.json` and `annex.world.json`, the
+second and the third building. Their floors are drawn with symbols in
+`story-office.json` and `story.json`, both in `tests/fixtures/environment-props`,
 and built by `tests/Add-DemoStory.ps1`. Any world can use the same rules with
 an optional `mission` object next to `gameGoal`:
 

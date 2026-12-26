@@ -70,6 +70,7 @@ public sealed class WorldFieldPreservationTests
 
     [TestMethod]
     [DataRow("coastal.world.json")]
+    [DataRow("office.world.json")]
     [DataRow("annex.world.json")]
     public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
     {

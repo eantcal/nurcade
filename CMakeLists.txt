@@ -456,8 +456,8 @@ if(NURCADE_PWSH)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.jpg"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
     add_custom_command(
-        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/annex.world.json"
-            "${NURCADE_COASTAL_DIR}/demo.world.json"
+        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/office.world.json"
+            "${NURCADE_COASTAL_DIR}/annex.world.json" "${NURCADE_COASTAL_DIR}/demo.world.json"
         COMMAND "${NURCADE_PWSH}" -NoProfile -File
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/Update-CoastalDemoWorld.ps1"
             -OutputDirectory "${NURCADE_COASTAL_DIR}"
@@ -625,10 +625,11 @@ install(DIRECTORY res/
         PATTERN "*.mid"
         PATTERN "*.midi"
         PATTERN "*.txt"
-        REGEX "/worlds/demo_embedded/((coastal|annex)[.]world[.]json|props)(/|$)" EXCLUDE)
+        REGEX "/worlds/demo_embedded/((coastal|office|annex)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
-    install(FILES "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/annex.world.json"
+    install(FILES "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/office.world.json"
+        "${NURCADE_COASTAL_DIR}/annex.world.json"
         DESTINATION res/worlds/demo_embedded
         COMPONENT engine)
     install(DIRECTORY "${NURCADE_COASTAL_DIR}/props/"

@@ -10,6 +10,8 @@
 #include "WorldJsonLoader.h"
 
 #include <gtest/gtest.h>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -277,6 +279,32 @@ TEST(ActorSystemTests, AnnexGuardsUseArginesOwnFootstepsAndRifle)
     checkCue(guard->sounds.at("attack").front(), "rifle.wav");
 }
 
+TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
+{
+    const std::filesystem::path first = NURCADE_COASTAL_FILE;
+    std::vector<std::string> buildings;
+    for (auto file = first.filename().string(); !file.empty() && buildings.size() < 5;) {
+        SCOPED_TRACE(file);
+        buildings.push_back(file);
+        std::ifstream stream(first.parent_path() / file);
+        const auto world = nlohmann::json::parse(stream);
+        std::size_t nodes = 0;
+        for (const auto& layer : world.at("layers")) {
+            const auto id = layer.at("id").get<std::string>();
+            WorldMap map;
+            EXPECT_TRUE(WorldJsonLoader{}.loadFromFile((first.parent_path() / file).string(), map, id).success) << id;
+            for (const auto& sprite : layer.at("spriteInstances")) {
+                nodes += sprite.at("spriteSet") == "alien_node";
+            }
+        }
+        EXPECT_GT(nodes, 0u);
+        const auto& mission = world.at("mission");
+        EXPECT_EQ(file == first.filename() ? "" : first.filename().string(), mission.value("firstWorld", ""));
+        file = mission.value("nextWorld", "");
+    }
+    EXPECT_EQ((std::vector<std::string>{ "coastal.world.json", "office.world.json", "annex.world.json" }), buildings);
+}
+
 TEST(ActorSystemTests, StationAddsOneSingleShotArgineAlongsideTheCyborg)
 {
     const auto result = SceneLoader{}.loadFromFile(NURCADE_COASTAL_FILE, "level_station");
@@ -480,6 +508,32 @@ TEST(ActorSystemTests, RampsCanBeLeftEverywhereAndClimbedWhereTheyAreLow)
     EXPECT_DOUBLE_EQ(0.75, player.getCenterProj());
     softenStep(player, map, { 320, 120 });
     EXPECT_DOUBLE_EQ(0.75, player.getCenterProj());
+}
+
+TEST(ActorSystemTests, ShotsPassOverFurnitureLowerThanTheEyes)
+{
+    using namespace nu::rcade;
+    auto map = makeOpenMap();
+    auto mesh = std::make_shared<WorldModelMesh>();
+    for (const auto& [x, y] : { std::pair{ -0.2f, 0.0f }, { 0.2f, 0.0f }, { 0.2f, 1.0f } }) {
+        for (const auto z : { -0.2f, 0.2f }) {
+            WorldModelVertex vertex{};
+            vertex.position = { x, y, z };
+            mesh->vertices.push_back(vertex);
+        }
+    }
+    mesh->indices = { 0, 1, 2, 3, 4, 5 };
+    const auto place = [&](double height, double elevation) {
+        WorldModel model{ mesh, 160, 96, 0, height, true };
+        model.elevation = elevation;
+        map.setModels({ model });
+        EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 224, 96 }, 8));
+        return map.blocksAttack({ 96, 96 }, { 224, 96 });
+    };
+    const auto cell = static_cast<double>(map.getCellDy());
+    EXPECT_FALSE(place(cell * 0.45, 0));
+    EXPECT_TRUE(place(cell * 0.6, 0));
+    EXPECT_TRUE(place(cell * 0.45, cell * 0.2));
 }
 
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)

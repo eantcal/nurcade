@@ -106,7 +106,7 @@
         "- Explore all sectors of the facility.",
         "- Locate and destroy the alien biological nodes.",
         "- Identify the source of the infestation.",
-        "- Take the maglev to the annex once this building is clear.",
+        "- Take the maglev to the headquarters once this building is clear.",
         "",
         "If you fall, you start again from the rooftop.",
         "",
@@ -116,8 +116,8 @@
       "exitName": "Maglev",
       "exitObjective": "Board the maglev",
       "completionTitle": "RESEARCH BUILDING SECURED",
-      "nextWorld": "annex.world.json",
-      "nextWorldPrompt": "TAKE THE MAGLEV TO THE ANNEX",
+      "nextWorld": "office.world.json",
+      "nextWorldPrompt": "TAKE THE MAGLEV TO THE HEADQUARTERS",
       "restartOnDeath": true
     }
   },
@@ -128,7 +128,7 @@
     "mission": {
       "title": "THE BREACH",
       "briefing": [
-        "The research building is clear, but the infestation did not start there. The network leads to the annex, and somebody opened its doors from the inside.",
+        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom, and the network leads back to its origin there.",
         "",
         "Your objectives:",
         "- Find the blue key in the Security Block.",

@@ -527,7 +527,7 @@ private:
 	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept;
 	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
-	bool objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
+	bool objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop = 0.0) const noexcept;
 
 	struct ModelCollisionBounds {
 		Point2d origin;
@@ -535,6 +535,7 @@ private:
 		Point2d maximum;
 		double cosine;
 		double sine;
+		double top; // Above the floor.
 	};
 
 	struct ModelWalkwayPlacement {

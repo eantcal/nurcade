@@ -575,21 +575,23 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 		};
 		auto minimum = pointAt(model.mesh->indices.front());
 		auto maximum = minimum;
+		double top = 0.0;
 		for (const auto index : model.mesh->indices) {
 			const auto [x, y] = pointAt(index);
 			minimum.first = std::min(minimum.first, x);
 			minimum.second = std::min(minimum.second, y);
 			maximum.first = std::max(maximum.first, x);
 			maximum.second = std::max(maximum.second, y);
+			top = std::max(top, static_cast<double>(model.mesh->vertices[index].position[1]) * model.height);
 		}
-		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw) });
+		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw), top + model.elevation });
 	}
 	m_models = std::move(models);
 	m_solidModelBounds = std::move(solidBounds);
 	m_modelWalkways = std::move(walkways);
 }
 
-bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
+bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop) const noexcept
 {
 	for (const auto& column : m_columns) {
 		const Point2d center{ column.x, column.y };
@@ -607,6 +609,9 @@ bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius) con
 		}
 	}
 	for (const auto& model : m_solidModelBounds) {
+		if (model.top < minimumTop) {
+			continue;
+		}
 		const auto local = [&model](Point2d point) -> Point2d {
 			const auto [x, y] = difference(point, model.origin);
 			return { x * model.cosine + y * model.sine, -x * model.sine + y * model.cosine };
@@ -660,8 +665,9 @@ double WorldMap::actorSoundGain(Point2d listener, Point2d source, ActorSound kin
 
 bool WorldMap::blocksAttack(Point2d from, Point2d to) const noexcept
 {
-	// A solid pane can be see-through. Include the same physical scenery as movement.
-	return blocksDirectPath(from, to, true) || objectBlocksMovement(from, to, 0.0);
+	// A solid pane can be see-through. Include the same physical scenery as movement,
+	// except furniture lower than the eyes: shots pass over a desk.
+	return blocksDirectPath(from, to, true) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
 }
 
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept

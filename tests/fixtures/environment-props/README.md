@@ -41,10 +41,12 @@ normal map (`nor_gl`) and packed AO/roughness/metal (`arm`), all at 1024 x 1024.
 
 The `armory-*.png` lockers, blue and ochre panels and medical marker were generated for
 nuRCADE. So were the alien node (`alien-node*`, with its mesh, rig and fragments) and the
-train, station and tunnel surfaces (`maglev-*.png`).
+train, station and tunnel surfaces (`maglev-*.png`), and all the office furniture, doors and
+surfaces (`office-*`). The furniture shares one 1024 x 1024 atlas and one map for lit screens.
 
 `story.json` holds the mission texts, the places of the nodes and the floor plans of the
-maglev terminal and the annex.
+maglev terminal and the annex. `story-office.json` does the same for the headquarters, and
+lists the office furniture with its size in cells.
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
