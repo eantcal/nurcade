@@ -225,13 +225,13 @@ foreach ($monster in @(
 # Argine's stride has 40 intervals. The single shot replaces the default burst.
 $argine = $world.spriteModels.argine07
 $argine.walkSounds = @(
-    @{ frame = 0; file = 'effects/enemies/soldier/step-1.ogg'; volume = 62 },
-    @{ frame = 20; file = 'effects/enemies/soldier/step-2.ogg'; volume = 62 }
+    @{ frame = 0; file = 'effects/enemies/argine07/step-1.wav'; volume = 62 },
+    @{ frame = 20; file = 'effects/enemies/argine07/step-2.wav'; volume = 62 }
 )
 $argine.sounds = @{
     hurt = $world.spriteModels.soldier.sounds.hurt
     death = $world.spriteModels.soldier.sounds.death
-    attack = @(, @{ file = 'weapons/pistol/sounds/pistol_shot_outdoor_retro.wav'; volume = 75 })
+    attack = @(, @{ file = 'effects/enemies/argine07/rifle.wav'; volume = 75 })
 }
 $world.spriteSets += 'sprites/argine07/argine07.sprite.json'
 

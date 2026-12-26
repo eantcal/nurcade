@@ -11,6 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <filesystem>
+
 namespace {
 constexpr Cell kEmpty = 0x0000000000ULL;
 constexpr Cell kWall = 0x0000000001ULL;
@@ -246,6 +249,34 @@ TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
 }
 
 #ifdef NURCADE_COASTAL_FILE
+TEST(ActorSystemTests, AnnexGuardsUseArginesOwnFootstepsAndRifle)
+{
+    const auto world = std::filesystem::path(NURCADE_COASTAL_FILE).parent_path() / "annex.world.json";
+    for (const auto* layer : { "level_labs", "level_security", "level_core" }) {
+        SCOPED_TRACE(layer);
+        const auto result = SceneLoader{}.loadFromFile(world.string(), layer);
+        ASSERT_TRUE(result.success);
+        const auto& instances = result.scene.spriteInstances;
+        EXPECT_EQ(1, std::count_if(instances.begin(), instances.end(), [](const auto& actor) {
+            return actor.spriteSet == "argine07" && actor.rangedAttack && !actor.passThroughWalls;
+        }));
+    }
+
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(world.string(), map, "level_labs").success);
+    const auto guard = map.spriteModel("argine07");
+    ASSERT_TRUE(guard && guard->mesh && guard->rig);
+    ASSERT_EQ(2u, guard->walkSounds.size());
+    ASSERT_EQ(1u, guard->sounds.at("attack").size());
+    const auto checkCue = [&](const auto& cue, const std::string& file) {
+        EXPECT_EQ("effects/enemies/argine07/" + file, cue.file);
+        EXPECT_TRUE(std::filesystem::is_regular_file(world.parent_path() / cue.file));
+    };
+    checkCue(guard->walkSounds[0], "step-1.wav");
+    checkCue(guard->walkSounds[1], "step-2.wav");
+    checkCue(guard->sounds.at("attack").front(), "rifle.wav");
+}
+
 TEST(ActorSystemTests, StationAddsOneSingleShotArgineAlongsideTheCyborg)
 {
     const auto result = SceneLoader{}.loadFromFile(NURCADE_COASTAL_FILE, "level_station");

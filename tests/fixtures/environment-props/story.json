@@ -221,7 +221,8 @@
           ["item_ammo_box", 14.4, 9.5, 0],
           ["item_hazard_barrel", 14.4, 6.5, 0],
           ["item_oxygen_tank", 1.6, 4.4, 0],
-          ["item_potted_plant", 1.6, 7.4, 0]
+          ["item_potted_plant", 1.6, 7.4, 0],
+          ["argine07", 8.5, 3.5, 135]
         ],
         "models": [
           ["Microscope bench", 1.7, 1.7, 90],
@@ -272,7 +273,8 @@
           ["item_medikit", 1.5, 7.6, 0],
           ["item_computer", 14.3, 7.6, 0],
           ["item_supply_crate", 5.6, 5.2, 0],
-          ["item_toolbox", 14.3, 10.4, 0]
+          ["item_toolbox", 14.3, 10.4, 0],
+          ["argine07", 2.5, 9.5, 90]
         ],
         "models": [
           ["Metal office desk", 4.6, 1.8, 0],
@@ -320,7 +322,8 @@
           ["item_ammo_box", 14.4, 6.6, 0],
           ["item_medikit", 8.0, 1.6, 0],
           ["item_hazard_barrel", 3.5, 3.6, 0],
-          ["item_hazard_barrel", 12.5, 3.6, 0]
+          ["item_hazard_barrel", 12.5, 3.6, 0],
+          ["argine07", 9.5, 10.5, 180]
         ],
         "models": [
           ["Workshop compressor", 12.2, 10.8, 200]

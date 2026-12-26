@@ -202,5 +202,12 @@ their triangles. Their colors come from a small patch in free atlas space.
 Original character created for nuRCADE. The normalized mesh and twenty-bone rig use
 four 512 × 512 atlases (base color, normal, metallic/roughness and emission).
 The directional PNGs in `res/worlds/demo_embedded/sprites/argine07` are renders
-of the same character. The actor reuses the demo soldier's footsteps, injury
-and death effects and the single pistol shot.
+of the same character. Argine guards Maglev Terminal, Xenobiology Labs,
+Security Block and The Breach. Only injury and death effects are shared
+with the soldier.
+
+The two armored boot contacts and the single electronic rifle shot in
+`effects/enemies/argine07` were generated for nuRCADE with OpenAI Sound.
+They are trimmed mono 48 kHz PCM clips. The walk cues fire at frames 0
+and 20 of the 40-interval stride. Distance and occlusion are handled by
+the same audio system as the other enemies.
