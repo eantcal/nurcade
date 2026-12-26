@@ -246,6 +246,32 @@ TEST(ActorSystemTests, GuidePlansThroughUnlockedDoorsButStillWaitsForOpening)
 }
 
 #ifdef NURCADE_COASTAL_FILE
+TEST(ActorSystemTests, StationAddsOneSingleShotArgineAlongsideTheCyborg)
+{
+    const auto result = SceneLoader{}.loadFromFile(NURCADE_COASTAL_FILE, "level_station");
+    ASSERT_TRUE(result.success);
+    int guards = 0;
+    int argines = 0;
+    for (const auto& instance : result.scene.spriteInstances) {
+        if (instance.spriteSet == "cyborg_guard") {
+            ++guards;
+        }
+        if (instance.spriteSet != "argine07") {
+            continue;
+        }
+        ++argines;
+        EXPECT_DOUBLE_EQ(3.5, instance.xCell);
+        EXPECT_DOUBLE_EQ(6.5, instance.yCell);
+        EXPECT_TRUE(instance.chasePlayer && instance.rangedAttack);
+        EXPECT_FALSE(instance.passThroughWalls || instance.patrolCircuit);
+        EXPECT_DOUBLE_EQ(0.18, instance.collisionRadiusCells);
+        EXPECT_EQ(1, instance.attackBurstShots);
+        EXPECT_DOUBLE_EQ(1.6, instance.attackBurstPauseSeconds);
+    }
+    EXPECT_EQ(1, guards);
+    EXPECT_EQ(1, argines);
+}
+
 TEST(ActorSystemTests, ArmoryPartitionsBlockBothSidesAndLeaveTheirRecessesOpen)
 {
     WorldMap map;

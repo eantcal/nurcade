@@ -81,6 +81,7 @@ $riggedEnemies = [ordered]@{
     soldier = 'soldier'
     guide_robot = 'guide-robot'
     hover_sentinel = 'sentinel'
+    argine07 = 'argine07'
 }
 foreach ($spriteSet in $riggedEnemies.Keys) {
     $id = $riggedEnemies[$spriteSet]
@@ -221,6 +222,19 @@ foreach ($monster in @(
         $model.sounds.attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })
     }
 }
+# Argine's stride has 40 intervals. The single shot replaces the default burst.
+$argine = $world.spriteModels.argine07
+$argine.walkSounds = @(
+    @{ frame = 0; file = 'effects/enemies/soldier/step-1.ogg'; volume = 62 },
+    @{ frame = 20; file = 'effects/enemies/soldier/step-2.ogg'; volume = 62 }
+)
+$argine.sounds = @{
+    hurt = $world.spriteModels.soldier.sounds.hurt
+    death = $world.spriteModels.soldier.sounds.death
+    attack = @(, @{ file = 'weapons/pistol/sounds/pistol_shot_outdoor_retro.wav'; volume = 75 })
+}
+$world.spriteSets += 'sprites/argine07/argine07.sprite.json'
+
 $guard = $world.modelAssets['Cyborg guard']
 $guardPoses = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.poses.json') -Raw | ConvertFrom-Json -AsHashtable
 foreach ($poseName in $guardPoses.assets.Keys) {

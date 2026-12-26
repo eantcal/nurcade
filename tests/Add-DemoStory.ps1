@@ -347,6 +347,19 @@ function Add-DemoStory {
         foreach ($sprite in $level.spriteInstances) { $factory.Sprites[$sprite.spriteSet] ??= $sprite }
         foreach ($model in $level.models) { if ($model.scaleCells) { $factory.ModelScales[$model.asset] ??= $model.scaleCells } }
     }
+    # Add a new combat template without changing any of the soldier spawns.
+    if (!$factory.Sprites['soldier']) { throw 'Argine 07 requires the soldier template.' }
+    $argine = Copy-DemoValue $factory.Sprites['soldier']
+    $argine.spriteSet = 'argine07'
+    $argine.patrolCircuit = $false
+    $argine.passThroughWalls = $false
+    $argine.rangedAttack = $true
+    $argine.attackBurstShots = 1
+    $argine.attackCooldownSeconds = 1.6
+    $argine.attackBurstPauseSeconds = 1.6
+    $argine.health = $argine.maxHealth = 90
+    $factory.Sprites['argine07'] = $argine
+
     # The annex starts from the facility as it was before the story.
     $annex = Copy-DemoValue $World
 

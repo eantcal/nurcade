@@ -93,7 +93,8 @@
     "stationActors": [
       ["cyborg_guard", 6.5, 4.5, 90],
       ["item_medikit", 1.6, 11.4, 0],
-      ["item_ammo_box", 7.4, 1.6, 0]
+      ["item_ammo_box", 7.4, 1.6, 0],
+      ["argine07", 3.5, 6.5, 90]
     ],
     "goal": { "layer": "level_station", "row": 8, "column": 10 },
     "mission": {

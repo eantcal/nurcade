@@ -1279,7 +1279,8 @@ void renderBreakables(const std::filesystem::path& world, const std::filesystem:
             writePng(directory / (name + ".png"), frame.width(), frame.height(), frame.pixels());
         };
         for (const auto& [spriteSet, scale] : { std::pair{ "sheet_brute", 0.75 }, { "missile_brute", 0.85 },
-                 { "soldier", 0.7 }, { "guide_robot", 0.72 }, { "hover_sentinel", 0.9 } }) {
+                 { "soldier", 0.7 }, { "argine07", 0.7 },
+                 { "guide_robot", 0.72 }, { "hover_sentinel", 0.9 } }) {
             const std::string name = spriteSet;
             pose(name + "-idle", spriteSet, scale, "idle", 0.0, 0.0);
             pose(name + "-walk", spriteSet, scale, "walk", 0.2, 0.8);

@@ -73,6 +73,42 @@ public sealed class WorldFieldPreservationTests
     [DataRow("annex.world.json")]
     public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
     {
+        var path = GeneratedWorld(file);
+        var source = File.ReadAllText(path);
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
+            string.Join(Environment.NewLine, errors));
+        var saved = LegacyWorldConverter.FromEditorMap(LegacyWorldConverter.ToEditorMap(world!, path), world!.Name);
+        AssertPreserved(source, WorldJsonDocumentService.Serialize(saved), compareValues: true);
+    }
+
+    [TestMethod]
+    public void MovingArgineKeepsTheStationActorAndItsRig()
+    {
+        var path = GeneratedWorld("coastal.world.json");
+        var source = File.ReadAllText(path);
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
+            string.Join(Environment.NewLine, errors));
+        world!.ActiveLayer = "level_station";
+        var map = LegacyWorldConverter.ToEditorMap(world, path);
+        var guard = map.ActiveLayerSprites.Single(s => s.SpriteSet == "argine07");
+        guard.XCell += 0.25;
+        guard.FacingDegrees = 180;
+        var saved = WorldJsonDocumentService.Serialize(LegacyWorldConverter.FromEditorMap(map, world.Name));
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(saved, out var reopened, out errors),
+            string.Join(Environment.NewLine, errors));
+        var moved = LegacyWorldConverter.ToEditorMap(reopened!, path).ActiveLayerSprites.Single(s => s.SpriteSet == "argine07");
+        Assert.AreEqual(3.75, moved.XCell);
+        Assert.AreEqual(180.0, moved.FacingDegrees);
+        using var before = JsonDocument.Parse(source);
+        using var after = JsonDocument.Parse(saved);
+        foreach (var (group, key) in new[] { ("spriteModels", "argine07"), ("modelAssets", "Argine 07") }) {
+            AssertPreserved(before.RootElement.GetProperty(group).GetProperty(key).GetRawText(),
+                after.RootElement.GetProperty(group).GetProperty(key).GetRawText(), compareValues: true);
+        }
+    }
+
+    private static string GeneratedWorld(string file)
+    {
         // The build generates this world, so a checkout that was never built has none.
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../.."));
         var path = new[] { "vs2026-x64", "vs2022-x64" }
@@ -82,11 +118,7 @@ public sealed class WorldFieldPreservationTests
             Assert.Inconclusive("Build the engine to generate the coastal demo.");
         }
 
-        var source = File.ReadAllText(path);
-        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
-            string.Join(Environment.NewLine, errors));
-        var saved = LegacyWorldConverter.FromEditorMap(LegacyWorldConverter.ToEditorMap(world!, path), world!.Name);
-        AssertPreserved(source, WorldJsonDocumentService.Serialize(saved), compareValues: true);
+        return path;
     }
 
     [TestMethod]

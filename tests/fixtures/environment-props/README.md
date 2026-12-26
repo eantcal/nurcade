@@ -196,3 +196,11 @@ and sea use the original panorama coordinates.
 The death clips of the brutes and the soldier use extra bones for gore: a torn
 arm, wounds, blood, and the pools. These bones are all-zero in every other clip, which hides
 their triangles. Their colors come from a small patch in free atlas space.
+
+## Argine 07
+
+Original character created for nuRCADE. The normalized mesh and twenty-bone rig use
+four 512 × 512 atlases (base color, normal, metallic/roughness and emission).
+The directional PNGs in `res/worlds/demo_embedded/sprites/argine07` are renders
+of the same character. The actor reuses the demo soldier's footsteps, injury
+and death effects and the single pistol shot.

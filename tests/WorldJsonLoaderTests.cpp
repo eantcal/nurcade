@@ -1,10 +1,12 @@
 #include "WorldJsonLoader.h"
 #include "WorldMap.h"
+#include "SpriteModel.h"
 #include "WallDetail.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
@@ -861,3 +863,45 @@ TEST(WorldJsonLoaderTests, ScannedSurfacesRequireSeparateMappedChannels)
     EXPECT_FALSE(map.usesSurfaceTexture(1));
     EXPECT_FALSE(map.usesSurfaceTexture(2));
 }
+
+#ifdef NURCADE_COASTAL_FILE
+TEST(WorldJsonLoaderTests, ArgineHasSkinnedGeometryAndAStableFinalPose)
+{
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(NURCADE_COASTAL_FILE, map, "level_station").success);
+    const auto model = map.spriteModel("argine07");
+    ASSERT_TRUE(model && model->mesh && model->mesh->material && model->rig);
+    const auto& mesh = *model->mesh;
+    EXPECT_EQ("Argine 07", mesh.assetName);
+    EXPECT_EQ(15252u, mesh.vertices.size());
+    EXPECT_EQ(17166u * 3, mesh.indices.size());
+    const auto& material = *mesh.material;
+    for (auto key : { mesh.textureKey, material.normalTexture, material.metallicRoughnessTexture,
+             material.emissiveTexture }) {
+        EXPECT_NE(0, key);
+        EXPECT_TRUE(map.getTextureList().contains(std::format("{:02x}", static_cast<unsigned>(key))));
+    }
+
+    const auto& rig = *model->rig;
+    EXPECT_EQ(20u, rig.boneCount);
+    ASSERT_EQ(mesh.vertices.size(), rig.influences.size());
+    for (const auto& influence : rig.influences) {
+        const auto& w = influence.weights;
+        ASSERT_NEAR(1.0, w[0] + w[1] + w[2] + w[3], 0.001);
+    }
+    EXPECT_TRUE(rig.clips.at("walk").loop);
+    EXPECT_FALSE(rig.clips.at("attack").loop);
+    const auto& death = rig.clips.at("death");
+    EXPECT_FALSE(death.loop);
+    EXPECT_NEAR(2.1, death.seconds, 0.001);
+    EXPECT_NE(rig.pose("death", 0), rig.pose("death", death.seconds));
+    EXPECT_EQ(rig.pose("death", 10), death.frames.back());
+    ASSERT_EQ(2u, model->walkSounds.size());
+    EXPECT_EQ(20u, model->walkSounds.back().frame);
+    EXPECT_EQ(1u, model->sounds.at("attack").size());
+    const auto soldier = map.spriteModel("soldier");
+    ASSERT_TRUE(soldier && soldier->mesh && soldier->walkSounds.size() == 2);
+    EXPECT_NE(model->mesh, soldier->mesh);
+    EXPECT_EQ(12u, soldier->walkSounds.back().frame);
+}
+#endif

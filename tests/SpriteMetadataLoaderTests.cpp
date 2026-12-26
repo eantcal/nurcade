@@ -499,3 +499,22 @@ TEST(SpriteMetadataLoaderTests, LoadsShippedCyborgGuardDirectionalAnimations)
     }
     EXPECT_FALSE(result.spriteSet.animation("death")->loop);
 }
+
+TEST(SpriteMetadataLoaderTests, ArgineFallbackCoversEveryDirectionAndMatchesTheRigTiming)
+{
+    const auto path = std::string(NURCADE_REPO_DIR) + "/res/worlds/demo_embedded/sprites/argine07/argine07.sprite.json";
+    const auto result = SpriteMetadataLoader().loadFromFile(path);
+    ASSERT_TRUE(result.success);
+    for (const auto& [name, milliseconds] : { std::pair{ "idle", 3200 }, { "walk", 1240 },
+             { "attack", 825 }, { "death", 2100 } }) {
+        SCOPED_TRACE(name);
+        const auto* clip = result.spriteSet.animation(name);
+        ASSERT_NE(nullptr, clip);
+        EXPECT_EQ(std::string(name) == "idle" || std::string(name) == "walk", clip->loop);
+        const auto intervals = clip->frames.size() - (std::string(name) == "death" ? 1 : 0);
+        EXPECT_DOUBLE_EQ(milliseconds, intervals * clip->frameDurationMs);
+        for (const auto& frame : clip->frames) {
+            EXPECT_EQ(8u, frame.size());
+        }
+    }
+}
