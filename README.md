@@ -595,7 +595,8 @@ exports a playable package using the configured starting level.
 - `res/worlds/demo_embedded/` (the self-contained world package: map/layer JSON, wall and sky textures, sprite metadata and bitmaps, weapon definitions, sound effects, background music, and HUD frames)
 - `res/examples/` (legacy/test fixtures kept separate from runnable world packages)
 - `editor/NuRcade.Editor.exe` (self-contained, no .NET runtime required on the target machine)
-- `LICENSE.txt`
+- the Visual C++ runtime, so the player starts on a PC that has never had it
+- `LICENSE.txt`, [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and `licenses/`
 
 The two configured generators are `NSIS` (Windows installer `.exe`) and `ZIP` (portable archive).
 
@@ -629,3 +630,7 @@ out\build\vs2026-x64\nuRCADE-1.2.0-win-x64-setup.zip
 ```
 
 The NSIS installer registers an uninstaller and three Start-menu shortcuts: **nuRCADE Player**, **nuRCADE Player (demo world)**, and **nuRCADE Editor**.
+
+### Microsoft Store package
+
+[`packaging/msix`](packaging/msix/README.md) builds, tests and describes the MSIX package for the Microsoft Store. nuRCADE is not in the Store yet. The [privacy policy](PRIVACY.md) covers both versions.

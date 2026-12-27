@@ -622,6 +622,13 @@ if(NURCADE_TTS_MODEL_DIR)
         COMPONENT engine)
 endif()
 
+# A PC without the Visual C++ runtime needs these files beside the player.
+if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT engine)
+    include(InstallRequiredSystemLibraries)
+endif()
+
 install(DIRECTORY res/
     DESTINATION res
     COMPONENT engine
@@ -639,6 +646,7 @@ install(DIRECTORY res/
         PATTERN "*.mid"
         PATTERN "*.midi"
         PATTERN "*.txt"
+        REGEX " - backup[.]json$" EXCLUDE
         REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives|prison)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
@@ -653,6 +661,12 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/COPYING"
     DESTINATION .
     RENAME LICENSE.txt
+    COMPONENT engine)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.md"
+    DESTINATION .
+    COMPONENT engine)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/"
+    DESTINATION licenses
     COMPONENT engine)
 
 if(DOTNET_EXECUTABLE)

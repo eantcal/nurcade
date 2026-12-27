@@ -52,6 +52,13 @@ jobs:
       - name: Create installer and ZIP
         run: cpack --config "$env:BUILD_DIR/CPackConfig.cmake" -C Release -B "$env:BUILD_DIR/package"
 
+      - name: Create the Microsoft Store package
+        shell: pwsh
+        run: |
+          cmake --install $env:BUILD_DIR --config Release --prefix "$env:RUNNER_TEMP/stage" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'cmake --install failed.' }
+          ./packaging/msix/New-MsixPackage.ps1 -StageDir "$env:RUNNER_TEMP/stage" -OutputDir out/msix/package
+
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
@@ -65,5 +72,14 @@ jobs:
         with:
           name: nurcade-windows-x64-portable
           path: out/build/vs2022-x64/package/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      # Unsigned: Microsoft signs it after the certification.
+      - name: Upload Microsoft Store package
+        uses: actions/upload-artifact@v7
+        with:
+          name: nurcade-store-x64
+          path: out/msix/package/*
           if-no-files-found: error
           retention-days: 14
