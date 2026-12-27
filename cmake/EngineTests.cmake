@@ -21,10 +21,12 @@ add_executable(nuRCADETests
     tests/LiftTests.cpp
     tests/MapCellTests.cpp
     tests/MissionTests.cpp
+    tests/PauseMenuTests.cpp
     tests/PickupTests.cpp
     tests/RayCasterTests.cpp
     tests/RaycastEngineSpriteTests.cpp
     tests/RenderRegressionTests.cpp
+    tests/SavedGameTests.cpp
     tests/SceneLoaderTests.cpp
     tests/SpriteMetadataLoaderTests.cpp
     tests/SpriteSetTests.cpp

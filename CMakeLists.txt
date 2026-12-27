@@ -64,6 +64,8 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Mission.cpp
     src/engine/Portals.cpp
     src/engine/MissionPanel.cpp
+    src/engine/PauseMenu.cpp
+    src/engine/SavedGame.cpp
     src/engine/MissionSummary.cpp
     src/engine/OggVorbisDecoder.cpp
     src/engine/Pickups.cpp
@@ -112,6 +114,8 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/MenuBar.h
     src/engine/Mission.h
     src/engine/MissionPanel.h
+    src/engine/PauseMenu.h
+    src/engine/SavedGame.h
     src/engine/MissionSummary.h
     src/engine/OggVorbisDecoder.h
     src/engine/Pickups.h

@@ -17,6 +17,7 @@
 #include <string>
 
 class Game;
+class PauseMenu;
 
 // Throws with the error of SDL when an operation fails.
 void checkSdl(bool succeeded, const char* action);
@@ -62,7 +63,8 @@ public:
 
     // Where the game goes, in pixels. Empty while the window is minimized.
     HudRect gameArea() const;
-    void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance);
+    void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance,
+        const PauseMenu& pause);
     void showLoading(const std::string& name);
     void forgetImages(); // Call it before the images of a world are released.
 

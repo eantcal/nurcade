@@ -75,6 +75,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `R` | Reload |
 | `F` | Switch the flashlight on or off, once you have found one (OpenGL renderer) |
 | `Tab` | Show or hide the mission status (coastal demo) |
+| `P` | Pause the game. Then `S` saves it, `L` loads the saved game and `P` continues |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
 | `F4` | Jump to the next of morning, noon, sunset and dusk |
@@ -86,6 +87,8 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `F10` / `F11` | Background music volume down / up |
 | `Esc` | Leave fullscreen or quit from the window |
 | `F12` | Quit |
+
+You can save almost anywhere, but not during the landing or a lift ride, or after a death. There is one saved game, and each save replaces the previous one. It keeps the building, the level, your position, energy, keys, weapons, enemies, score and time of day. **File → Pause**, **Save game** and **Load saved game** do the same. Start the player with `--continue` to go straight back to the saved game. The file is `%LOCALAPPDATA%\nuRCADE\savegame.json` on Windows and `~/.local/share/nurcade/savegame.json` on Linux.
 
 Windows captures go to `Pictures\nuRCADE` in your user folder, even when OneDrive redirects Pictures. F2 saves the rendered view at its native resolution without HUD or notifications. F3 records a silent looping GIF at up to 10 fps and 640 pixels wide. Stop with F3 or quit to finish saving. Both actions are also available under View.
 
@@ -104,7 +107,7 @@ The coastal demo tells a story in four buildings, **The Breach**. Aliens have pl
 
 The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero. Each building has its own music.
 
-There are no lives to count and no recovery stations. If you die, you start the building again from its entrance. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
+There are no lives to count and no recovery stations. If you die, you start the building again from its entrance, or load your saved game. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 
 ## nuRCADE in Action: Screenshots
 
@@ -250,10 +253,10 @@ The Linux build does not generate the coastal demo. Pass the path of the
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
 **Esc** to stay. At a recovery station press **Enter** to save or **Esc** to refuse.
-Use `--layer=`, `--hour=`, `--size=`, `--fullscreen`, `--skip-intro` or `--quality=fast`
+Use `--continue`, `--layer=`, `--hour=`, `--size=`, `--fullscreen`, `--skip-intro` or `--quality=fast`
 to choose how the game starts. As on Windows, `--dev` adds the **Game** and **Level** menus
 and enables **F7** and `--immortal`. It also enables **Ctrl+1-9**, which jumps to a level. `--screenshot=file.bmp` saves one image and quits, and `--after=seconds` lets the
-game run before it. Best scores are kept in `~/.local/share/nurcade`.
+game run before it. Best scores and the saved game are kept in `~/.local/share/nurcade`.
 
 ### OpenGL renderer
 

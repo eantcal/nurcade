@@ -75,7 +75,9 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Mission.h"
 #include "MissionPanel.h"
 #include "MissionSummary.h"
+#include "PauseMenu.h"
 #include "Pickups.h"
+#include "SavedGame.h"
 #include "AudioSession.h"
 #include "BackgroundMusicPlayer.h"
 #include "SimulationClock.h"
@@ -230,6 +232,8 @@ static Guide g_guide{ guideSays };
 
 Mission g_mission;
 GameCheckpoint g_autoCheckpoint;
+PauseMenu g_pauseMenu; // The game waits while it is open.
+const SavedGame* g_resuming = nullptr; // Set while LoadProjectIntoEngine brings a saved game back.
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 double g_missionElapsedSeconds = 0.0;
@@ -561,6 +565,7 @@ namespace {
 		bool testTextToSpeech = false;
 		bool developerMode = false;
 		bool startWindowed = false;
+		bool resume = false; // The saved game.
 	};
 
 	CommandLineOptions parseCommandLineOptions(LPSTR lpCmdLine)
@@ -592,6 +597,11 @@ namespace {
 
 			if (trimmed == "--windowed") {
 				options.startWindowed = true;
+				continue;
+			}
+
+			if (trimmed == "--continue") {
+				options.resume = true;
 				continue;
 			}
 
@@ -1475,6 +1485,11 @@ namespace {
 		return directory;
 	}
 
+	std::filesystem::path savedGameFile()
+	{
+		return settingsDirectory() / "savegame.json";
+	}
+
 	std::string leaderboardFilePath()
 	{
 		const auto file = settingsDirectory() / "leaderboard.json";
@@ -1861,6 +1876,14 @@ namespace {
 		};
 	}
 
+	void drawPauseMenu(HDC hdc, int left, int top, int width, int height)
+	{
+		if (g_pauseMenu.isOpen()) {
+			GdiHudCanvas canvas(hdc);
+			g_pauseMenu.draw(canvas, { left, top, left + width, top + height });
+		}
+	}
+
 	void drawRuntimeHud(
 		HDC hdc,
 		int videoPosX,
@@ -1889,7 +1912,9 @@ namespace {
 			SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
 			RECT hint{ videoPosX + 16, videoPosY + renderHeight - 36,
 				videoPosX + renderWidth - 16, videoPosY + renderHeight };
-			DrawTextA(hdc, "  Rooftop arrival  |  Enter to skip  ", -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+			DrawTextA(hdc, std::filesystem::exists(savedGameFile())
+				? "  Rooftop arrival  |  Enter to skip  |  P, then L: load the saved game  "
+				: "  Rooftop arrival  |  Enter to skip  ", -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
 			if (state) {
 				RestoreDC(hdc, state);
 			}
@@ -2635,6 +2660,22 @@ static void cancelLandingIntro() noexcept
 	}
 }
 
+// The level of the saved game has just been loaded.
+static void resumeSavedGame(const SavedGame& saved)
+{
+	SavedGame::forWorld(saved.current, g_currentWorldPath).restore(currentProgress(), g_guide.spriteIndex());
+	g_autoCheckpoint = SavedGame::forWorld(saved.recovery, g_currentWorldPath);
+	g_playerLife.livesRemaining = saved.livesRemaining;
+	g_playerLife.energyPointSeconds = saved.energyPointSeconds;
+	g_missionElapsedSeconds = saved.missionSeconds;
+	g_virtualClock.setHour(saved.hour);
+	g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
+	// The player may be inside a lift: its panel opens only after stepping out and in again.
+	g_lifts.reset();
+	g_lifts.cancelSelection();
+	pushEventMessage("Saved game loaded");
+}
+
 static
 bool LoadProjectIntoEngine(const std::string& projectPath)
 {
@@ -2656,7 +2697,8 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		return false;
 	}
 	auto sceneResult = sceneLoader.loadFromDocument(
-		assets.project, loadingDifferentProject ? std::string{} : g_activeLayerId);
+		assets.project, g_resuming ? g_resuming->current.layerId
+			: loadingDifferentProject ? std::string{} : g_activeLayerId);
 	if (!sceneResult.success) {
 		std::string message = "Failed to load project file:\n" + projectPath;
 		for (const auto& error : sceneResult.errors) {
@@ -2704,6 +2746,12 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_playerLife.revive();
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
+		g_pauseMenu.close();
+	}
+	if (g_resuming) {
+		g_activeLayerId = g_resuming->current.layerId;
+		g_combat.ledger = SavedGame::forWorld(g_resuming->current, worldPath).ledger;
+		g_campaign = g_resuming->campaign;
 	}
 
 	reportLoading(0.35, "Building the world");
@@ -2753,7 +2801,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	}
 	cancelLandingIntro();
 	closeBriefing();
-	if (loadingDifferentProject && g_openGLRenderer) {
+	if (loadingDifferentProject && g_openGLRenderer && !g_resuming) {
 		g_landingIntro = LandingIntro::create(worldDocument, *theWorldMap, *g_player);
 	}
 
@@ -2762,8 +2810,13 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	g_currentWorldPath = worldPath;
 	g_currentWorldDir = worldDir;
 	g_currentProjectDir = projectDir;
-	saveAutoCheckpoint(false);
-	if (loadingDifferentProject && !g_landingIntro) {
+	if (g_resuming) {
+		resumeSavedGame(*g_resuming);
+	}
+	else {
+		saveAutoCheckpoint(false);
+	}
+	if (loadingDifferentProject && !g_landingIntro && !g_resuming) {
 		openBriefing();
 	}
 	configureDeveloperMenus();
@@ -2793,6 +2846,119 @@ static
 bool LoadProjectOrWorldIntoEngine(const std::string& path)
 {
 	return LoadProjectIntoEngine(path);
+}
+
+static void pauseGame()
+{
+	if (g_gameCompleted) {
+		return;
+	}
+	std::string label;
+	try {
+		if (const auto saved = readSavedGame(savedGameFile())) {
+			label = saved->label;
+		}
+		g_pauseMenu.open(label);
+	}
+	catch (const std::exception& error) {
+		g_pauseMenu.open({});
+		g_pauseMenu.failed(error.what());
+	}
+}
+
+static std::string savingRefusal()
+{
+	if (g_landingIntro) {
+		return "Wait for the landing before saving.";
+	}
+	if (g_lifts.ride() || g_lifts.shaking()) {
+		return "Wait for the end of the ride before saving.";
+	}
+	return g_gameCompleted || !g_playerLife.alive() || !g_player ? "The game cannot be saved now." : std::string();
+}
+
+static void saveGame()
+{
+	if (const auto refusal = savingRefusal(); !refusal.empty()) {
+		g_pauseMenu.failed(refusal);
+		return;
+	}
+	try {
+		const SavedGame saved{
+			.world = std::filesystem::absolute(g_currentProjectPath),
+			.label = savedGameLabel(g_lifts.displayName(g_activeLayerId)),
+			.hour = g_virtualClock.hours(),
+			.missionSeconds = g_missionElapsedSeconds,
+			.livesRemaining = g_playerLife.livesRemaining,
+			.energyPointSeconds = g_playerLife.energyPointSeconds,
+			.campaign = g_campaign,
+			.current = SavedGame::withoutWorld(
+				GameCheckpoint::take(g_activeLayerId, currentProgress()), g_currentWorldPath),
+			.recovery = SavedGame::withoutWorld(g_autoCheckpoint, g_currentWorldPath)
+		};
+		writeSavedGame(savedGameFile(), saved);
+		g_pauseMenu.saved(saved.label);
+	}
+	catch (const std::exception& error) {
+		g_pauseMenu.failed(error.what());
+	}
+}
+
+static bool loadSavedGame()
+{
+	try {
+		const auto saved = readSavedGame(savedGameFile());
+		if (!saved) {
+			throw std::runtime_error("There is no saved game yet.");
+		}
+		const auto world = saved->findWorld(g_currentWorldDir).string();
+		const auto previous = std::exchange(g_currentProjectPath, std::string()); // Loads even the same world again.
+		g_resuming = &*saved;
+		const bool loaded = LoadProjectIntoEngine(world);
+		g_resuming = nullptr;
+		if (!loaded) {
+			g_currentProjectPath = previous;
+			throw std::runtime_error("The saved game could not be loaded.");
+		}
+		return true;
+	}
+	catch (const std::exception& error) {
+		g_resuming = nullptr;
+		g_pauseMenu.failed(error.what());
+		return false;
+	}
+}
+
+static void pressPause(PauseMenu::Key key)
+{
+	switch (g_pauseMenu.press(key)) {
+	case PauseMenu::Action::None:
+		break;
+	case PauseMenu::Action::Save:
+		saveGame();
+		break;
+	case PauseMenu::Action::Load:
+		loadSavedGame();
+		break;
+	}
+	// The recovery panel polls these keys: this press was not for it.
+	g_savePointEnterWasPressed = g_savePointEscapeWasPressed = true;
+	g_resetSimulationClock = true;
+}
+
+static void pressPauseKey(WPARAM key)
+{
+	switch (key) {
+	case 'P': pressPause(PauseMenu::Key::Pause); break;
+	case 'S': pressPause(PauseMenu::Key::Save); break;
+	case 'L': pressPause(PauseMenu::Key::Load); break;
+	case VK_RETURN: pressPause(PauseMenu::Key::Enter); break;
+	case VK_ESCAPE:
+		g_escapeConsumedByOverlay = true;
+		pressPause(PauseMenu::Key::Escape);
+		break;
+	default: break;
+	}
 }
 
 static
@@ -3026,9 +3192,10 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	configureDeveloperMenus();
 	updateBackgroundMusicMenu();
 
-	const auto loaded = options.projectPath.empty()
+	const auto resumed = options.resume && loadSavedGame();
+	const auto loaded = resumed || (options.projectPath.empty()
 		? LoadDefaultWorldIntoEngine()
-		: LoadProjectOrWorldIntoEngine(options.projectPath);
+		: LoadProjectOrWorldIntoEngine(options.projectPath));
 	g_loadingScreen.reset();
 	if (!loaded) {
 		return 1;
@@ -3090,7 +3257,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 			const auto updateBegin = Clock::now();
 			const auto steps = simulation.advance(interFrameMs / 1000.0);
-			for (int step = 0; step < steps && !g_resetSimulationClock; ++step) {
+			for (int step = 0; step < steps && !g_resetSimulationClock && !g_pauseMenu.isOpen(); ++step) {
 				g_virtualClock.advance(SimulationClock::stepSeconds);
 				if (g_landingIntro) {
 					updateLandingIntro(SimulationClock::stepSeconds);
@@ -3670,6 +3837,7 @@ void Render3DEnvironment() {
 				drawRuntimeHud(
 					hdc, clientVideoPosX, clientVideoPosY,
 					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
+				drawPauseMenu(hdc, clientVideoPosX, clientVideoPosY, renderWidth, renderHeight);
 				g_capture.overlay(hdc, clientVideoPosX, clientVideoPosY);
 				g_presenter.endGdi();
 			}
@@ -3707,6 +3875,7 @@ void Render3DEnvironment() {
 				drawRuntimeHud(
 					hdc, screenVideoPosX, screenVideoPosY,
 					clientWidth, clientHeight, renderWidth, renderHeight, panoramic);
+				drawPauseMenu(hdc, screenVideoPosX, screenVideoPosY, renderWidth, renderHeight);
 				g_capture.overlay(hdc, screenVideoPosX, screenVideoPosY);
 			}
 			emaUpdate(g_frameStats.hudMs, Ms(Clock::now() - hudBegin).count());
@@ -3756,6 +3925,20 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			MessageBox(hWnd, info, g_szAppTitle, 0);
 		}
 						 break;
+
+		case ID_FILE_PAUSE:
+			g_pauseMenu.isOpen() ? pressPause(PauseMenu::Key::Pause) : pauseGame();
+			break;
+
+		case ID_FILE_SAVE_GAME:
+			pauseGame();
+			pressPause(PauseMenu::Key::Save);
+			break;
+
+		case ID_FILE_LOAD_GAME:
+			pauseGame();
+			pressPause(PauseMenu::Key::Load);
+			break;
 
 		case ID_FILE_OPEN_PROJECT:
 			OpenProjectFromMenu(hWnd);
@@ -3941,7 +4124,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_LBUTTONUP:
-		if (g_lifts.panel().visible) {
+		if (g_lifts.panel().visible && !g_pauseMenu.isOpen()) {
 			const POINT cursor{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
 			const auto button = std::find_if(g_liftButtons.begin(), g_liftButtons.end(),
 				[cursor](const auto& entry) { return entry.first.contains({ cursor.x, cursor.y }); });
@@ -3971,6 +4154,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		// Handle any non-accelerated key commands
 		// Esc belongs to the topmost overlay first; it leaves fullscreen only when no overlay is open.
 		if (wParam == VK_ESCAPE && g_escapeConsumedByOverlay) {
+			return 0L;
+		}
+		if (g_pauseMenu.isOpen() && (wParam < VK_F1 || wParam > VK_F12)) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				pressPauseKey(wParam);
+			}
+			return 0L;
+		}
+		if (wParam == 'P' && !g_gameCompleted) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				pauseGame();
+			}
 			return 0L;
 		}
 		if (wParam == VK_F2 || wParam == VK_F3) {

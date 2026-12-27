@@ -47,6 +47,10 @@ BEGIN
     BEGIN
         MENUITEM "&Open Project...",            ID_FILE_OPEN_PROJECT
         MENUITEM SEPARATOR
+        MENUITEM "&Pause\tP",                   ID_FILE_PAUSE
+        MENUITEM "&Save game\tP, S",            ID_FILE_SAVE_GAME
+        MENUITEM "&Load saved game\tP, L",      ID_FILE_LOAD_GAME
+        MENUITEM SEPARATOR
         MENUITEM "E&xit",                       IDM_EXIT
         MENUITEM SEPARATOR
         MENUITEM "&Information",                ID_FILE_INFO

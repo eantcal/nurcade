@@ -8,8 +8,10 @@
 #include "Game.h"
 #include "MenuBar.h"
 #include "OpenGLRenderer.h"
+#include "PauseMenu.h"
 #include "PlayerWindow.h"
 #include "RenderSceneView.h"
+#include "SavedGame.h"
 #include "SceneAssets.h"
 #include "SdlAudio.h"
 #include "SimulationClock.h"
@@ -48,6 +50,7 @@ struct Options {
     bool developer = false; // Shows the Game and Level menus.
     bool immortal = false; // Only for developers.
     bool intro = true;
+    bool resume = false; // The saved game.
     double playedSeconds = 0.0; // Before the screenshot.
 };
 
@@ -82,6 +85,9 @@ Options parseOptions(int argc, char* argv[])
         else if (argument == "--skip-intro") {
             options.intro = false;
         }
+        else if (argument == "--continue") {
+            options.resume = true;
+        }
         else if (argument == "--quality=fast") {
             options.fast = true;
         }
@@ -107,7 +113,7 @@ Options parseOptions(int argc, char* argv[])
         }
         else if (argument.starts_with("--")) {
             throw std::invalid_argument("Unknown option " + std::string(argument)
-                + "\nUsage: nuRCADEPlayer [world.json] [--layer=id] [--hour=8.5] [--size=1280x720]"
+                + "\nUsage: nuRCADEPlayer [world.json | --continue] [--layer=id] [--hour=8.5] [--size=1280x720]"
                   " [--fullscreen] [--dev [--immortal]] [--skip-intro] [--quality=fast]"
                   " [--screenshot=file.bmp [--after=seconds]]");
         }
@@ -274,6 +280,10 @@ private:
     void jumpToLevel(const std::string& layer);
     void restart();
     void levelLoaded();
+    void pause();
+    void pressPause(PauseMenu::Key key);
+    void saveGame();
+    void loadGame();
     void toggleEffects();
     void toggleMusic();
     void setMusicVolume(int percent);
@@ -296,6 +306,7 @@ private:
     const bool m_developer;
     bool m_fast;
     const Uint32 m_fileChosen = SDL_RegisterEvents(1); // Sent by the file dialog, with the name or the error.
+    PauseMenu m_pause;
     bool m_choosingFile = false;
     bool m_altAlone = false; // Alt is down and nothing else has been pressed.
     bool m_leaving = false; // Waits for a confirmation.
@@ -329,6 +340,78 @@ void PlayerApp::restart()
     levelLoaded();
 }
 
+void PlayerApp::pause()
+{
+    if (game().summary()) {
+        return; // The game is over.
+    }
+    std::string label;
+    try {
+        if (const auto saved = readSavedGame(savedGameFile())) {
+            label = saved->label;
+        }
+        m_pause.open(label);
+    }
+    catch (const std::exception& error) {
+        m_pause.open({});
+        m_pause.failed(error.what());
+    }
+}
+
+void PlayerApp::pressPause(PauseMenu::Key key)
+{
+    switch (m_pause.press(key)) {
+    case PauseMenu::Action::None:
+        break;
+    case PauseMenu::Action::Save:
+        saveGame();
+        break;
+    case PauseMenu::Action::Load:
+        loadGame();
+        break;
+    }
+}
+
+void PlayerApp::saveGame()
+{
+    if (const auto refusal = game().savingRefusal(); !refusal.empty()) {
+        m_pause.failed(refusal);
+        return;
+    }
+    try {
+        const auto saved = game().save(m_clock.hours());
+        writeSavedGame(savedGameFile(), saved);
+        m_pause.saved(saved.label);
+    }
+    catch (const std::exception& error) {
+        m_pause.failed(error.what());
+    }
+}
+
+void PlayerApp::loadGame()
+{
+    try {
+        const auto saved = readSavedGame(savedGameFile());
+        if (!saved) {
+            throw std::runtime_error("There is no saved game yet.");
+        }
+        const auto world = saved->findWorld(m_session->assets.directory());
+        m_window.showLoading(world.filename().string());
+        // The game in progress goes on when the saved one cannot be loaded.
+        auto opened = std::make_unique<Session>(world.string(), m_audio,
+            Game::Settings{ .immortal = game().life().immortal, .saved = &*saved });
+        game().skipLanding();
+        m_window.forgetImages();
+        m_session = std::move(opened);
+        m_clock.setHour(saved->hour);
+        m_pause.close();
+    }
+    catch (const std::exception& error) {
+        m_pause.failed(error.what());
+    }
+    levelLoaded();
+}
+
 void PlayerApp::chooseWorld()
 {
     static constexpr SDL_DialogFileFilter filters[]{ { "nuRCADE world", "json" }, { "All files", "*" } };
@@ -359,6 +442,7 @@ void PlayerApp::openWorld(const std::string& file, const CampaignProgress& campa
         game().skipLanding();
         m_window.forgetImages();
         m_session = std::move(opened);
+        m_pause.close();
         if (campaign.seconds == 0.0) {
             m_clock.reset(); // The time of day goes on inside a story.
         }
@@ -419,8 +503,13 @@ void PlayerApp::showInformation()
 
 Menu PlayerApp::fileMenu()
 {
+    const bool playing = !game().summary();
     return { "File", {
         { "Open project...", "", [this] { chooseWorld(); } },
+        {},
+        { "Pause", "P", [this] { m_pause.isOpen() ? m_pause.close() : pause(); }, m_pause.isOpen(), playing },
+        { "Save game", "P, S", [this] { pause(); pressPause(PauseMenu::Key::Save); }, false, playing },
+        { "Load saved game", "P, L", [this] { pause(); pressPause(PauseMenu::Key::Load); }, false, playing },
         {},
         { "Information", "", [this] { showInformation(); } },
         { "About", "", [this] { m_window.tell("About nuRCADE Player", kAboutText); } },
@@ -560,7 +649,7 @@ void PlayerApp::handleClick(HudPoint point)
     if (m_window.menusVisible() && m_window.menus().click(point)) {
         return;
     }
-    if (game().lifts().panel().visible) {
+    if (game().lifts().panel().visible && !m_pause.isOpen()) {
         if (const auto floor = m_window.floorAt(point)) {
             game().chooseFloor(*floor);
         }
@@ -616,7 +705,18 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
 {
     const auto key = event.key;
     const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
+    if (m_pause.isOpen() && (key < SDLK_F1 || key > SDLK_F12)) {
+        if (key == SDLK_P || key == SDLK_S || key == SDLK_L || enter || key == SDLK_ESCAPE) {
+            pressPause(key == SDLK_P ? PauseMenu::Key::Pause : key == SDLK_S ? PauseMenu::Key::Save
+                : key == SDLK_L ? PauseMenu::Key::Load : enter ? PauseMenu::Key::Enter : PauseMenu::Key::Escape);
+        }
+        return;
+    }
     if (editSummary(game(), key) || answer(game(), key)) {
+        return;
+    }
+    if (key == SDLK_P) {
+        pause();
         return;
     }
     if (game().landing() && enter) {
@@ -684,7 +784,7 @@ void PlayerApp::simulate()
     const auto now = SDL_GetTicksNS();
     const auto elapsed = static_cast<double>(now - m_previous) / SDL_NS_PER_SECOND;
     m_previous = now;
-    if (m_window.menus().isOpen() || m_choosingFile) {
+    if (m_window.menus().isOpen() || m_choosingFile || m_pause.isOpen()) {
         return;
     }
     const auto steps = m_simulation.advance(elapsed);
@@ -709,7 +809,7 @@ void PlayerApp::show()
     const auto size = frameSize(area, m_fast);
     m_window.menus().update(menus());
     m_window.show(draw(m_renderer, game(), size.x, size.y), game(), m_clock,
-        m_showPerformance ? m_performance : std::string());
+        m_showPerformance ? m_performance : std::string(), m_pause);
     measure();
 }
 
@@ -758,15 +858,27 @@ int main(int argc, char* argv[])
 {
     int status = 0;
     try {
-        const auto options = parseOptions(argc, argv);
+        auto options = parseOptions(argc, argv);
+        std::optional<SavedGame> saved;
+        if (options.resume) {
+            saved = readSavedGame(savedGameFile());
+            if (!saved) {
+                throw std::runtime_error("There is no saved game yet.");
+            }
+            options.world = saved->findWorld({}).string();
+        }
         checkSdl(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
         std::cout << "Loading " << options.world << "..." << std::endl;
         SdlAudio audio;
         auto session = std::make_unique<Session>(options.world, audio,
-            Game::Settings{ options.layer, options.intro, options.developer && options.immortal });
+            Game::Settings{ options.layer, options.intro, options.developer && options.immortal, {},
+                saved ? &*saved : nullptr });
         VirtualClock clock;
         if (options.hour) {
             clock.setHour(*options.hour);
+        }
+        else if (saved) {
+            clock.setHour(saved->hour);
         }
         session->game.scene().lighting.solarMinute = clock.minuteOfDay();
 

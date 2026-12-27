@@ -262,7 +262,9 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, how it gathers speed and turns, what it says, the map it projects |
 | [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship: camera, poses and sounds |
 | [`Footsteps`](../../src/engine/Footsteps.h) | When the player steps and on which material |
-| [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and saved progress |
+| [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and the progress they keep |
+| [`SavedGame`](../../src/engine/SavedGame.h) | The game in progress as a JSON file |
+| [`PauseMenu`](../../src/engine/PauseMenu.h) | The panel of a paused game |
 
 ### Enemies
 
@@ -296,6 +298,8 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 `SpriteLedger` remembers what happened on every level: items taken, objects broken, and the position and energy of each enemy. It keeps the world consistent when the player takes a lift back to an earlier floor.
 
 `GameCheckpoint` adds the player's position, keys and weapons to a copy of the ledger. It is taken at the start and at recovery stations.
+
+`SavedGame` writes the game in progress to a JSON file. It holds two checkpoints: one of the present moment, and the one to return to after losing a life. The score of the previous worlds, the lives and the time of day go with them. The file leaves the path of the world out of the ledger keys, so a world that has moved still finds its enemies and items. Shots in flight, burns, open doors and what the enemies are thinking are not saved. Both players write to a temporary file first, so a failed save keeps the previous one.
 
 ### Stories in several worlds
 
@@ -337,7 +341,7 @@ On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level wit
 - **Every surface of the level is drawn at every frame.** There is no visibility test per room and no batching by texture. This suits the small levels of today. Large levels would need both.
 - **Only one lamp per level casts shadows,** and moving characters only darken the floor beneath them.
 - **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
-- **Checkpoints live in memory.** Closing the player ends the game.
+- **There is a single saved game.** Changing a world may move or rename its sprites, and an older save then forgets what happened to them.
 - **Linux has no speech, captures or MP3 sound yet.**
 
 ## 13. Where to change things

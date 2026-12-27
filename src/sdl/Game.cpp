@@ -48,7 +48,9 @@ std::shared_ptr<Texture> loadHudImage(const std::string& file)
     return std::filesystem::exists(file) ? loadTextureFromFile(file, 0, 0) : nullptr;
 }
 
-std::string leaderboardFile()
+} // namespace
+
+std::filesystem::path playerDataFile(const std::string& name)
 {
     const auto variable = [](const char* name) {
         const auto* value = std::getenv(name);
@@ -61,10 +63,8 @@ std::string leaderboardFile()
     directory /= "nurcade";
     std::error_code error; // Without the folder the scores last until the player closes.
     std::filesystem::create_directories(directory, error);
-    return (directory / "leaderboard.json").string();
+    return directory / name;
 }
-
-} // namespace
 
 void TurnRamp::advance(Player& camera, const WorldMap& map, int direction, double seconds)
 {
@@ -101,6 +101,10 @@ Game::Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings)
     m_life.immortal = settings.immortal;
     m_life.unlimitedAttempts = m_mission.plan().restartOnDeath;
     m_life.onDeath = [this] { say("Energy depleted"); };
+    if (settings.saved) {
+        resume(*settings.saved);
+        return;
+    }
     start(settings.layer.empty() ? assets.startLayer() : settings.layer, settings.intro && settings.layer.empty());
 }
 
@@ -142,6 +146,49 @@ void Game::start(const std::string& layer, bool intro)
     m_checkpoint = GameCheckpoint::take(m_scene.layer, progress());
     m_intro = intro ? LandingIntro::create(m_assets.world(), *m_scene.map, *m_scene.camera) : std::nullopt;
     m_briefing = intro && !m_mission.plan().briefing.empty();
+}
+
+std::string Game::savingRefusal() const
+{
+    if (m_intro) {
+        return "Wait for the landing before saving.";
+    }
+    if (m_lifts.ride() || m_lifts.shaking()) {
+        return "Wait for the end of the ride before saving.";
+    }
+    return m_completed || !m_life.alive() ? "The game cannot be saved now." : std::string();
+}
+
+SavedGame Game::save(double hour)
+{
+    const auto& world = m_assets.worldFile();
+    return {
+        .world = std::filesystem::absolute(world),
+        .label = savedGameLabel(m_lifts.displayName(m_scene.layer)),
+        .hour = hour,
+        .missionSeconds = m_missionSeconds,
+        .livesRemaining = m_life.livesRemaining,
+        .energyPointSeconds = m_life.energyPointSeconds,
+        .campaign = m_campaign,
+        .current = SavedGame::withoutWorld(GameCheckpoint::take(m_scene.layer, progress()), world),
+        .recovery = SavedGame::withoutWorld(m_checkpoint, world)
+    };
+}
+
+void Game::resume(const SavedGame& saved)
+{
+    m_campaign = saved.campaign;
+    const auto current = SavedGame::forWorld(saved.current, m_assets.worldFile());
+    m_combat.ledger = current.ledger;
+    m_kit = current.kit;
+    load(current.layerId, {});
+    current.restore(progress(), m_guide.spriteIndex());
+    m_checkpoint = SavedGame::forWorld(saved.recovery, m_assets.worldFile());
+    m_life.livesRemaining = saved.livesRemaining;
+    m_life.energyPointSeconds = saved.energyPointSeconds;
+    m_missionSeconds = saved.missionSeconds;
+    leaveLift();
+    say("Saved game loaded");
 }
 
 void Game::enterLevel(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start)
@@ -485,7 +532,7 @@ void Game::completeMission()
         return;
     }
     m_completed = true;
-    m_summary.begin(missionStats(), m_missionSeconds, leaderboardFile(),
+    m_summary.begin(missionStats(), m_missionSeconds, playerDataFile("leaderboard.json").string(),
         { plan.completionTitle, plan.nextWorld.empty() ? std::string() : plan.nextWorldPrompt,
             m_campaign.score, m_campaign.seconds });
 }

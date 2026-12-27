@@ -5,10 +5,12 @@
 
 #include "Game.h"
 #include "MissionPanel.h"
+#include "PauseMenu.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
@@ -56,8 +58,11 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
     m_liftButtons.clear();
     if (game.landing()) {
         const auto middle = (area.left + area.right) / 2;
-        const HudRect hint{ middle - 170, area.bottom - 40, middle + 170, area.bottom - 12 };
-        drawHudLabel(m_canvas, hint, "Rooftop arrival  |  Enter to skip", hudRgb(240, 244, 249));
+        const bool saved = std::filesystem::exists(savedGameFile());
+        const auto half = saved ? 320 : 170;
+        const HudRect hint{ middle - half, area.bottom - 40, middle + half, area.bottom - 12 };
+        drawHudLabel(m_canvas, hint, std::string("Rooftop arrival  |  Enter to skip")
+            + (saved ? "  |  P, then L: load the saved game" : ""), hudRgb(240, 244, 249));
         return;
     }
     if (game.briefing()) {
@@ -151,10 +156,12 @@ HudRect PlayerWindow::gameArea() const
     return has(SDL_WINDOW_MINIMIZED) || area.width() <= 0 || area.height() <= 0 ? HudRect{} : area;
 }
 
-void PlayerWindow::show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance)
+void PlayerWindow::show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance,
+    const PauseMenu& pause)
 {
     const auto area = gameArea();
     m_view->compose(frame, area, game, clock, performance);
+    pause.draw(m_view->canvas(), area);
     if (menusVisible()) {
         m_menus.draw(m_view->canvas(), { 0, 0, area.right, area.bottom });
     }

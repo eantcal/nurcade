@@ -17,10 +17,12 @@
 #include "MissionSummary.h"
 #include "Pickups.h"
 #include "PlayerLife.h"
+#include "SavedGame.h"
 #include "SceneAssets.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -28,6 +30,10 @@
 #include <utility>
 
 class SdlAudio;
+
+// A file of the player in the data folder of the user.
+std::filesystem::path playerDataFile(const std::string& name);
+inline std::filesystem::path savedGameFile() { return playerDataFile("savegame.json"); }
 
 // Turns at a rate that ramps up while the key is held, like the Windows player.
 class TurnRamp {
@@ -48,6 +54,7 @@ public:
         bool intro = true; // Only at the start of the world.
         bool immortal = false;
         CampaignProgress campaign; // From the previous worlds of the story.
+        const SavedGame* saved = nullptr; // Goes on from here instead. Only read by the constructor.
     };
 
     Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings);
@@ -67,6 +74,8 @@ public:
     bool briefing() const noexcept { return m_briefing && !m_intro; } // The game waits for the player.
     bool missionStatusOpen() const noexcept { return m_missionStatus; }
     CampaignProgress campaign() const; // For the next world, after the goal.
+    std::string savingRefusal() const; // Why the game cannot be saved now, or empty.
+    SavedGame save(double hour);
 
     // What the player sees now. Valid until the next step.
     RenderSceneView view();
@@ -99,6 +108,7 @@ public:
 private:
     void load(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start);
     void start(const std::string& layer, bool intro);
+    void resume(const SavedGame& saved);
     // Enemies and props stay as the player left them.
     void enterLevel(const std::string& layer, const std::optional<SceneLoader::PlayerStart>& start = {});
     bool restoreCheckpoint(); // Returns true when it is on another level.
