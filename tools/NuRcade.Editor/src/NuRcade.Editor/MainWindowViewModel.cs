@@ -8178,7 +8178,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             "nuRCADE Editor\n"
             + $"Version {version}\n\n"
             + "Authoring tool for nuRCADE worlds, blocks, sprites, weapons, and playable previews.\n\n"
-            + "Copyright (C) 2005 - 2018 Antonino Calderone\n"
+            + "Copyright (C) 2005 - 2026 Antonino Calderone\n"
             + "Licensed under the MIT License.\n\n"
             + $"Install path:\n{AppContext.BaseDirectory}",
             "About nuRCADE Editor",

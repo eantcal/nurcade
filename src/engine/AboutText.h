@@ -6,7 +6,7 @@
 // Shown by the About command of both players.
 inline constexpr const char* kAboutText =
     "nuRCADE Player by antonino.calderone@gmail.com\n"
-    "Copyright (C) 2005 - 2018 Antonino Calderone\n"
+    "Copyright (C) 2005 - 2026 Antonino Calderone\n"
     "Licensed under the MIT License. See COPYING in the project root.\n"
     "\n"
     "Third-party demo audio resources:\n"
