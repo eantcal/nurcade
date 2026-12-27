@@ -152,12 +152,13 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         }
     }
     if (destination == scene.layer) {
+        const auto& goal = scene.mission.goal();
         if (key.empty()) {
             if (const auto& exit = scene.mission.plan().exitObjective; !exit.empty()) {
-                return Target{ center(scene.mission.goal().column, scene.mission.goal().row), exit,
+                return Target{ center(goal.column, goal.row + goal.rows / 2), exit,
                     "All nodes are down. " + exit + "." };
             }
-            return Target{ center(scene.mission.goal().column, scene.mission.goal().row), "Reach the vault",
+            return Target{ center(goal.column, goal.row + goal.rows / 2), "Reach the vault",
                 "We made it. Follow me to the vault." };
         }
         for (const auto& item : scene.combat.props) {

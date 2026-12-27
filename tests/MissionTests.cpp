@@ -119,6 +119,18 @@ TEST_F(NodeMissionTests, ReadsTheStory)
     EXPECT_FALSE(mission.plan().restartOnDeath);
 }
 
+TEST_F(NodeMissionTests, TheGoalCanCoverAWholeCarriage)
+{
+    mission.load("world", nlohmann::json::parse(
+        R"({ "gameGoal": { "layer": "roof", "row": 4, "rows": 8, "column": 10 }, "layers": [ { "id": "roof" } ] })"));
+    for (int row = 4; row < 12; ++row) {
+        EXPECT_EQ(mission.goalState("roof", row, 10, kit, combat), GoalState::Reached) << row;
+    }
+    EXPECT_EQ(mission.goalState("roof", 3, 10, kit, combat), GoalState::Away);
+    EXPECT_EQ(mission.goalState("roof", 12, 10, kit, combat), GoalState::Away);
+    EXPECT_EQ(mission.goalState("roof", 8, 9, kit, combat), GoalState::Away);
+}
+
 TEST_F(NodeMissionTests, CountsNodesApartAndLeavesTheTrainOutOfTheSectors)
 {
     destroy("lab|b");

@@ -206,6 +206,8 @@ public sealed class WorldGameGoal
 {
     public string Layer { get; set; } = string.Empty;
     public int Row { get; set; }
+    /// <summary>The goal covers this many rows, one when absent.</summary>
+    public int? Rows { get; set; }
     public int Column { get; set; }
     public string? RequiredKey { get; set; }
 }

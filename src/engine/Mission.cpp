@@ -131,6 +131,7 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
         m_goal.layerId = readJsonString(*goal, "layer", {});
         m_goal.requiredKey = readJsonString(*goal, "requiredKey", {});
         m_goal.row = readJsonInt(*goal, "row", -1);
+        m_goal.rows = std::max(1, readJsonInt(*goal, "rows", 1));
         m_goal.column = readJsonInt(*goal, "column", -1);
         m_goal.configured = !m_goal.layerId.empty() && m_goal.row >= 0 && m_goal.column >= 0;
     }
@@ -249,8 +250,8 @@ std::string Mission::nodeLayer(const std::string& currentLayer, const Combat& co
 GoalState Mission::goalState(const std::string& layer, int row, int column,
     const PlayerKit& kit, const Combat& combat) const
 {
-    if (!m_goal.configured || layer != m_goal.layerId || row != m_goal.row || column != m_goal.column
-        || !kit.opens(m_goal.requiredKey)) {
+    if (!m_goal.configured || layer != m_goal.layerId || column != m_goal.column
+        || row < m_goal.row || row >= m_goal.row + m_goal.rows || !kit.opens(m_goal.requiredKey)) {
         return GoalState::Away;
     }
     return remainingNodes(combat) > 0 ? GoalState::Locked : GoalState::Reached;

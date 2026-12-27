@@ -511,6 +511,7 @@ public static class LegacyWorldConverter
         return goal is null ? null : new WorldGameGoal {
             Layer = goal.Layer,
             Row = goal.Row,
+            Rows = goal.Rows,
             Column = goal.Column,
             RequiredKey = goal.RequiredKey
         };

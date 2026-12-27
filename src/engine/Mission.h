@@ -18,7 +18,8 @@ struct PlayerKit;
 struct GameGoal {
     std::string layerId;
     std::string requiredKey;
-    int row = -1;
+    int row = -1; // The first one.
+    int rows = 1;
     int column = -1;
     bool configured = false;
 };

@@ -455,6 +455,9 @@ an optional `mission` object next to `gameGoal`:
 | `firstWorld` | World where a new mission starts |
 | `restartOnDeath` | Any number of attempts, always from the entrance |
 
+`gameGoal` is one cell, or a strip of cells when it has `rows`. The whole carriage of the maglev is
+a goal, so the train leaves as soon as the player is on board.
+
 A layer transition with `automaticSeconds` and no `trigger` moves the player by
 itself after that time, to the same position on the other level. The maglev
 tunnel uses it.

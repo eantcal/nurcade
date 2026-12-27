@@ -5082,7 +5082,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         foreach (var cell in Cells) {
             cell.HasGameGoal = goal is not null
                 && string.Equals(goal.Layer, activeLayerId, StringComparison.OrdinalIgnoreCase)
-                && cell.Row == goal.Row
+                && cell.Row >= goal.Row
+                && cell.Row < goal.Row + (goal.Rows ?? 1)
                 && cell.Column == goal.Column;
         }
     }
@@ -5119,6 +5120,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         return goal is null ? null : new WorldGameGoal {
             Layer = goal.Layer,
             Row = goal.Row,
+            Rows = goal.Rows,
             Column = goal.Column,
             RequiredKey = goal.RequiredKey
         };
@@ -5132,6 +5134,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
         return string.Equals(lhs.Layer, rhs.Layer, StringComparison.Ordinal)
             && lhs.Row == rhs.Row
+            && lhs.Rows == rhs.Rows
             && lhs.Column == rhs.Column
             && string.Equals(lhs.RequiredKey, rhs.RequiredKey, StringComparison.Ordinal);
     }

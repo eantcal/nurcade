@@ -246,6 +246,7 @@ public static class EditorSceneExporter
             GameGoal = document.GameGoal is null ? null : new WorldGameGoal {
                 Layer = document.GameGoal.Layer,
                 Row = document.GameGoal.Row,
+                Rows = document.GameGoal.Rows,
                 Column = document.GameGoal.Column,
                 RequiredKey = document.GameGoal.RequiredKey
             }

@@ -91,7 +91,8 @@
     "Fire extinguisher": { "id": "office-extinguisher", "scaleCells": 0.2194, "images": "office-props" },
     "Fire alarm": { "id": "office-fire-alarm", "scaleCells": 0.0479, "images": "office-props" }
   },
-  "goal": { "layer": "level_station", "row": 6, "column": 10 },
+  "stop": 1,
+  "goal": { "layer": "level_station", "row": 4, "rows": 8, "column": 10 },
   "mission": {
     "title": "ALIEN INFESTATION",
     "briefing": [

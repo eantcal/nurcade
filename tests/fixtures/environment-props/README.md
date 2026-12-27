@@ -80,6 +80,12 @@ maglev terminal and the annex. For the research building and the archives it lis
 facility floors to `keep`. `story-office.json` describes the headquarters, and
 lists the office furniture with its size in cells and its images, and the surfaces with relief.
 
+`maglev-fittings.json` holds the seats, rails, signs and driver's desk of the train, in cells around
+the middle of the carriage. Only the meshes marked `solid` stop the player. A model name with
+`{stop}` takes the number of the building, which selects the displays and line maps with the right
+names. `maglev-ahead-*.png` are the four frames of the tunnel in front of the driver. All of them are
+original to nuRCADE.
+
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
 base-color atlas per model. The editor imported the prepared GLBs and

@@ -250,7 +250,8 @@ public static class WorldJsonDocumentService
                     var goalGrid = goalLayer.Grid ?? document.Grid;
                     if (document.GameGoal.Row < 0
                         || document.GameGoal.Column < 0
-                        || document.GameGoal.Row >= goalGrid.Rows
+                        || document.GameGoal.Rows < 1
+                        || document.GameGoal.Row + (document.GameGoal.Rows ?? 1) > goalGrid.Rows
                         || document.GameGoal.Column >= goalGrid.Columns) {
                         errors.Add(
                             $"Game goal cell ({document.GameGoal.Row},{document.GameGoal.Column}) "

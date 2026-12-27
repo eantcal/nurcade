@@ -187,6 +187,7 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
             $edge.walls[0].faceTextures.south = $inside
             return $edge
         }
+        'N' { $edge.walls = @(New-StoryWindow 'x' 0.8 0.92 $inside $hull 'south' $glass @('north', 'south')); return $edge }
         's' {
             $edge.walls = @(New-StorySpan 0 0.08 1 0.2 $hull)
             $edge.walls[0].faceTextures.north = $inside
@@ -209,12 +210,18 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
             $edge.walls[0].Remove('faceTextures')
             return $edge
         }
-        { $_ -cin 'L', 'R' } {
-            $frames = @(0..7 | ForEach-Object { & $texture "maglev-tunnel-$_" })
+        { $_ -cin 'L', 'R', '1', '2', '3' } {
+            # The sides of the tunnel run past the windows. Three cells show the tunnel in front of the driver.
+            $ahead = $Symbol -cin '1', '2', '3'
+            $frames = @(if ($ahead) { 0..3 | ForEach-Object { & $texture "maglev-ahead-$Symbol$_" } }
+                else { 0..7 | ForEach-Object { & $texture "maglev-tunnel-$_" } })
             if ($Symbol -ceq 'L') { [array]::Reverse($frames) }
+            if (!$Theme.moving) {
+                return @{ walls = @(@{ kind = 'solid'; texture = $frames[0]; bottom = 0; top = 512; collision = $true }) }
+            }
             return @{
                 walls = @(@{ kind = 'solid'; texture = $frames[0]; bottom = 0; top = 512; collision = $true })
-                animations = @(@{ name = 'tunnel'; target = 'wall'; wallIndex = 0; face = 'all'; loop = $true; frameDurationMs = 24; frames = $frames })
+                animations = @(@{ name = 'tunnel'; target = 'wall'; wallIndex = 0; face = 'all'; loop = $true; frameDurationMs = $ahead ? 40 : 24; frames = $frames })
             }
         }
     }
@@ -274,9 +281,10 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
             light = @{ color = $theme.lightColor ?? '#ECF4FF'; rangeCells = 3.0; intensity = $light[2] ?? 1.7; heightFraction = 0.0 }
         }
     }) + @(foreach ($item in $Plan.models) {
-        $scale = $Factory.ModelScales[$item[0]]
-        if (!$scale) { throw "The demo has no '$($item[0])' to take the size from." }
-        $model = @{ asset = $item[0]; xCell = $item[1]; yCell = $item[2]; yawDegrees = $item[3]; scaleCells = $scale; collision = $true }
+        $asset = $item[0].Replace('{stop}', $Factory.Stop)
+        $scale = $Factory.ModelScales[$asset]
+        if (!$scale) { throw "The demo has no '$asset' to take the size from." }
+        $model = @{ asset = $asset; xCell = $item[1]; yCell = $item[2]; yawDegrees = $item[3]; scaleCells = $scale; collision = $asset -notin $Factory.Decorations }
         # Pictures and screens hang on a wall, out of the way.
         if ($item[4]) { $model.elevationCells = $item[4]; $model.collision = $false }
         $model
@@ -375,6 +383,8 @@ function Add-DemoStory {
     $story = & $read 'story.json'
     $office = & $read 'story-office.json'
 
+    # Makes room for the textures of the story.
+    Remove-UnusedStoryTextures $World @($TextureKeys.Values; '9e'; 'ea'; $story.themes.Values.Values)
     Add-StoryTextures $World $TextureKeys $story.textures $Fixtures $PropsDirectory
 
     $node = & $read 'alien-node.mesh.json'
@@ -390,6 +400,15 @@ function Add-DemoStory {
     $World.spriteModels.alien_node.rig = & $read 'alien-node.rig.json'
     $World.spriteSets += 'sprites/items/alien_node/alien_node.sprite.json'
 
+    # The train: built in cells around the middle of the carriage. The displays name the stop.
+    $fittings = & $read 'maglev-fittings.json'
+    foreach ($name in $fittings.Keys) {
+        $World.modelAssets[$name] = @{
+            texture = $TextureKeys['maglev-fittings']; vertices = $fittings[$name].vertices; indices = $fittings[$name].indices
+            material = @{ metallic = 0.1; roughness = 0.55; emissiveTexture = $TextureKeys['maglev-fittings-glow'] }
+        }
+    }
+
     $factory = Get-StoryBlockFactory $World $story $TextureKeys (Get-FreeDemoBlocks $World)
     $factory.SkyMask = ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
     $factory.Sprites = @{}
@@ -398,6 +417,8 @@ function Add-DemoStory {
         foreach ($sprite in $level.spriteInstances) { $factory.Sprites[$sprite.spriteSet] ??= $sprite }
         foreach ($model in $level.models) { if ($model.scaleCells) { $factory.ModelScales[$model.asset] ??= $model.scaleCells } }
     }
+    foreach ($name in $fittings.Keys) { $factory.ModelScales[$name] = 1.0 }
+    $factory.Decorations = @($fittings.Keys | Where-Object { !$fittings[$_].solid })
     # Add a new combat template without changing any of the soldier spawns.
     if (!$factory.Sprites['soldier']) { throw 'Argine 07 requires the soldier template.' }
     $argine = Copy-DemoValue $factory.Sprites['soldier']
@@ -417,8 +438,10 @@ function Add-DemoStory {
     foreach ($id in $office.themes.Keys) { $story.themes[$id] = $office.themes[$id] }
     foreach ($name in $office.furniture.Keys) { $factory.ModelScales[$name] = $office.furniture[$name].scaleCells }
 
+    # Nobody arrives here by train, so the tunnel does not move.
+    $still = $TextureKeys.Keys | Where-Object { $_ -notmatch '^maglev-(tunnel-|ahead-\d)[1-7]$' }
     Remove-UnusedStoryTextures $headquarters @(
-        $TextureKeys.Values; $story.themes.Values.Values; $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
+        $still | ForEach-Object { $TextureKeys[$_] }; $story.themes.Values.Values; $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
         ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
     )
     Add-StoryTextures $headquarters $TextureKeys $office.textures $Fixtures $PropsDirectory
@@ -477,6 +500,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
         Where-Object { !$blocks.ContainsKey($_) }))
 
     $World.name = $Plan.name
+    $Factory.Stop = [string]$Plan.stop
     $landing = [bool]$Plan.roof.landing
     if (!$landing) {
         foreach ($field in 'landingIntroModel', 'landingIntroRamp', 'landingIntroFittings') { $World.Remove($field) }

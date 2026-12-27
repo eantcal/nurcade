@@ -2448,6 +2448,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		camera->faceDegrees(worldMap->getPlayerFacingDegrees());
 	}
 
+	g_goalLocked = true; // Whoever arrives by train is already on board.
 	if (!preservePlayerStats) {
 		g_playerLife.restart();
 		g_missionElapsedSeconds = 0.0;
@@ -2455,7 +2456,6 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		g_gameCompleted = false;
 		g_gameCompletedMessageShown = false;
 		g_savePoints.reset();
-		g_goalLocked = false;
 		g_missionStatusOpen = false;
 	}
 

@@ -110,6 +110,7 @@ void Game::load(const std::string& layer, const std::optional<SceneLoader::Playe
     m_combat.ledger.visitedLayers.insert(layer);
     m_scene.map->setDoorKeyring(m_kit.keys);
     m_guide.enterLevel(m_scene.guideSprite);
+    m_goalLocked = true; // Whoever arrives by train is already on board.
     m_footsteps.reset();
     m_events.clear();
     const auto& music = m_scene.music;
@@ -123,7 +124,6 @@ void Game::start(const std::string& layer, bool intro)
     m_kit = {};
     m_guide.forgetTips();
     m_completed = false;
-    m_goalLocked = false;
     m_missionStatus = false;
     m_missionSeconds = 0.0;
     load(layer, {});
