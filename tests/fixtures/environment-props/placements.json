@@ -200,6 +200,21 @@
           "collision": true
         },
         {
+          "asset": "Hanging light bulb",
+          "xCell": 8.5,
+          "yCell": 8.5,
+          "yawDegrees": 0,
+          "scaleCells": 0.4,
+          "collision": false,
+          "elevationCells": 0.6,
+          "light": {
+            "color": "#FFC98A",
+            "rangeCells": 1.7,
+            "intensity": 1.5,
+            "heightFraction": 0.08
+          }
+        },
+        {
           "asset": "Laboratory work light",
           "xCell": 5.4605,
           "yCell": 1.5346,
@@ -1426,6 +1441,11 @@
     {
       "id": "ceiling-strip-light",
       "name": "Ceiling strip light"
+    },
+    {
+      "id": "light-bulb",
+      "name": "Hanging light bulb",
+      "material": { "metallic": 0.0, "roughness": 0.35, "emissiveTexture": "light-bulb" }
     }
   ],
   "characterAssets": [

@@ -76,7 +76,8 @@ baked contact shadows. The Poly Haven office models have fewer triangles than th
 share the `office-props` images. Each set has a color, a relief (`normal`) and a finish
 (`material`) image, and `office-furniture-glow` lights the screens and lamps.
 The racks, boxes, safes and flashlights of the storage floor (`storage-*`, `flashlight.mesh.json`)
-were generated for nuRCADE too, and share the `storage-props` images.
+were generated for nuRCADE too, and share the `storage-props` images. So was the light bulb that
+hangs over the red key of the Laboratory (`light-bulb`), where the classic demo has a painted one.
 
 `story.json` holds the mission texts, the places of the nodes with their `portals`, in the same
 order, and the floor plans of the

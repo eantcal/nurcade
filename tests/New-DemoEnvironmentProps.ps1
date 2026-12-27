@@ -177,6 +177,14 @@ foreach ($finish in $finishes.Keys) {
     }
 }
 
+# A light bulb is painted on the wall behind the red key of the Laboratory. A real one hangs there,
+# so the wall takes the tiles of the walls beside it, and the panels of the Laboratory on the other side.
+$laboratory = $world.layers | Where-Object id -EQ 'level_0'
+$paintedBulb = $world.blocks[$laboratory.cells[7][8]].walls[0]
+if ($world.textures[$paintedBulb.texture].file -notlike '*specimen_tank_alt*') { throw 'The painted light bulb was not found.' }
+$paintedBulb.texture = $world.blocks[$laboratory.cells[8][7]].walls[0].texture
+$paintedBulb.faceTextures = @{ north = $world.blocks[$laboratory.cells[7][7]].walls[0].texture }
+
 $world.modelAssets = [ordered]@{}
 foreach ($entry in $modelEntries) {
     $mesh = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
