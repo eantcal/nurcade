@@ -8,6 +8,7 @@
     "collision": true
   },
   "pilot": { "xCell": 6.438, "yCell": 7.47, "facingDegrees": 180, "scaleCells": 0.616, "verticalOffsetCells": 0.312 },
+  "liftHousingRoof": { "xCell": 3.5, "yCell": 12.5 },
   "playerStart": {
     "xCell": 9.68,
     "yCell": 7.25,
@@ -22,5 +23,39 @@
     "heightFraction": 0.29086895,
     "forwardFraction": -2.54767694,
     "closedDegrees": 123.688219
+  },
+  "approach": {
+    "seconds": 36,
+    "pitchDegrees": 25,
+    "lookDown": 0.62,
+    "eyeStart": { "forwardCells": 0.45, "heightCells": 0.8, "rightCells": 0 },
+    "eyeEnd": { "forwardCells": 1.62, "heightCells": 0.85, "rightCells": 0.12 },
+    "path": [
+      { "xCell": 56, "heightCells": 26, "yCell": -34 },
+      { "xCell": 45, "heightCells": 20, "yCell": -25 },
+      { "xCell": 26.58, "heightCells": 15.2, "yCell": -8.73 },
+      { "xCell": 16.76, "heightCells": 12.83, "yCell": -15.42 },
+      { "xCell": 4.95, "heightCells": 12.67, "yCell": -16.81 },
+      { "xCell": -6.16, "heightCells": 12.5, "yCell": -12.6 },
+      { "xCell": -14.07, "heightCells": 12.33, "yCell": -3.74 },
+      { "xCell": -17, "heightCells": 12.17, "yCell": 7.78 },
+      { "xCell": -14.28, "heightCells": 12, "yCell": 19.35 },
+      { "xCell": -6.52, "heightCells": 11.83, "yCell": 28.35 },
+      { "xCell": 4.52, "heightCells": 11.67, "yCell": 32.76 },
+      { "xCell": 16.35, "heightCells": 11.5, "yCell": 31.57 },
+      { "xCell": 26.28, "heightCells": 11.33, "yCell": 25.05 },
+      { "xCell": 32.09, "heightCells": 11.17, "yCell": 14.68 },
+      { "xCell": 32.45, "heightCells": 11, "yCell": 2.8 },
+      { "xCell": 25.5, "heightCells": 10, "yCell": 4.6 },
+      { "xCell": 20.5, "heightCells": 8.4, "yCell": 5.2 }
+    ],
+    "lines": [
+      { "start": 2, "end": 7.6, "speaker": "Pilot", "voice": true, "text": "That is the company headquarters, Commander. I will circle it once." },
+      { "start": 8.2, "end": 14.2, "speaker": "Pilot", "voice": true, "text": "Communication with the center was interrupted a few hours ago. Nobody is answering." },
+      { "start": 14.8, "end": 20, "speaker": "Pilot", "voice": true, "text": "This is only a check. It is probably a faulty transmitter." },
+      { "start": 20.8, "end": 25.6, "speaker": "Pilot", "voice": true, "text": "All the lights are on, but nobody replies to my calls." },
+      { "start": 26.4, "end": 31, "speaker": "You", "voice": false, "text": "There are armed men on the roof. Take us down, I want to check." },
+      { "start": 31.6, "end": 35.6, "speaker": "Pilot", "voice": true, "text": "Understood, Commander. Landing on the helipad." }
+    ]
   }
 }

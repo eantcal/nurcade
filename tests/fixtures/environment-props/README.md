@@ -210,14 +210,25 @@ decorative. The desks and carts have solid footprints.
 ## Rooftop arrival preview
 
 Generate the coastal demo with `New-DemoEnvironmentProps.ps1 -OutputDirectory <path> -LandingIntro`
-and open the resulting world in the OpenGL player. The transport descends
-onto the roof and lowers the rear hatch. Control then passes to the player
+and open the resulting world in the OpenGL player. The player starts in
+the cabin, behind the pilot, who circles the building once and explains the
+mission. After 36 seconds the player asks to land. Then the transport descends onto the roof, seen from outside, and lowers the rear hatch. Control then passes to the player
 in the cargo bay, facing the ramp. Enter skips directly to the open hatch.
 Walk down the ramp to reach the roof and take the elevator into the facility.
 The painted landing pad uses the dropship's position and orientation.
+`lift-housing-roof.mesh.json` covers the lift housing, which the flight shows
+from above: cell walls have no top.
 
-`dropship-landing.json` sets the ship placement, both camera positions and
-the hinge. The hull's `walkway` defines support and collision in the mesh's
+`dropship-landing.json` sets the ship placement, both camera positions, the
+hinge and the `approach`. The latter becomes the world field
+`landingIntroApproach`; without it the arrival starts with the descent. `path`
+holds the points, in cells, through which the ship flies along a smooth curve at
+constant speed until it brakes at the end. It may leave the map. The nose always
+points at the landing place and dips by `pitchDegrees` while the eye moves from `eyeStart` to `eyeEnd`, both measured
+from the origin of the ship; `lookDown` lowers the view by a fraction of the
+picture height. `lines` holds the conversation: when each line starts and ends,
+in seconds, who speaks and the text. The Windows player reads aloud the lines
+with `voice`, if the guide has a voice in the Audio menu. The hull's `walkway` defines support and collision in the mesh's
 local units before scaling and yaw. A floor entry stores start/end Z,
 start/end half-width, and start/end height. A wall entry stores two X/Z
 endpoints. The hatch is a separate mesh resting in its open position, so

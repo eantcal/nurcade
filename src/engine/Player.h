@@ -185,6 +185,11 @@ public:
 		}
 	}
 
+	// For a scene: beyond what the player can reach with the keys.
+	void setSceneSlope(int slope) noexcept {
+		m_slope = slope;
+	}
+
 	int getXProjRes() const noexcept {
 		return m_xProjRes;
 	}

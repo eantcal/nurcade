@@ -30,7 +30,7 @@ HudRect openPanel(HudCanvas& canvas, const HudRect& viewport, int width, int hei
 }
 
 // Breaks a paragraph into lines of the given width.
-std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, int width)
+std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font = HudFont::Small)
 {
     std::vector<std::string> lines;
     std::string line;
@@ -39,7 +39,7 @@ std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, i
         const auto end = std::min(paragraph.find(' ', start), paragraph.size());
         const auto word = paragraph.substr(start, end - start);
         const auto longer = line.empty() ? word : line + " " + word;
-        if (!line.empty() && canvas.textWidth(longer, HudFont::Small) > width) {
+        if (!line.empty() && canvas.textWidth(longer, font) > width) {
             lines.push_back(line);
             line = word;
         }
@@ -76,6 +76,26 @@ void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan&
     canvas.endClip();
     canvas.text(panel.left + kMargin, panel.bottom - 32, "Enter: begin   Tab: mission status during the game",
         kHint, HudFont::Small);
+}
+
+void drawSubtitle(HudCanvas& canvas, const HudRect& viewport, const std::string& speaker, const std::string& text)
+{
+    constexpr int kHintHeight = 52; // Kept free for the hint below.
+    const auto lines = wrap(canvas, speaker.empty() ? text : speaker + ": " + text,
+        std::min(900, viewport.width() - 4 * kMargin), HudFont::Large);
+    auto width = 0;
+    for (const auto& line : lines) {
+        width = std::max(width, canvas.textWidth(line, HudFont::Large));
+    }
+    constexpr int lineHeight = kLineHeight + 4;
+    const auto middle = (viewport.left + viewport.right) / 2;
+    const auto bottom = viewport.bottom - kHintHeight;
+    auto y = bottom - 12 - lineHeight * static_cast<int>(lines.size());
+    canvas.fill({ middle - width / 2 - kMargin, y - 8, middle + width / 2 + kMargin, bottom }, kBackground);
+    for (const auto& line : lines) {
+        canvas.text(middle - canvas.textWidth(line, HudFont::Large) / 2, y, line, kText, HudFont::Large);
+        y += lineHeight;
+    }
 }
 
 std::string spokenBriefing(const MissionPlan& plan)

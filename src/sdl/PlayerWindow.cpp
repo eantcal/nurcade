@@ -57,6 +57,9 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
 
     m_liftButtons.clear();
     if (game.landing()) {
+        if (const auto* line = game.landingLine()) {
+            drawSubtitle(m_canvas, area, line->speaker, line->text);
+        }
         const auto middle = (area.left + area.right) / 2;
         const bool saved = std::filesystem::exists(savedGameFile());
         const auto half = saved ? 320 : 170;

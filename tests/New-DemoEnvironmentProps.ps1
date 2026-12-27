@@ -25,7 +25,11 @@ if ($LandingIntro) {
             panoramaReflection = 0.77
         }
     }
-    $layout.assets += @{ name = 'Helipad marking'; id = 'helipad' }
+    $layout.assets += @{
+        name = 'Helipad marking'
+        id = 'helipad'
+        material = @{ metallic = 0.0; roughness = 0.85; emissiveTexture = 'helipad-glow' }
+    }
     $layout.assets += @{
         name = 'Dropship cockpit'
         id = 'dropship-cockpit'
@@ -34,7 +38,8 @@ if ($LandingIntro) {
     $layout.textures += @(
         @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
         @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' },
-        @{ name = 'Dropship instruments'; id = 'dropship-cockpit-glow' }
+        @{ name = 'Dropship instruments'; id = 'dropship-cockpit-glow' },
+        @{ name = 'Helipad lights'; id = 'helipad-glow' }
     )
 }
 if ($SolarPreview) {
@@ -572,6 +577,17 @@ if ($LandingIntro) {
     $ramp.texture = $hull.texture
     $ramp.material = $hull.material
     $world.modelAssets[$rampName] = $ramp
+    # Cell walls have no top, and the ship flies over the lift housing.
+    $roofName = 'Lift housing roof'
+    $housing = Get-Content -LiteralPath (Join-Path $fixtures 'lift-housing-roof.mesh.json') -Raw | ConvertFrom-Json -AsHashtable
+    $housing.texture = $world.textures.Keys | Where-Object {
+        $world.textures[$_].file -eq 'textures/texture_lab_concrete_panel_alt.png' } | Select-Object -First 1
+    $world.modelAssets[$roofName] = $housing
+    $roof.models = @($roof.models) + @{
+        asset = $roofName
+        xCell = $landing.liftHousingRoof.xCell
+        yCell = $landing.liftHousingRoof.yCell
+    }
     # The pad lies under the hull, so it reads as the landing target while the ship descends.
     $roof.models = @(@{
         asset = 'Helipad marking'
@@ -641,6 +657,7 @@ if ($LandingIntro) {
         camera = $landing.introCamera
         hinge = $landing.hinge
     }
+    $world.landingIntroApproach = $landing.approach
 }
 . (Join-Path $PSScriptRoot 'Add-DemoFloorPlan.ps1')
 Add-DemoFloorPlan -World $world -TextureKeys $textureKeys -PlanPath (Join-Path $fixtures 'floor-plan.json')

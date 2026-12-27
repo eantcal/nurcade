@@ -415,7 +415,8 @@ when the level is loaded. The editor shows the light in the 3D Map View.
 
 With PowerShell 7 (`pwsh`) on `PATH`, building the player generates the coastal
 demo in the build tree and includes it in the installer. Launch the OpenGL
-player without a map to start with the dropship landing on the roof. Enter
+player without a map to start inside the dropship. The pilot circles the building
+and explains the mission; then the ship lands on the roof. Enter
 skips the intro. `--renderer=software` starts the classic demo, which remains
 available as `res/worlds/demo_embedded/demo.world.json`.
 

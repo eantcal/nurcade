@@ -242,6 +242,7 @@ public static class EditorSceneExporter
             LandingIntroModel = document.LandingIntroModel,
             LandingIntroRamp = document.LandingIntroRamp,
             LandingIntroFittings = document.LandingIntroFittings,
+            LandingIntroApproach = document.LandingIntroApproach,
             Mission = document.Mission,
             GameGoal = document.GameGoal is null ? null : new WorldGameGoal {
                 Layer = document.GameGoal.Layer,

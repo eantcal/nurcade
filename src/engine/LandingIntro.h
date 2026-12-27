@@ -22,7 +22,8 @@ class WorldMap;
 
 inline constexpr std::string_view kDropshipAsset = "Tevy dropship";
 
-// The arrival that opens a world: a model descends and may lower its ramp. Nothing else moves meanwhile.
+// The arrival that opens a world. The player may first watch the flight from inside the model. Then it
+// descends, seen from the ground, and may lower its ramp. Nothing else moves meanwhile.
 class LandingIntro {
 public:
     // Receives a file relative to the world and a volume in percent.
@@ -37,11 +38,23 @@ public:
     void silence(); // Stops the sounds. Later ones still play.
     bool hasRamp() const noexcept { return m_ramp.has_value(); }
 
-    const Player& camera() const noexcept { return m_camera; }
-    // Moves the camera and the models to the current moment. The result is valid until the next call.
-    std::span<const ModelPose> pose();
+    const Player& camera() const noexcept { return flying() ? m_approach->camera : m_camera; }
+    // What somebody in the cabin says. Times are seconds from the start of the flight.
+    struct Line {
+        double start = 0.0;
+        double end = 0.0;
+        std::string speaker;
+        std::string text;
+        bool voice = false; // Read aloud where the player has a voice.
+    };
+    const Line* line() const noexcept; // Now, or null.
+    const Line* startedLine() const noexcept; // The line that began in the latest advance(), or null.
 
-    // The sprites that stand inside the model come down with it.
+    bool flying() const noexcept { return m_approach && m_approach->elapsed < m_approach->seconds; }
+    // Moves the camera and the models to the current moment. The result is valid until the next call.
+    std::span<const ModelPose> pose(const WorldMap& map);
+
+    // The sprites that stand inside the model travel with it. Call it after pose().
     void carry(SpriteCollection& sprites, const WorldMap& map);
     void setDown(SpriteCollection& sprites) const; // Puts them back in their places.
 
@@ -58,8 +71,42 @@ private:
 
     struct Passenger {
         std::size_t spriteIndex;
+        double x;
+        double y;
+        double facingRadians;
         double verticalOffset;
+        double height; // Ground included.
     };
+
+    using Vector = std::array<double, 3>; // X, height and Z.
+
+    // The flight to the landing place, seen from the cabin.
+    struct Approach {
+        Player camera;
+        std::vector<Vector> path; // The origin of the model along a smooth curve, at equal distances.
+        Vector target{}; // The nose points at it.
+        std::vector<Line> lines;
+        Vector eyeStart; // Forward, height and right, from the origin of the model.
+        Vector eyeEnd;
+        double seconds = 0.0;
+        double dive = 0.0; // How far the nose turns down in the end, in radians.
+        double lookDown = 0.0; // Fraction of the height of the picture.
+        double elapsed = 0.0;
+        double previous = -1.0; // elapsed before the latest advance().
+        // The model now.
+        Vector origin{};
+        double heading = 0.0;
+        double pitch = 0.0; // The nose points down, in radians.
+        double step = 0.0; // How far the passenger has walked to the windscreen, from 0 to 1.
+
+        void move();
+        Vector place(double forward, double height, double right) const;
+    };
+
+    static std::optional<Approach> readApproach(const nlohmann::json& world, const WorldMap& map, const Player& player);
+    // From the place of the model at rest to the one in flight.
+    Vector inFlight(const Vector& point) const;
+    std::span<const ModelPose> flightPose(const WorldMap& map);
 
     double lift() const noexcept;
 
@@ -72,6 +119,9 @@ private:
     Player m_camera;
     std::size_t m_modelIndex;
     std::vector<std::size_t> m_fittings; // Models fixed to the first one.
+    std::optional<Approach> m_approach;
+    Vector m_origin{}; // Of the model at rest.
+    double m_heading = 0.0; // Where its nose points at rest, in radians.
     std::optional<std::vector<Passenger>> m_passengers;
     double m_descent = 0.0; // World units.
     std::optional<Ramp> m_ramp;

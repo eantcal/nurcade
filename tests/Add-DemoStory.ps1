@@ -568,7 +568,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     $Factory.Stop = [string]$Plan.stop
     $landing = [bool]$Plan.roof.landing
     if (!$landing) {
-        foreach ($field in 'landingIntroModel', 'landingIntroRamp', 'landingIntroFittings') { $World.Remove($field) }
+        foreach ($field in 'landingIntroModel', 'landingIntroRamp', 'landingIntroFittings', 'landingIntroApproach') { $World.Remove($field) }
     }
     $World.layers = @()
     $World.layerTransitions = @()

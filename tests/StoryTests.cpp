@@ -166,10 +166,10 @@ TEST_F(LandingIntroTests, TheModelDescendsToItsPlace)
     auto intro = LandingIntro::create({ { "landingIntroModel", "shuttle" } }, map, player);
     ASSERT_TRUE(intro);
     EXPECT_FALSE(intro->hasRamp());
-    ASSERT_EQ(intro->pose().size(), 1u);
-    EXPECT_FLOAT_EQ(intro->pose()[0].transform[13], 2.0f * static_cast<float>(kCell));
+    ASSERT_EQ(intro->pose(map).size(), 1u);
+    EXPECT_FLOAT_EQ(intro->pose(map)[0].transform[13], 2.0f * static_cast<float>(kCell));
     EXPECT_NEAR(fly(*intro), 6.5, 2 * kStep);
-    EXPECT_TRUE(intro->pose().empty());
+    EXPECT_TRUE(intro->pose(map).empty());
     EXPECT_TRUE(sounds.empty()); // Only the dropship has an engine.
 }
 
@@ -186,9 +186,9 @@ TEST_F(LandingIntroTests, TheDropshipOpensItsRamp)
     EXPECT_TRUE(intro->hasRamp());
     EXPECT_DOUBLE_EQ(intro->camera().getX(), 8 * kCell);
     EXPECT_DOUBLE_EQ(intro->camera().getY(), 9 * kCell);
-    EXPECT_EQ(intro->pose().size(), 2u);
+    EXPECT_EQ(intro->pose(map).size(), 2u);
     EXPECT_NEAR(fly(*intro), 7.55, 2 * kStep);
-    EXPECT_TRUE(intro->pose().empty()); // Both models are where the level has them.
+    EXPECT_TRUE(intro->pose(map).empty()); // Both models are where the level has them.
     EXPECT_EQ(sounds.size(), 3u);
 }
 
@@ -220,9 +220,9 @@ TEST_F(LandingIntroTests, TheCabinComesDownWithTheShip)
         "landingIntroFittings": [ "cabin", "missing" ] })"), map, player);
     ASSERT_TRUE(intro);
     const auto lift = 2.0 * kCell;
-    ASSERT_EQ(intro->pose().size(), 2u);
-    EXPECT_EQ(intro->pose()[1].modelIndex, 1u);
-    EXPECT_FLOAT_EQ(intro->pose()[1].transform[13], static_cast<float>(lift));
+    ASSERT_EQ(intro->pose(map).size(), 2u);
+    EXPECT_EQ(intro->pose(map)[1].modelIndex, 1u);
+    EXPECT_FLOAT_EQ(intro->pose(map)[1].transform[13], static_cast<float>(lift));
     intro->carry(sprites, map);
     EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0 + lift);
     EXPECT_DOUBLE_EQ(sprites.get(1)->verticalOffset, 5.0); // Outside.
@@ -234,6 +234,92 @@ TEST_F(LandingIntroTests, TheCabinComesDownWithTheShip)
     skipped->carry(sprites, map);
     skipped->setDown(sprites);
     EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0);
+}
+
+TEST_F(LandingIntroTests, TheFlightIsSeenFromTheCabin)
+{
+    addModel(std::string(kDropshipAsset));
+    addModel("ramp");
+    auto models = map.getModels();
+    auto ship = std::make_shared<WorldModelMesh>(*models[0].mesh);
+    WorldModelWalkway walkway;
+    walkway.floors.push_back({ -1, 1, 0.5, 0.5, 0.3, 0.3 });
+    ship->walkway = walkway;
+    ship->vertices.resize(3);
+    ship->indices = { 0, 1, 2 };
+    models[0].mesh = ship;
+    models[0].collision = true;
+    map.setModels(std::move(models));
+    SpriteCollection sprites;
+    Sprite pilot;
+    pilot.x = pilot.y = 6 * kCell;
+    pilot.verticalOffset = 5.0;
+    pilot.facingRadians = 1.0;
+    sprites.add(pilot);
+
+    auto config = nlohmann::json::parse(R"({ "landingIntroModel": "Tevy dropship",
+        "landingIntroRamp": { "asset": "ramp",
+            "hinge": { "heightFraction": 0.2, "forwardFraction": 0.5, "closedDegrees": 90 },
+            "camera": { "xCell": 8, "yCell": 9, "facingDegrees": 270 } },
+        "landingIntroApproach": { "seconds": 4, "pitchDegrees": 0, "lookDown": 0.25,
+            "eyeStart": { "forwardCells": 0.5, "heightCells": 0.5, "rightCells": 0 },
+            "eyeEnd": { "forwardCells": 0.5, "heightCells": 0.5, "rightCells": 0 },
+            "path": [ { "xCell": 40, "heightCells": 9, "yCell": 6 }, { "xCell": 30, "heightCells": 7, "yCell": 6 },
+                { "xCell": 20, "heightCells": 5, "yCell": 6 }, { "xCell": 10, "heightCells": 3, "yCell": 6 } ],
+            "lines": [ { "start": 1, "end": 2, "speaker": "Pilot", "text": "Almost there.", "voice": true } ] } })");
+    auto intro = LandingIntro::create(config, map, player);
+    ASSERT_TRUE(intro);
+    EXPECT_TRUE(intro->flying());
+
+    // It starts far away and flies toward -X, with the eye half a cell ahead of its origin.
+    const auto poses = intro->pose(map);
+    ASSERT_EQ(poses.size(), 2u);
+    EXPECT_NEAR(intro->camera().getX(), 39.5 * kCell, 1.0);
+    EXPECT_NEAR(intro->camera().getY(), 6 * kCell, 1.0);
+    EXPECT_NEAR(intro->camera().getCenterProj(), 9.5, 0.01);
+    const auto& hull = poses[0].transform;
+    for (std::size_t row = 0; row < 3; ++row) { // Rigid: no scaling.
+        EXPECT_NEAR(std::hypot(hull[row], hull[4 + row], hull[8 + row]), 1.0, 1e-4);
+    }
+    const auto x = hull[0] * 6 * kCell + hull[8] * 6 * kCell + hull[12];
+    const auto z = hull[2] * 6 * kCell + hull[10] * 6 * kCell + hull[14];
+    EXPECT_NEAR(x, 40 * kCell, 0.1);
+    EXPECT_NEAR(z, 6 * kCell, 0.1);
+
+    // The pilot travels in the cabin, then is back where the level has them.
+    intro->carry(sprites, map);
+    EXPECT_NEAR(sprites.get(0)->x, 40 * kCell, 0.1);
+    EXPECT_GT(sprites.get(0)->verticalOffset, 9 * kCell);
+
+    EXPECT_FALSE(intro->line());
+    int started = 0;
+    double spoken = 0.0;
+    double nearest = 40 * kCell;
+    for (double time = 0.0; time < 3.5; time += kStep) {
+        intro->advance(kStep, [this](const char* file, int, std::stop_token) { sounds.push_back(file); });
+        intro->pose(map);
+        EXPECT_LE(intro->camera().getX(), nearest); // Never back.
+        nearest = intro->camera().getX();
+        started += intro->startedLine() != nullptr;
+        spoken += intro->line() ? kStep : 0.0;
+    }
+    EXPECT_EQ(started, 1);
+    EXPECT_NEAR(spoken, 1.0, 2 * kStep);
+
+    EXPECT_NEAR(fly(*intro), 0.5 + 7.55, 4 * kStep);
+    EXPECT_FALSE(intro->flying());
+    EXPECT_DOUBLE_EQ(intro->camera().getX(), 8 * kCell);
+    intro->pose(map);
+    intro->carry(sprites, map);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->x, 6 * kCell);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->y, 6 * kCell);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->facingRadians, 1.0);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0);
+    EXPECT_EQ(sounds.size(), 4u);
+
+    auto& path = config["landingIntroApproach"]["path"];
+    path.erase(path.begin() + 1, path.end());
+    EXPECT_FALSE(LandingIntro::create(config, map, player)->flying()); // Incomplete: only the descent.
 }
 
 TEST_F(FootstepsTests, RunningTakesLongerSteps)

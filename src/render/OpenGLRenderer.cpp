@@ -700,6 +700,7 @@ vec3 bodyAmbient(vec3 base, vec3 light) {
     return base * (1.0 - 0.45 * bodyFinish.x) * diffuse + specular;
 }
 
+)" /* Visual Studio 2022 limits each literal to 16380 bytes. */ R"(
 // modelMaterial.w selects no normals (0), glTF normals (1), packed wall detail (2) or scanned OpenGL normals (3).
 // For scanned surfaces z also holds the number of repeats per cell.
 vec3 materialLight(vec3 base, out float cavity) {

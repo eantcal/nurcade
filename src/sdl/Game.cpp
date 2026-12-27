@@ -256,7 +256,7 @@ GuideScene Game::guideScene()
 RenderSceneView Game::view()
 {
     if (m_intro) {
-        const auto poses = m_intro->pose();
+        const auto poses = m_intro->pose(*m_scene.map);
         m_intro->carry(m_scene.sprites, *m_scene.map);
         return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses };
     }

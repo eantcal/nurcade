@@ -1905,6 +1905,11 @@ namespace {
 		}
 
 		if (g_landingIntro) {
+			if (const auto* line = g_landingIntro->line()) {
+				GdiHudCanvas canvas(hdc);
+				drawSubtitle(canvas, { videoPosX, videoPosY, videoPosX + renderWidth, videoPosY + renderHeight },
+					line->speaker, line->text);
+			}
 			const int state = SaveDC(hdc);
 			SetTextColor(hdc, RGB(240, 244, 249));
 			SetBkColor(hdc, RGB(15, 21, 29));
@@ -2655,6 +2660,9 @@ bool LoadDefaultWorldIntoEngine()
 static void cancelLandingIntro() noexcept
 {
 	if (g_landingIntro) {
+		if (g_landingIntro->line()) {
+			g_textToSpeechPlayer.stop();
+		}
 		g_landingIntro->silence();
 		g_landingIntro.reset();
 	}
@@ -2839,6 +2847,10 @@ static void updateLandingIntro(double deltaSeconds)
 {
 	if (!g_landingIntro->advance(deltaSeconds, playWorldSoundEffect)) {
 		finishLandingIntro();
+		return;
+	}
+	if (const auto* line = g_landingIntro->startedLine(); line && line->voice && g_guideSpeechEnabled) {
+		g_textToSpeechPlayer.speak(line->text);
 	}
 }
 
@@ -3783,7 +3795,7 @@ void Render3DEnvironment() {
 		using Clock = std::chrono::steady_clock;
 		using Ms = std::chrono::duration<double, std::milli>;
 
-		const auto poses = g_landingIntro ? g_landingIntro->pose() : std::span<const ModelPose>{};
+		const auto poses = g_landingIntro ? g_landingIntro->pose(*theWorldMap) : std::span<const ModelPose>{};
 		if (g_landingIntro) {
 			g_landingIntro->carry(g_sceneSprites, *theWorldMap);
 		}

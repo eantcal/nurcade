@@ -12,6 +12,9 @@
 void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan);
 std::string spokenBriefing(const MissionPlan& plan); // For text-to-speech.
 
+// What somebody says during a scene, above the bottom of the picture.
+void drawSubtitle(HudCanvas& canvas, const HudRect& viewport, const std::string& speaker, const std::string& text);
+
 void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan,
     const GameCompletionStats& stats);
 
