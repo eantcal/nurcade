@@ -109,10 +109,10 @@ tell the pickup from the desk workstation. The barrel is
 recolored, with original hazard markings. The ammo box base color is brightened to keep the pickup visible.
 These objects and their debris do not cast shadows.
 
-The distant coastal panorama was generated for nuRCADE with ImageGen. It
-uses Greg Zaal's CC0 [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise)
-as a lighting and color reference. The view and terrain are a fictional
-recomposition. The rooftop glass texture is original to nuRCADE.
+The city around the rooftop is original to nuRCADE and generated from one
+fictional street plan. `city-panorama.jpg` holds the far streets and the sea,
+and `city-blocks` the towers of the two nearest rings of blocks, with their lit
+windows in `city-blocks-glow.jpg`. The rooftop glass texture is original too.
 
 The manifests record the upper floors, objects, lights, and ramp routes.
 
@@ -172,7 +172,7 @@ equipment. The outward faces of the windows and perimeter walls with equipment
 textures also use precast concrete. Window reveals use matte metal. OpenGL
 aligns the face texture across the sill, lintel, and jambs. Selected facade
 sections and Service Deck partitions occupy 32% of a cell's depth. The
-glazing shows the coastal panorama with the rooftop daylight presets when
+glazing shows the city panorama with the rooftop daylight presets when
 `-SolarPreview` is enabled.
 
 A version 3 wall span can set `footprint` to `minX`, `minZ`, `maxX` and `maxZ`
@@ -235,16 +235,18 @@ player out of the cockpit.
 ## Rooftop daylight preview
 
 `Update-CoastalDemoWorld.ps1` generates the default coastal demo with both
-`-LandingIntro` and `-SolarPreview`. The game clock starts at 08:00 and keeps
+`-LandingIntro` and `-SolarPreview`. The game clock starts at 19:30 and keeps
 running as the player travels between floors. On the rooftop, F4 jumps to the
-next of 08:00, 12:00 and 18:00. The time drives the procedural sky, direct
+next of 08:00, 12:00, 18:00 and 19:30. The time drives the procedural sky, direct
 lighting, model reflections and directional shadows.
 
 The rooftop `solarSkyMask` references a texture registered in the version 3
 world's texture table. Its red channel marks sky pixels to replace in the
-360-degree panorama. Its green channel identifies the old sun glint on the
-water, and blue feathers the atmospheric haze around the horizon. The city
-and sea use the original panorama coordinates.
+360-degree panorama. Its green channel holds the lamps and lit windows, which
+come on as the daylight fades, and blue feathers the atmospheric haze around the
+horizon. A model placed with `"backdrop": true` is distant scenery: it casts no
+shadows, ignores the depth shading, and its emissive texture follows the same
+city lights. The 3D preview of the editor leaves it out.
 
 The death clips of the brutes and the soldier use extra bones for gore: a torn
 arm, wounds, blood, and the pools. These bones are all-zero in every other clip, which hides

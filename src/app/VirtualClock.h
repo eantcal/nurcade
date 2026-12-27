@@ -11,7 +11,7 @@
 class VirtualClock {
 public:
     static constexpr double gameSecondsPerRealSecond = 12.0;
-    static constexpr double startHour = 8.0;
+    static constexpr double startHour = 19.5; // Dusk.
 
     void advance(double realSeconds) noexcept
     {

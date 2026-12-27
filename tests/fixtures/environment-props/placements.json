@@ -1369,7 +1369,7 @@
           "light": {
             "enabled": true,
             "color": "#FFB979",
-            "rangeCells": 3.0,
+            "rangeCells": 5.0,
             "intensity": 1.19,
             "heightFraction": 0.86
           }
@@ -1384,7 +1384,7 @@
           "light": {
             "enabled": true,
             "color": "#FFD295",
-            "rangeCells": 3.1,
+            "rangeCells": 5.0,
             "intensity": 1.1,
             "heightFraction": 0.86
           }
@@ -1399,7 +1399,7 @@
           "light": {
             "enabled": true,
             "color": "#FFB979",
-            "rangeCells": 2.8,
+            "rangeCells": 5.0,
             "intensity": 1.12,
             "heightFraction": 0.86
           }
@@ -1414,7 +1414,7 @@
           "light": {
             "enabled": true,
             "color": "#FFD295",
-            "rangeCells": 2.8,
+            "rangeCells": 5.0,
             "intensity": 1.12,
             "heightFraction": 0.86
           }

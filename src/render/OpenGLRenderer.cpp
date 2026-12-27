@@ -447,7 +447,8 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
 }
 
 std::array<GLfloat, 16> worldToClip(
-    const RenderSceneView& view, std::pair<float, float> heading, const CameraProjection& projection)
+    const RenderSceneView& view, std::pair<float, float> heading, const CameraProjection& projection,
+    float backdropReach)
 {
     const auto& camera = view.camera;
     const auto [forwardX, forwardZ] = heading;
@@ -460,7 +461,7 @@ std::array<GLfloat, 16> worldToClip(
     const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
     constexpr float nearPlane = 2.0f; // About a centimetre. Closer would cost depth precision far away.
     const auto farPlane = 2.0f * std::hypot(
-        static_cast<float>(view.map.getMaxX()), static_cast<float>(view.map.getMaxY()));
+        static_cast<float>(view.map.getMaxX()), static_cast<float>(view.map.getMaxY())) + backdropReach;
     const auto depthScale = (farPlane + nearPlane) / (farPlane - nearPlane);
     const auto depthOffset = -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
 
@@ -1229,6 +1230,7 @@ struct SolarUniforms {
     GLint direction = -1;
     GLint direct = -1;
     GLint ambient = -1;
+    GLint cityLights = -1;
 
     void locate(const OpenGLFunctions& gl, GLuint program)
     {
@@ -1236,6 +1238,7 @@ struct SolarUniforms {
         direction = gl.getUniformLocation(program, "sunDirection");
         direct = gl.getUniformLocation(program, "sunDirect");
         ambient = gl.getUniformLocation(program, "sunAmbient");
+        cityLights = gl.getUniformLocation(program, "cityLights");
         gl.uniform1i(gl.getUniformLocation(program, "solarSkyMask"), 7);
     }
 
@@ -1249,6 +1252,7 @@ struct SolarUniforms {
             write(direction, sun->direction);
             write(direct, sun->direct);
             write(ambient, sun->ambient);
+            gl.uniform1f(cityLights, solar::cityLights(*sun));
         }
     }
 };
@@ -1268,6 +1272,7 @@ struct OpenGLRenderer::Impl {
     const double wallProjectionScale;
     SolarUniforms worldSolarUniforms;
     SolarUniforms compositeSolarUniforms;
+    float backdropReach = 0.0f; // Extends the view to the scenery around the map.
     solar::Vec3 solarBoundsCenter{};
     solar::Vec3 solarBoundsHalfExtents{};
     std::array<float, 16> solarToClip{};
@@ -1542,16 +1547,34 @@ struct OpenGLRenderer::Impl {
         gl.bufferData(kElementArrayBuffer, indices.size() * sizeof(std::uint32_t), indices.data(), kStaticDraw);
     }
 
+    static bool isBackdrop(const WorldMap& map, const WorldMeshSurface& surface)
+    {
+        return surface.modelIndex && map.getModels()[*surface.modelIndex].backdrop;
+    }
+
     void uploadWorld(const WorldMap& map)
     {
         auto mesh = WorldMeshBuilder{}.build(map);
         cachedSolarMinute.reset();
-        if (map.solarSkyMask() && !mesh.vertices.empty()) {
-            const auto heights = std::minmax_element(mesh.vertices.begin(), mesh.vertices.end(),
-                [](const auto& a, const auto& b) { return a.y < b.y; });
-            const float bottom = heights.first->y;
+        // The scenery around the map casts no shadows, so it does not widen their volume.
+        backdropReach = 0.0f;
+        auto bottom = std::numeric_limits<float>::max();
+        auto top = std::numeric_limits<float>::lowest();
+        for (const auto& surface : mesh.surfaces) {
+            const bool backdrop = isBackdrop(map, surface);
+            for (std::size_t i = 0; i < surface.indexCount; ++i) {
+                const auto& vertex = mesh.vertices[mesh.indices[surface.firstIndex + i]];
+                if (backdrop) {
+                    backdropReach = std::max(backdropReach, std::hypot(vertex.x, vertex.y, vertex.z));
+                } else {
+                    bottom = std::min(bottom, vertex.y);
+                    top = std::max(top, vertex.y);
+                }
+            }
+        }
+        if (map.solarSkyMask() && bottom <= top) {
             // Leave room for the animated arrival above the rooftop geometry.
-            const float top = heights.second->y + 3.0f * map.getCellDy();
+            top += 3.0f * map.getCellDy();
             solarBoundsCenter = { map.getMaxX() * 0.5f, (bottom + top) * 0.5f, map.getMaxY() * 0.5f };
             solarBoundsHalfExtents = { solarBoundsCenter[0], (top - bottom) * 0.5f, solarBoundsCenter[2] };
         }
@@ -1660,7 +1683,7 @@ struct OpenGLRenderer::Impl {
         for (const auto& draw : worldDraws) {
             const auto& surface = draw.surface;
             if (surface.cutout || !surface.textureKey || MapCell::isTransparentTexture(surface.textureKey)
-                || (surface.wallFace && surface.wallFace->door)) {
+                || (surface.wallFace && surface.wallFace->door) || isBackdrop(scene.map, surface)) {
                 continue;
             }
             const auto* pose = findPose(scene, surface);
@@ -1719,7 +1742,7 @@ struct OpenGLRenderer::Impl {
                 // Posed geometry is excluded from the cached shadow until it settles.
                 const bool moving = surface.modelIndex && std::find(movingModels.begin(), movingModels.end(),
                     *surface.modelIndex) != movingModels.end();
-                if (solid && !door && surface.modelIndex != emitter && !moving) {
+                if (solid && !door && surface.modelIndex != emitter && !moving && !isBackdrop(*world, surface)) {
                     drawSurface(surface);
                 }
             }
@@ -1801,16 +1824,20 @@ struct OpenGLRenderer::Impl {
         }
     }
 
+    static float inverseDepthShading(const OpenGLLighting& lighting)
+    {
+        return lighting.depthShading > 0.0 ? static_cast<float>(1.0 / std::max(1.0, lighting.depthShading)) : 0.0f;
+    }
+
     void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
     {
         const auto [x, z] = scene.camera.getPosition();
         const auto wallMinimum = std::max(1.0, std::min(scene.map.getCellDx(), scene.map.getCellDy()) / 16.0);
-        const auto inverseDepthShading = lighting.depthShading > 0.0 ? 1.0 / std::max(1.0, lighting.depthShading) : 0.0;
         gl.uniform2f(cameraXZLocation, static_cast<float>(x), static_cast<float>(z));
         gl.uniform1f(cameraHeightLocation, static_cast<float>(
             scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(x, z)));
         gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
-        gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
+        gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
         auto lights = pointLights;
         for (const auto& sprite : scene.sprites) {
@@ -2292,7 +2319,7 @@ struct OpenGLRenderer::Impl {
         const auto heading = cameraHeading(scene.camera);
         const auto [forwardX, forwardZ] = heading;
         const auto projection = cameraProjection(scene, wallProjectionScale, width, height, mode);
-        const auto matrix = worldToClip(scene, heading, projection);
+        const auto matrix = worldToClip(scene, heading, projection, backdropReach);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ, shadingDistance] : worldDraws) {
@@ -2311,6 +2338,9 @@ struct OpenGLRenderer::Impl {
             auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             if (quad.modelIndex) {
                 applyModelMaterial(scene.map, *scene.map.getModels()[*quad.modelIndex].mesh, material, reflectionPanorama);
+                if (activeSun && isBackdrop(scene.map, quad)) {
+                    material.emissiveStrength *= solar::cityLights(*activeSun);
+                }
             } else if (!overlay) {
                 if (const auto* finish = scene.map.surfaceMaterial(baseKey)) {
                     const auto* normal = loadWorldTexture(resources, scene.map, finish->normalTexture);
@@ -2330,7 +2360,10 @@ struct OpenGLRenderer::Impl {
             if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, pose->transform.data());
             }
+            const bool backdrop = isBackdrop(scene.map, quad);
+            if (backdrop) gl.uniform1f(inverseDepthShadingLocation, 0.0f); // Meant for rooms.
             drawSurface(quad);
+            if (backdrop) gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
             if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
             }

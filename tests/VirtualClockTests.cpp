@@ -8,11 +8,11 @@
 
 #include <cmath>
 
-TEST(VirtualClockTests, StartsInTheMorning)
+TEST(VirtualClockTests, StartsAtDusk)
 {
     VirtualClock clock;
-    EXPECT_DOUBLE_EQ(clock.hours(), 8.0);
-    EXPECT_EQ(clock.text(), "08:00");
+    EXPECT_DOUBLE_EQ(clock.hours(), 19.5);
+    EXPECT_EQ(clock.text(), "19:30");
 }
 
 TEST(VirtualClockTests, FiveRealMinutesAreOneGameHour)
@@ -21,9 +21,9 @@ TEST(VirtualClockTests, FiveRealMinutesAreOneGameHour)
     for (int step = 0; step < 5 * 60 * 60; ++step) {
         clock.advance(1.0 / 60.0);
     }
-    EXPECT_NEAR(clock.hours(), 9.0, 1e-6);
-    EXPECT_EQ(clock.minuteOfDay(), 9 * 60);
-    EXPECT_EQ(clock.text(), "09:00");
+    EXPECT_NEAR(clock.hours(), 20.5, 1e-6);
+    EXPECT_EQ(clock.minuteOfDay(), 20 * 60 + 30);
+    EXPECT_EQ(clock.text(), "20:30");
 }
 
 TEST(VirtualClockTests, WrapsAtMidnight)
@@ -37,7 +37,7 @@ TEST(VirtualClockTests, WrapsAtMidnight)
     clock.setHour(-1.0);
     EXPECT_DOUBLE_EQ(clock.hours(), 23.0);
     clock.reset();
-    EXPECT_EQ(clock.text(), "08:00");
+    EXPECT_EQ(clock.text(), "19:30");
 }
 
 TEST(VirtualClockTests, TextTruncatesToTheMinute)
@@ -57,6 +57,16 @@ TEST(DaylightTests, PresetHoursKeepTheOriginalSun)
     EXPECT_NEAR(elevation(12.0), 61.0, 1e-3);
     EXPECT_NEAR(elevation(18.0), 7.0, 1e-3);
     EXPECT_FLOAT_EQ(solar::at(18.0).direct[0], 1.1f);
+}
+
+TEST(DaylightTests, TheGameStartsAtDuskWithTheCityLightsOn)
+{
+    const auto start = solar::at(VirtualClock::startHour);
+    EXPECT_GT(start.direct[0], 0.0f);
+    EXPECT_LT(start.direct[0], solar::at(18.0).direct[0] * 0.5f);
+    EXPECT_GT(solar::cityLights(start), 0.5f);
+    EXPECT_FLOAT_EQ(solar::cityLights(solar::at(12.0)), 0.0f);
+    EXPECT_FLOAT_EQ(solar::cityLights(solar::at(0.0)), 1.0f);
 }
 
 TEST(DaylightTests, SunMovesContinuouslyAndStaysAboveTheHorizon)

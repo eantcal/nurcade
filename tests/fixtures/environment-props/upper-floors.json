@@ -170,7 +170,7 @@
       "name": "Coastal Rooftop",
       "brightness": 0.97,
       "depthShading": 1,
-      "defaultHorizonImage": "props/coastal-roof.png",
+      "defaultHorizonImage": "props/city-panorama.jpg",
       "panorama360": true,
       "playerStart": {
         "xCell": 3.5,

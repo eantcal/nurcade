@@ -59,7 +59,7 @@ The editor shares the file format with the engine, not its code.
 
 A fast display may draw several frames between two steps. A slow one runs several steps per frame. Positions are not interpolated between steps.
 
-[`VirtualClock`](../../src/app/VirtualClock.h) advances in the same steps and keeps the time of day. It starts at 08:00, and one game minute lasts five seconds.
+[`VirtualClock`](../../src/app/VirtualClock.h) advances in the same steps and keeps the time of day. It starts at 19:30, at dusk, and one game minute lasts five seconds.
 
 Each step follows this order:
 

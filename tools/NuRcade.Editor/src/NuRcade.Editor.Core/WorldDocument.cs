@@ -141,6 +141,8 @@ public sealed record WorldModelInstance
     public double ElevationCells { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Collision { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Backdrop { get; set; }
     public WorldModelLight? Light { get; set; }
 }
 

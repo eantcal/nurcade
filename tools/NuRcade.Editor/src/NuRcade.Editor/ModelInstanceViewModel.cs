@@ -88,6 +88,14 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
         }
     }
 
+    public bool Backdrop {
+        get => model.Backdrop;
+        set {
+            model.Backdrop = value;
+            changed();
+        }
+    }
+
     public bool LightEnabled {
         get => model.Light?.Enabled == true;
         set {

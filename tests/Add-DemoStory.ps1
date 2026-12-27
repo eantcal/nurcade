@@ -262,7 +262,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $level = @{
         id = $Plan.id; name = $Plan.name; brightness = $Plan.brightness; depthShading = $Plan.depthShading
         grid = $Factory.World.grid; playerStart = $Plan.playerStart; cells = $cells
-        defaultHorizonImage = 'props/coastal-roof.png'; panorama360 = $true
+        defaultHorizonImage = 'props/city-panorama.jpg'; panorama360 = $true
         spriteInstances = @(); models = @()
     }
     if ($Factory.SkyMask) { $level.solarSkyMask = $Factory.SkyMask }

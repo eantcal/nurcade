@@ -2590,7 +2590,7 @@
                             </DockPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap">
                                 X and Y are map coordinates in cells. Positive yaw rotates clockwise in the map.
-                                Scale is the model height in cells. Collision blocks movement at the rotated model bounds.
+                                Scale is the model height in cells. Collision blocks movement at the rotated model bounds. A backdrop is distant scenery: it casts no shadows, and the 3D preview leaves it out.
                             </TextBlock>
                             <Expander Header="Material and walkway" DockPanel.Dock="Bottom" Margin="0,8,0,0"
                                       DataContext="{Binding ElementName=ModelGrid, Path=SelectedItem}">
@@ -2653,6 +2653,7 @@
                                     <DataGridTextColumn Header="Scale" Binding="{Binding ScaleCells, StringFormat=0.###, ValidatesOnExceptions=True}" />
                                     <DataGridTextColumn Header="Elevation" Binding="{Binding ElevationCells, StringFormat=0.###, ValidatesOnExceptions=True}" />
                                     <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <DataGridCheckBoxColumn Header="Backdrop" Binding="{Binding Backdrop, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

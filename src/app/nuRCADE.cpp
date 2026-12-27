@@ -4039,9 +4039,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case VK_F4:
 			if (g_openGLRenderer && theWorldMap && theWorldMap->solarSkyMask()
 				&& (HIWORD(lParam) & KF_REPEAT) == 0) {
-				// Jump the game clock to the next of morning, noon and sunset; time keeps running from there.
-				constexpr std::array hours{ 8.0, 12.0, 18.0 };
-				constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
+				// Jump the game clock to the next of morning, noon, sunset and dusk; time keeps running from there.
+				constexpr std::array hours{ 8.0, 12.0, 18.0, VirtualClock::startHour };
+				constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)", "Dusk (19:30)" };
 				const auto next = std::find_if(hours.begin(), hours.end(),
 					[](double hour) { return hour > g_virtualClock.hours() + 1e-6; });
 				const auto choice = next == hours.end() ? 0 : static_cast<std::size_t>(next - hours.begin());

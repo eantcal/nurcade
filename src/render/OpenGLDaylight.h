@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -60,6 +61,13 @@ inline Sun at(double hours)
         mix3(a.direct, b.direct), mix3(a.ambient, b.ambient) };
 }
 
+// How far the lamps and windows of a city are on, from 0 by day to 1 at night.
+inline float cityLights(const Sun& sun)
+{
+    const float t = std::clamp((0.50f - sun.ambient[0]) / 0.26f, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 inline std::array<float, 16> shadowMatrix(const Vec3& sun, const Vec3& center, const Vec3& halfExtents)
 {
     const auto [x, y, z] = sun;
@@ -95,6 +103,7 @@ uniform sampler2D solarSkyMask;
 uniform vec3 sunDirection;
 uniform vec3 sunDirect;
 uniform vec3 sunAmbient;
+uniform float cityLights;
 
 vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     vec3 foreground = texture(source, uv).rgb;
@@ -102,19 +111,20 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
 
     vec3 mask = texture(solarSkyMask, uv).rgb;
     vec3 sourceColor = foreground;
-    if (mask.g > 0.0 && mask.r < 1.0) {
-        // Use the nearby unlit water to remove the source panorama's fixed sun glint.
-        foreground = mix(foreground, texture(source, uv - vec2(0.10, 0.0)).rgb, mask.g);
-    }
 
     const float skyPi = 3.14159265359;
     float solarElevation = sunDirection.y;
     float twilight = 1.0 - smoothstep(0.08, 0.45, solarElevation);
     foreground *= mix(vec3(1.13, 1.15, 1.17), vec3(0.83, 0.84, 0.90), twilight);
     float daylight = smoothstep(0.0, 0.22, sunDirect.r);
-    foreground *= mix(vec3(0.22, 0.28, 0.42), vec3(1.0), daylight);
+    foreground *= mix(vec3(0.16, 0.21, 0.33), mix(vec3(1.0), vec3(0.50, 0.47, 0.58), cityLights), daylight);
+    // The green channel holds the lamps and the windows. Most are warm.
+    vec2 lamp = floor(uv * vec2(1400.0, 700.0));
+    float tint = fract(sin(dot(lamp, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 lights = mask.g * (1.0 - mask.r) * cityLights
+        * mix(vec3(1.0, 0.70, 0.36), vec3(0.80, 0.90, 1.0), smoothstep(0.62, 0.85, tint));
     float skyBlend = max(mask.r, mask.b * 0.36);
-    if (skyBlend <= 0.0) return clamp(foreground, 0.0, 1.0);
+    if (skyBlend <= 0.0) return clamp(foreground + lights, 0.0, 1.0);
 
     float azimuth = uv.x * 2.0 * skyPi;
     float elevation = (0.5 - uv.y) * skyPi;
@@ -123,20 +133,24 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     float height = pow(clamp(ray.y, 0.0, 1.0), 0.58);
     vec3 zenith = mix(vec3(0.20, 0.45, 0.76), vec3(0.17, 0.28, 0.52), twilight);
     vec3 horizon = mix(vec3(0.69, 0.82, 0.91), vec3(0.68, 0.54, 0.53), twilight);
+    // At dusk only the side of the sun still glows.
+    float afterglow = smoothstep(-0.5, 1.0, dot(normalize(ray.xz + vec2(1.0e-5)), normalize(sunDirection.xz)));
+    zenith = mix(zenith, vec3(0.075, 0.115, 0.27), cityLights);
+    horizon = mix(horizon, mix(vec3(0.27, 0.25, 0.38), vec3(0.80, 0.42, 0.27), afterglow * afterglow), cityLights);
     vec3 sky = mix(horizon, zenith, height);
     sky += min(sunDirect, vec3(1.0)) * (0.12 * pow(towardSun, 24.0)
         + 0.26 * twilight * pow(towardSun, 6.0) + 0.28 * pow(towardSun, 130.0));
     // Keep high cloud wisps as neutral detail. The source sun and its haze lie below this band.
     float cloud = smoothstep(0.07, 0.29, sourceColor.r - 0.68 * sourceColor.b) * smoothstep(0.08, 0.21, ray.y);
     vec3 cloudColor = mix(vec3(0.87, 0.91, 0.94), vec3(0.69, 0.60, 0.62), twilight);
-    sky = mix(sky, cloudColor, cloud * 0.72);
+    sky = mix(sky, cloudColor * mix(1.0, 0.55, cityLights), cloud * 0.72);
     vec3 nightSky = mix(vec3(0.11, 0.15, 0.25), vec3(0.025, 0.042, 0.09), height);
     sky = mix(nightSky, sky, daylight);
     if (showDisk) {
         sky = mix(sky, sqrt(min(sunDirect * 1.9, vec3(1.0))),
             daylight * smoothstep(0.99990, 0.99997, towardSun));
     }
-    return mix(clamp(foreground, 0.0, 1.0), clamp(sky, 0.0, 1.0), skyBlend);
+    return clamp(mix(clamp(foreground, 0.0, 1.0), clamp(sky, 0.0, 1.0), skyBlend) + lights, 0.0, 1.0);
 }
 )";
 

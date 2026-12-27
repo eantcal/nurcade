@@ -75,7 +75,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `Tab` | Show or hide the mission status (coastal demo) |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
-| `F4` | Jump to the next of morning, noon and sunset |
+| `F4` | Jump to the next of morning, noon, sunset and dusk |
 | `F5` | Toggle borderless fullscreen (**View → Fullscreen**) |
 | `F6` | Toggle performance diagnostics |
 | `F7` | Toggle immortality (with `--dev`) |
@@ -414,9 +414,9 @@ player without a map to start with the dropship landing on the roof. Enter
 skips the intro. `--renderer=software` starts the classic demo, which remains
 available as `res/worlds/demo_embedded/demo.world.json`.
 
-The HUD shows the game's time of day. It starts at 08:00 and advances one game
+The HUD shows the game's time of day. It starts at 19:30, at dusk, and advances one game
 minute every five seconds of play. On the rooftop, F4 jumps to the next of
-08:00, 12:00 and 18:00. The clock continues from that time.
+08:00, 12:00, 18:00 and 19:30. The clock continues from that time.
 
 Run the following in PowerShell 7 from the repository root to generate the
 furnished version 3 demo and play it in OpenGL. The output directory must be new.
@@ -436,7 +436,7 @@ the story, these floors are divided between the research building and the archiv
 sliding door. The rooftop cabin has a concrete housing set into the deck.
 The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
-or down. The panorama is a distant coastal city below the terrace, with the sea at the horizon.
+or down. The terrace is the top of a tower in a coastal city. The nearest streets are 3D towers, the panorama continues the same street grid to the horizon, and the lights come on at dusk.
 
 #### Stories across worlds
 

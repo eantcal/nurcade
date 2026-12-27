@@ -231,7 +231,8 @@ public static class WorldPreview3DBuilder
         }
 
         if (layers.ShowWalls) {
-            foreach (var instance in document.ActiveModels) {
+            // A backdrop surrounds the level and would hide it from outside.
+            foreach (var instance in document.ActiveModels.Where(model => !model.Backdrop)) {
                 var row = (int)Math.Floor(instance.YCell);
                 var column = (int)Math.Floor(instance.XCell);
                 if (document.CellAt(row, column) is null

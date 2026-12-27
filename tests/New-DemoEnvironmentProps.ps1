@@ -38,7 +38,15 @@ if ($LandingIntro) {
     )
 }
 if ($SolarPreview) {
-    $layout.textures += @{ name = 'Coastal sky and water mask'; id = 'coastal-sky-mask' }
+    $layout.assets += @{
+        name = 'City blocks'
+        id = 'city-blocks'
+        material = @{ metallic = 0.0; roughness = 0.85; emissiveTexture = 'city-blocks-glow' }
+    }
+    $layout.textures += @(
+        @{ name = 'City sky and lights'; id = 'city-sky-mask' },
+        @{ name = 'City block lights'; id = 'city-blocks-glow' }
+    )
 }
 # These objects replace their sprites with meshes. Breakable ones add flying pieces and settled debris.
 $breakables = Get-Content -LiteralPath (Join-Path $fixtures 'sprite-models.json') -Raw | ConvertFrom-Json -AsHashtable
@@ -109,6 +117,9 @@ foreach ($spriteSet in $riggedEnemies.Keys) {
         @{ name = "$name lights"; id = "$id-glow" }
     )
 }
+# The lanterns shine even where no other light reaches them.
+($layout.assets | Where-Object id -EQ 'street-lamp').material = @{ metallic = 0.0; roughness = 0.8; emissiveTexture = 'street-lamp-glow' }
+$layout.textures += @{ name = 'Street lamp light'; id = 'street-lamp-glow' }
 $modelEntries = @($layout.assets) + @($layout.characterAssets) + @($layout.lightingAssets)
 $entries = @($layout.assets) + @($layout.textures) + @($layout.characterAssets) + @($layout.characterTextures) + @($layout.lightingAssets)
 foreach ($finish in 'lockers','blue','ochre','medical') {
@@ -264,7 +275,7 @@ if ($LandingIntro) {
     $world.spriteSets += 'sprites/cyborg_pilot/cyborg_pilot.sprite.json'
 }
 
-Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
+Copy-Item -LiteralPath (Join-Path $fixtures 'city-panorama.jpg') -Destination $textureDirectory.FullName
 . (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')
 Add-DemoUpperFloors -World $world -LayoutPath (Join-Path $fixtures 'upper-floors.json') -GlassTexture $textureKeys['roof-glass']
 
@@ -393,10 +404,10 @@ foreach ($layerId in $layout.layers.Keys) {
         }
     }
     if ($placements.windows) {
-        $level.defaultHorizonImage = 'props/coastal-roof.png'
+        $level.defaultHorizonImage = 'props/city-panorama.jpg'
         $level.panorama360 = $true
         if ($SolarPreview) {
-            $level.solarSkyMask = $textureKeys['coastal-sky-mask']
+            $level.solarSkyMask = $textureKeys['city-sky-mask']
         }
         foreach ($window in $placements.windows) {
             $row, $column = $window
@@ -519,7 +530,11 @@ foreach ($level in $world.layers) {
 $world.name = 'demo - Coastal facility'
 $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
 if ($SolarPreview) {
-    $roof.solarSkyMask = $textureKeys['coastal-sky-mask']
+    $roof.solarSkyMask = $textureKeys['city-sky-mask']
+    # The towers of the nearest streets. The panorama continues the same street grid.
+    $roof.models = @($roof.models) + @(@{
+        asset = 'City blocks'; xCell = 8.0; yCell = 8.0; yawDegrees = 0; scaleCells = 1.0; backdrop = $true
+    })
 }
 if ($LandingIntro) {
     $landing = Get-Content -LiteralPath (Join-Path $fixtures 'dropship-landing.json') -Raw | ConvertFrom-Json -AsHashtable

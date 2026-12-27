@@ -396,8 +396,8 @@ void PlayerApp::setFast(bool fast)
 // Jumps to the next of morning, noon and sunset. Time keeps running from there.
 void PlayerApp::nextTimeOfDay()
 {
-    constexpr std::array hours{ 8.0, 12.0, 18.0 };
-    constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)" };
+    constexpr std::array hours{ 8.0, 12.0, 18.0, VirtualClock::startHour };
+    constexpr std::array labels{ "Morning (08:00)", "Noon (12:00)", "Sunset (18:00)", "Dusk (19:30)" };
     const auto next = std::find_if(hours.begin(), hours.end(),
         [this](double hour) { return hour > m_clock.hours() + 1e-6; });
     const auto choice = next == hours.end() ? 0 : next - hours.begin();

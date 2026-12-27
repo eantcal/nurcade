@@ -106,6 +106,7 @@ struct WorldModel {
 	bool collision = false;
 	std::optional<WorldModelLight> light;
 	double elevation = 0.0;
+	bool backdrop = false; // Distant scenery: no shadows, and its lights come on at dusk.
 };
 
 class WorldMap
