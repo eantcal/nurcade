@@ -10,6 +10,7 @@
 #include "Color.h"
 #include "MapCell.h"
 #include "SpriteModel.h"
+#include "SpriteMotion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -144,6 +145,10 @@ struct Sprite {
     double modelTimeSeconds = std::numeric_limits<double>::infinity(); // Debris is settled by default.
     double modelClockSeconds = 0.0; // Unlike the animation time, it keeps running when the animation changes.
     std::optional<double> modelFacingRadians; // Follows facingRadians gradually once the actor moves.
+    SpriteMotion motion;
+    std::optional<double> lookRadians; // Where the head turns. Otherwise it faces forward.
+    double idleOffsetSeconds = 0.0; // Keeps identical models from breathing in step.
+    double injury = 0.0; // Lost share of the health. OpenGL shows it as wounds.
     std::string previousAnimation; // Rigged models blend out of it. Empty when there is nothing to blend.
     double previousAnimationTimeSeconds = 0.0;
 
@@ -165,6 +170,9 @@ struct Sprite {
         }
 
         if (activeAnimation != name) {
+            if (activeAnimation == "walk") {
+                motion.walkSeconds = motion.backwards ? -animationTimeSeconds : animationTimeSeconds;
+            }
             previousAnimation = std::move(activeAnimation);
             previousAnimationTimeSeconds = animationTimeSeconds;
             activeAnimation = name;
@@ -185,27 +193,130 @@ struct Sprite {
         }
     }
 
-    // Turns the visible model toward the facing direction instead of snapping to it.
-    void advanceModelFacing(double deltaSeconds) noexcept
+    // Pushes the body away from a hit. The direction is that of the shot, in world space.
+    void flinch(double directionX, double directionY, double strength) noexcept
     {
-        if (!model) {
+        const auto length = std::hypot(directionX, directionY);
+        if (length <= 0.0) {
             return;
         }
-        constexpr double radiansPerSecond = 7.0;
+        const auto [side, ahead] = toModel(directionX / length, directionY / length);
+        constexpr double push = 9.0;
+        motion.flinchPitchRate += push * strength * ahead;
+        motion.flinchRollRate += push * strength * side;
+    }
+
+    // Moves the visible model after the sprite itself has moved and turned.
+    void advanceModelMotion(double deltaSeconds) noexcept
+    {
+        if (!model || deltaSeconds <= 0.0) {
+            return;
+        }
+        const auto ease = [&](double& value, double target, double perSecond) {
+            value += (target - value) * (1.0 - std::exp(-perSecond * deltaSeconds));
+        };
+        const auto angle = [](double radians) { return std::remainder(radians, 2.0 * std::numbers::pi); };
+        const auto unit = scale * model->scale;
+        const auto* rig = model->rig ? &*model->rig : nullptr;
+
+        if (!motion.started) {
+            motion.started = true;
+            motion.x = x;
+            motion.y = y;
+        }
+        ease(motion.velocityX, (x - motion.x) / deltaSeconds, 12.0);
+        ease(motion.velocityY, (y - motion.y) / deltaSeconds, 12.0);
+        motion.x = x;
+        motion.y = y;
+        const auto speed = unit > 0.0 ? std::hypot(motion.velocityX, motion.velocityY) / unit : 0.0;
+        const bool moving = speed > 0.12;
+
+        // The legs follow the path while the torso keeps facing the target.
+        const auto twist = rig && rig->torso ? 1.25 : rig && rig->head ? 0.5 : 0.0;
+        auto path = moving ? angle(std::atan2(motion.velocityY, motion.velocityX) - facingRadians) : 0.0;
+        if (moving) {
+            // Around the side the previous choice wins, so the legs do not flicker between the two ways.
+            const bool backwards = std::abs(path) > (motion.backwards ? 1.5 : 1.9);
+            if (backwards != motion.backwards && rig && activeAnimation == "walk") {
+                // The same pose, later on the reversed clip.
+                const auto period = rig->clip("walk").seconds;
+                animationTimeSeconds = period * std::ceil(2.0 * animationTimeSeconds / period) - animationTimeSeconds;
+            }
+            motion.backwards = backwards;
+        }
+        else {
+            motion.backwards = false;
+        }
+        if (motion.backwards) {
+            path = angle(path + std::numbers::pi);
+        }
+        const auto target = facingRadians + std::clamp(path, -twist, twist);
+
+        constexpr double fastestTurn = 7.0;
         const auto current = modelFacingRadians.value_or(facingRadians);
-        const auto remaining = std::remainder(facingRadians - current, 2.0 * std::numbers::pi);
-        const auto step = radiansPerSecond * (std::max)(0.0, deltaSeconds);
-        modelFacingRadians = current + std::clamp(remaining, -step, step);
+        const auto remaining = angle(target - current);
+        ease(motion.turnRate, std::clamp(remaining * 10.0, -fastestTurn, fastestTurn), 18.0);
+        auto step = motion.turnRate * deltaSeconds;
+        if (step * remaining < 0.0 || std::abs(step) > std::abs(remaining)) {
+            step = std::abs(step) > std::abs(remaining) ? remaining : 0.0;
+        }
+        modelFacingRadians = current + step;
+
+        const auto aim = std::clamp(angle(facingRadians - *modelFacingRadians), -twist, twist);
+        ease(motion.torsoYaw, rig && rig->torso ? aim : 0.0, 14.0);
+        const auto look = angle(lookRadians.value_or(facingRadians) - *modelFacingRadians - motion.torsoYaw);
+        ease(motion.headYaw, std::clamp(look, -0.9, 0.9), 7.0);
+
+        const auto* walk = rig && rig->clips.contains("walk") ? &rig->clip("walk") : nullptr;
+        motion.strideRate = walk && walk->speed > 0.0 ? std::clamp(speed / walk->speed, 0.6, 1.9) : 1.0;
+        const auto turning = moving ? 1.0 : (std::min)(1.0, std::abs(motion.turnRate) / 2.5);
+        ease(motion.stepWeight, turning, 10.0);
+        motion.walkSeconds += deltaSeconds * motion.strideRate * (motion.backwards ? -1.0 : 1.0);
+
+        const auto [side, ahead] = unit > 0.0
+            ? toModel(motion.velocityX / unit, motion.velocityY / unit) : std::pair{ 0.0, 0.0 };
+        const auto weight = model->hover ? 0.22 : 0.035;
+        ease(motion.leanForward, std::clamp(ahead * weight, -0.3, 0.3), 5.0);
+        ease(motion.leanSide, std::clamp(side * weight - motion.turnRate * ahead * weight * 0.4, -0.3, 0.3), 5.0);
+
+        for (auto left = (std::min)(deltaSeconds, 0.25); left > 0.0; left -= 1.0 / 120.0) {
+            const auto time = (std::min)(left, 1.0 / 120.0);
+            const auto spring = [time](double& value, double& rate) {
+                rate += (-170.0 * value - 15.0 * rate) * time;
+                value += rate * time;
+            };
+            spring(motion.flinchPitch, motion.flinchPitchRate);
+            spring(motion.flinchRoll, motion.flinchRollRate);
+        }
     }
 
     std::vector<SpriteModelRig::Bone> modelPose() const
     {
         constexpr double blendSeconds = 0.14;
         const auto& rig = *model->rig;
-        auto pose = rig.pose(activeAnimation, animationTimeSeconds);
+        const auto poseOf = [&](const std::string& name, double time) {
+            return rig.pose(name, name == "idle" ? time + idleOffsetSeconds
+                : name == "walk" && motion.backwards ? -time : time);
+        };
+        auto pose = poseOf(activeAnimation, animationTimeSeconds);
         if (!previousAnimation.empty() && animationTimeSeconds < blendSeconds) {
-            SpriteModelRig::blend(pose, rig.pose(previousAnimation, previousAnimationTimeSeconds),
+            SpriteModelRig::blend(pose, poseOf(previousAnimation, previousAnimationTimeSeconds),
                 static_cast<float>(1.0 - animationTimeSeconds / blendSeconds));
+        }
+        if (activeAnimation == "death") {
+            return pose;
+        }
+        if (rig.torso && motion.stepWeight > 0.01 && activeAnimation != "walk" && rig.clips.contains("walk")) {
+            SpriteModelRig::replaceLegs(pose, rig.pose("walk", motion.walkSeconds), *rig.torso,
+                static_cast<float>(motion.stepWeight));
+        }
+        const auto pitch = static_cast<float>(std::clamp(motion.flinchPitch, -0.6, 0.6));
+        const auto roll = static_cast<float>(std::clamp(motion.flinchRoll, -0.6, 0.6));
+        if (rig.torso) {
+            SpriteModelRig::turn(pose, *rig.torso, static_cast<float>(motion.torsoYaw), pitch, roll);
+        }
+        if (rig.head) {
+            SpriteModelRig::turn(pose, *rig.head, static_cast<float>(motion.headYaw), pitch * 0.7f, roll * 0.7f);
         }
         return pose;
     }
@@ -256,8 +367,11 @@ struct Sprite {
             return;
         }
 
-        animationTimeSeconds += deltaSeconds;
         modelClockSeconds += deltaSeconds;
+        if (model && model->rig && activeAnimation == "walk") {
+            deltaSeconds *= motion.strideRate;
+        }
+        animationTimeSeconds += deltaSeconds;
 
         const auto* clip = animation(activeAnimation);
         if (clip == nullptr || clip->frameDurationMs <= 0.0 || clip->frameSets.empty()) {
@@ -281,5 +395,14 @@ struct Sprite {
                 ? clip->frameSets.size() - 1
                 : computedFrame;
         }
+    }
+
+private:
+    // A world direction as seen from the visible model: toward its +X side and ahead.
+    std::pair<double, double> toModel(double directionX, double directionY) const noexcept
+    {
+        const auto heading = modelFacingRadians.value_or(facingRadians);
+        const auto c = std::cos(heading), s = std::sin(heading);
+        return { directionX * s - directionY * c, directionX * c + directionY * s };
     }
 };

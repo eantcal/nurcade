@@ -513,6 +513,7 @@ layout(location = 2) in float light;
 layout(location = 3) in vec3 normal;
 layout(location = 4) in vec4 boneIndices;
 layout(location = 5) in vec4 boneWeights;
+layout(location = 6) in float boneOcclusion;
 uniform bool rigged;
 uniform mat4x3 bones[MAX_BONES];
 uniform mat4 worldToClip;
@@ -523,8 +524,12 @@ out vec2 cameraOffset;
 out float surfaceLight;
 out vec3 worldPosition;
 out vec3 smoothNormal;
+out vec3 restPosition;
+out float occlusion;
 void main() {
     vec3 local = position;
+    restPosition = position;
+    occlusion = 1.0;
     surfaceLight = light;
     smoothNormal = vec3(0.0);
     if (rigged) {
@@ -533,7 +538,8 @@ void main() {
         local = bone * vec4(position, 1.0);
         vec3 turned = mat3(modelTransform) * (mat3(bone) * normal);
         smoothNormal = turned * inversesqrt(max(dot(turned, turned), 1.0e-12));
-        surfaceLight = 0.68 + 0.32 * clamp(dot(smoothNormal, vec3(-0.45, 0.8, -0.4)), 0.0, 1.0);
+        surfaceLight = 1.0; // The fragment shader lights bodies per pixel.
+        occlusion = boneOcclusion;
     } else if (dot(normal, normal) > 0.25) {
         smoothNormal = mat3(modelTransform) * normal;
     }
@@ -549,7 +555,11 @@ in vec2 cameraOffset;
 in float surfaceLight;
 in vec3 worldPosition;
 in vec3 smoothNormal;
+in vec3 restPosition;
+in float occlusion;
 uniform bool rigged;
+uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
+uniform float contactShadow; // Opacity of a soft shadow on the floor. Zero for everything else.
 uniform float emissive;
 uniform sampler2D emissiveMap;
 uniform sampler2D albedo;
@@ -638,11 +648,57 @@ float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
 
 vec2 surfaceUv; // Scanned surfaces can repeat inside a cell.
 
+// Set by materialLight for the ambient light of rigged bodies.
+vec3 bodyNormal;
+vec3 bodyView;
+vec2 bodyFinish; // Metallic and roughness.
+
+float valueNoise(vec3 p) {
+    vec3 cell = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float value = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = vec3(i & 1, (i >> 1) & 1, i >> 2);
+        vec3 weight = mix(1.0 - f, f, corner);
+        vec3 seed = fract((cell + corner) * vec3(0.1031, 0.1030, 0.0973));
+        seed += dot(seed, seed.yxz + 33.33);
+        value += weight.x * weight.y * weight.z * fract((seed.x + seed.y) * seed.z);
+    }
+    return value;
+}
+
+// Wounds spread over the body as it loses health: blood on the living, soot on machines.
+float woundAt(vec3 p) {
+    if (injury == 0.0) return 0.0;
+    float field = 0.62 * valueNoise(p * 9.0) + 0.27 * valueNoise(p * 23.0 + 7.0) + 0.11 * valueNoise(p * 61.0);
+    float edge = 0.80 - 0.25 * abs(injury);
+    return smoothstep(edge, edge + 0.045, field);
+}
+
+// Light that reaches a body from the room: bright above, dim below, with a soft reflection.
+vec3 bodyAmbient(vec3 base, vec3 light) {
+    float open = occlusion;
+    float up = 0.5 + 0.5 * bodyNormal.y;
+    vec3 diffuse = light * mix(vec3(0.34, 0.33, 0.32), vec3(1.0), up * up * (3.0 - 2.0 * up)) * open;
+    float nDotV = clamp(dot(bodyNormal, bodyView), 0.0, 1.0);
+    vec3 mirrored = reflect(-bodyView, bodyNormal);
+    float sharpness = 1.0 - bodyFinish.y;
+    float room = mix(0.45, mix(0.12, 1.15, smoothstep(-0.25, 0.75, mirrored.y)), 0.4 + 0.6 * sharpness);
+    // Analytic fit of the environment response for GGX (Karis, 2014).
+    vec4 r = bodyFinish.y * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
+    vec2 ab = vec2(-1.04, 1.04) * a + r.zw;
+    vec3 specular = (mix(vec3(0.04), base, bodyFinish.x) * ab.x + ab.y) * room * light * open * open;
+    // Metal keeps part of its diffuse gain, or it would go dark without a real environment.
+    return base * (1.0 - 0.45 * bodyFinish.x) * diffuse + specular;
+}
+
 // modelMaterial.w selects no normals (0), glTF normals (1), packed wall detail (2) or scanned OpenGL normals (3).
 // For scanned surfaces z also holds the number of repeats per cell.
 vec3 materialLight(vec3 base, out float cavity) {
     cavity = 1.0;
-    if (modelMaterial.w < 1.5 && pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
+    if (!rigged && modelMaterial.w < 1.5 && pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
         return vec3(0.0);
     }
 
@@ -694,6 +750,14 @@ vec3 materialLight(vec3 base, out float cavity) {
                 }
             }
         }
+    }
+    if (rigged) {
+        float wound = woundAt(restPosition);
+        parameters.y = mix(parameters.y, injury < 0.0 ? 0.85 : 0.24, wound); // Blood is wet, soot is dull.
+        parameters.x *= 1.0 - wound;
+        bodyNormal = normal;
+        bodyView = view;
+        bodyFinish = parameters;
     }
     vec3 result = vec3(0.0);
     if (pbr && panoramaReflection > 0.0 && reflectionOcclusion > 0.0) {
@@ -758,6 +822,11 @@ float distanceLight() {
 }
 
 void main() {
+    if (contactShadow > 0.0) {
+        float fade = max(0.0, 1.0 - dot(texcoord, texcoord));
+        color = vec4(0.0, 0.0, 0.0, contactShadow * fade * fade);
+        return;
+    }
     if (hologram > 0.0) {
         color = texture(albedo, texcoord);
         color.a *= hologram;
@@ -788,6 +857,10 @@ void main() {
     bool pbr = modelMaterial.x >= 0.0;
     vec3 base = pbr ? pow(texel.rgb, vec3(2.2)) : texel.rgb;
     float cavity;
+    if (rigged && injury != 0.0) {
+        vec3 stain = injury < 0.0 ? base * 0.10 + 0.004 : mix(vec3(0.10, 0.004, 0.003), vec3(0.26, 0.012, 0.008), valueNoise(restPosition * 40.0));
+        base = mix(base, stain, 0.92 * woundAt(restPosition));
+    }
     vec3 localLight = materialLight(base, cavity);
     if (translucentPass ? (texel.a == 0.0 || texel.a == 1.0) : texel.a < 1.0) {
         discard;
@@ -801,7 +874,8 @@ void main() {
         vec3 fill = ambient * ambientColor;
         if (modelMaterial.w > 1.5) fill = pow(fill, vec3(2.2)) * cavity;
         if (emissive > 0.0) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * emissive;
-        texel.rgb = pow(clamp(base * fill + localLight, 0.0, 1.0), vec3(1.0 / 2.2));
+        vec3 lit = rigged ? bodyAmbient(base, fill) + localLight * mix(1.0, occlusion, 0.5) : base * fill + localLight;
+        texel.rgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
     } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
         float light = brightness * surfaceLight;
@@ -1047,7 +1121,78 @@ const GpuTexture* loadWorldTexture(
 struct RiggedVertex {
     WorldModelVertex vertex;
     SpriteModelRig::Influence influence;
+    float occlusion = 1.0f;
 };
+
+// Where a body is likely to touch the floor, and how much of it each bone carries.
+struct ShadowPatches {
+    struct Patch {
+        std::size_t bone = 0;
+        std::array<float, 3> center{};
+        float share = 0;
+        float radius = 0;
+    };
+    std::vector<Patch> body;
+    std::vector<Patch> feet;
+    std::vector<Patch> flashes; // Muzzle flashes, which only an attack shows.
+};
+
+ShadowPatches findShadowPatches(const WorldModelMesh& mesh, const SpriteModelRig& rig)
+{
+    // The parts hidden while idle are gore and muzzle flashes.
+    const auto rest = rig.pose("idle", 0.0);
+    ShadowPatches result;
+    const auto gather = [&](std::vector<ShadowPatches::Patch>& patches, float ceiling) {
+        std::vector<std::vector<std::array<float, 3>>> points(rig.boneCount);
+        for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+            const auto& influence = rig.influences[i];
+            const auto strongest = std::max_element(influence.weights.begin(), influence.weights.end()) - influence.weights.begin();
+            const auto bone = static_cast<std::size_t>(influence.bones[strongest]);
+            const auto& position = mesh.vertices[i].position;
+            if (rest[bone] != SpriteModelRig::Bone{} && SpriteModelRig::transform(rest[bone], { position[0], position[1], position[2] })[1] < ceiling) {
+                points[bone].push_back({ position[0], position[1], position[2] });
+            }
+        }
+        for (std::size_t bone = 0; bone < points.size(); ++bone) {
+            if (points[bone].size() < 8) {
+                continue;
+            }
+            auto low = points[bone].front(), high = low;
+            for (const auto& point : points[bone]) {
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    low[axis] = std::min(low[axis], point[axis]);
+                    high[axis] = std::max(high[axis], point[axis]);
+                }
+            }
+            const auto radius = 0.5f * std::max(high[0] - low[0], high[2] - low[2]);
+            patches.push_back({ bone, { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]), 0.5f * (low[2] + high[2]) },
+                (high[0] - low[0]) * (high[1] - low[1] + 0.02f) * (high[2] - low[2]), radius });
+        }
+    };
+    gather(result.body, 100.0f);
+    gather(result.feet, 0.06f);
+    if (const auto attack = rig.clips.find("attack"); attack != rig.clips.end()) {
+        for (std::size_t bone = 0; bone < rig.boneCount; ++bone) {
+            const bool flashes = rest[bone] == SpriteModelRig::Bone{}
+                && std::any_of(attack->second.frames.begin(), attack->second.frames.end(),
+                    [bone](const auto& frame) { return frame[bone] != SpriteModelRig::Bone{}; });
+            std::array<float, 3> sum{};
+            float count = 0;
+            for (std::size_t i = 0; flashes && i < mesh.vertices.size(); ++i) {
+                if (rig.influences[i].bones[0] == static_cast<float>(bone) && rig.influences[i].weights[0] > 0.5f) {
+                    for (std::size_t axis = 0; axis < 3; ++axis) {
+                        sum[axis] += mesh.vertices[i].position[axis];
+                    }
+                    ++count;
+                }
+            }
+            if (count > 0) {
+                result.flashes.push_back({ bone, { sum[0] / count, sum[1] / count, sum[2] / count } });
+            }
+        }
+    }
+    return result;
+}
 
 void setRiggedVertexLayout(const OpenGLFunctions& gl)
 {
@@ -1061,6 +1206,7 @@ void setRiggedVertexLayout(const OpenGLFunctions& gl)
     attribute(3, 3, offsetof(RiggedVertex, vertex) + offsetof(WorldModelVertex, normal));
     attribute(4, 4, offsetof(RiggedVertex, influence) + offsetof(SpriteModelRig::Influence, bones));
     attribute(5, 4, offsetof(RiggedVertex, influence) + offsetof(SpriteModelRig::Influence, weights));
+    attribute(6, 1, offsetof(RiggedVertex, occlusion));
 }
 
 void setVertexLayout(const OpenGLFunctions& gl)
@@ -1127,6 +1273,7 @@ struct OpenGLRenderer::Impl {
     std::array<float, 16> solarToClip{};
     std::map<const WorldModelMesh*, WorldMeshSurface> spriteMeshes;
     std::map<const WorldModelMesh*, WorldMeshSurface> riggedMeshes;
+    std::map<const WorldModelMesh*, ShadowPatches> shadowPatches;
     std::optional<int> cachedSolarMinute;
     bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
@@ -1139,6 +1286,8 @@ struct OpenGLRenderer::Impl {
     GLint overlayModeLocation = -1;
     GLint translucentPassLocation = -1;
     GLint hologramLocation = -1;
+    GLint injuryLocation = -1;
+    GLint contactShadowLocation = -1;
     GLint cameraXZLocation = -1;
     GLint cameraHeightLocation = -1;
     GLint modelMaterialLocation = -1;
@@ -1185,6 +1334,8 @@ struct OpenGLRenderer::Impl {
         overlayModeLocation = gl.getUniformLocation(worldProgram, "overlayMode");
         translucentPassLocation = gl.getUniformLocation(worldProgram, "translucentPass");
         hologramLocation = gl.getUniformLocation(worldProgram, "hologram");
+        injuryLocation = gl.getUniformLocation(worldProgram, "injury");
+        contactShadowLocation = gl.getUniformLocation(worldProgram, "contactShadow");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
         cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
@@ -1208,7 +1359,8 @@ struct OpenGLRenderer::Impl {
         const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMap");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
-            || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0 || overlayLocation < 0
+            || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0
+            || injuryLocation < 0 || contactShadowLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
             || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
@@ -1363,6 +1515,7 @@ struct OpenGLRenderer::Impl {
     void uploadRiggedModels(const WorldMap& map)
     {
         riggedMeshes.clear();
+        shadowPatches.clear();
         std::vector<RiggedVertex> vertices;
         std::vector<std::uint32_t> indices;
         for (const auto& [spriteSet, model] : map.getSpriteModels()) {
@@ -1374,8 +1527,10 @@ struct OpenGLRenderer::Impl {
             riggedMeshes.emplace(&mesh,
                 WorldMeshSurface{ mesh.textureKey, indices.size(), false, {}, mesh.indices.size() });
             for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
-                vertices.push_back({ mesh.vertices[i], model->rig->influences[i] });
+                vertices.push_back({ mesh.vertices[i], model->rig->influences[i],
+                    model->rig->occlusion.empty() ? 1.0f : model->rig->occlusion[i] });
             }
+            shadowPatches.emplace(&mesh, findShadowPatches(mesh, *model->rig));
             for (const auto index : mesh.indices) {
                 indices.push_back(base + index);
             }
@@ -1623,6 +1778,29 @@ struct OpenGLRenderer::Impl {
         glEnable(GL_DEPTH_TEST);
     }
 
+    // Gunfire lights up the shooter and the room for an instant.
+    void addMuzzleLights(const WorldMap& map, const Sprite& sprite, std::vector<GpuPointLight>& lights) const
+    {
+        const auto patches = shadowPatches.find(sprite.model->mesh.get());
+        if (patches == shadowPatches.end() || patches->second.flashes.empty()) {
+            return;
+        }
+        const auto bones = sprite.modelPose();
+        const auto transform = placeModel(map, sprite);
+        for (const auto& flash : patches->second.flashes) {
+            if (bones[flash.bone] == SpriteModelRig::Bone{}) {
+                continue;
+            }
+            const auto at = SpriteModelRig::transform(bones[flash.bone], flash.center);
+            GpuPointLight light{ { 0, 0, 0, map.getCellDx() * 2.4f }, { 1.0f, 0.66f, 0.32f, 1.5f }, false };
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                light.positionRange[axis] = transform[axis] * at[0] + transform[4 + axis] * at[1]
+                    + transform[8 + axis] * at[2] + transform[12 + axis];
+            }
+            lights.push_back(light);
+        }
+    }
+
     void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
     {
         const auto [x, z] = scene.camera.getPosition();
@@ -1634,27 +1812,34 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
         gl.uniform1f(inverseDepthShadingLocation, static_cast<float>(inverseDepthShading));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
-        const auto count = std::min(pointLights.size(), kMaxPointLights);
+        auto lights = pointLights;
+        for (const auto& sprite : scene.sprites) {
+            if (sprite.visible && sprite.model && sprite.model->rig && sprite.activeAnimation == "attack"
+                && !scene.map.blocksLineOfSight({ static_cast<double>(x), static_cast<double>(z) }, { sprite.x, sprite.y })) {
+                addMuzzleLights(scene.map, sprite, lights);
+            }
+        }
+        const auto count = std::min(lights.size(), kMaxPointLights);
         gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
         gl.uniform1i(shadowLightIndexLocation, -1);
         if (count == 0) {
             return;
         }
-        if (pointLights.size() > count) {
+        if (lights.size() > count) {
             const auto distanceToInfluence = [x, z](const GpuPointLight& light) {
                 const auto& [lightX, lightY, lightZ, range] = light.positionRange;
                 return std::hypot(lightX - x, lightZ - z) - range;
             };
-            std::partial_sort(pointLights.begin(), pointLights.begin() + count, pointLights.end(),
+            std::partial_sort(lights.begin(), lights.begin() + count, lights.end(),
                 [&distanceToInfluence](const GpuPointLight& a, const GpuPointLight& b) {
                     return distanceToInfluence(a) < distanceToInfluence(b);
                 });
         }
-        const auto end = pointLights.begin() + count;
-        const auto casting = std::find_if(pointLights.begin(), end,
+        const auto end = lights.begin() + count;
+        const auto casting = std::find_if(lights.begin(), end,
             [](const GpuPointLight& entry) { return entry.castsShadow; });
         if (casting != end) {
-            gl.uniform1i(shadowLightIndexLocation, static_cast<GLint>(casting - pointLights.begin()));
+            gl.uniform1i(shadowLightIndexLocation, static_cast<GLint>(casting - lights.begin()));
             gl.activeTexture(kTexture3);
             glBindTexture(kTextureCubeMap, resources.shadowCube);
             gl.activeTexture(kTexture0);
@@ -1662,8 +1847,8 @@ struct OpenGLRenderer::Impl {
         std::array<GLfloat, kMaxPointLights * 4> positions;
         std::array<GLfloat, kMaxPointLights * 4> colors;
         for (std::size_t i = 0; i < count; ++i) {
-            std::copy(pointLights[i].positionRange.begin(), pointLights[i].positionRange.end(), positions.begin() + i * 4);
-            std::copy(pointLights[i].colorIntensity.begin(), pointLights[i].colorIntensity.end(), colors.begin() + i * 4);
+            std::copy(lights[i].positionRange.begin(), lights[i].positionRange.end(), positions.begin() + i * 4);
+            std::copy(lights[i].colorIntensity.begin(), lights[i].colorIntensity.end(), colors.begin() + i * 4);
         }
         gl.uniform4fv(pointLightPositionRangeLocation, static_cast<GLsizei>(count), positions.data());
         gl.uniform4fv(pointLightColorIntensityLocation, static_cast<GLsizei>(count), colors.data());
@@ -1741,32 +1926,43 @@ struct OpenGLRenderer::Impl {
         material.emissive = emissive ? emissive->name : 0;
     }
 
+    static std::array<float, 16> placeModel(const WorldMap& map, const Sprite& sprite)
+    {
+        const auto& model = *sprite.model;
+        const auto size = static_cast<float>(sprite.scale) * model.scale;
+        const auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
+        const auto c = std::cos(yaw) * size;
+        const auto s = std::sin(yaw) * size;
+        const auto ground = sprite.followsGround ? map.groundHeightAt(sprite.x, sprite.y) : 0.0;
+        auto hover = 0.0f;
+        if (model.hover) {
+            hover = model.hover->elevation + model.hover->amplitude * static_cast<float>(
+                std::sin(sprite.modelClockSeconds / model.hover->seconds * 2.0 * std::numbers::pi));
+        }
+        // The body leans about the point where it stands.
+        const auto pitch = static_cast<float>(sprite.motion.leanForward);
+        const auto roll = static_cast<float>(sprite.motion.leanSide);
+        const auto cp = std::cos(pitch), sp = std::sin(pitch), cr = std::cos(roll), sr = std::sin(roll);
+        return {
+            c * cr + s * sp * sr, -size * cp * sr, s * cr - c * sp * sr, 0,
+            c * sr - s * sp * cr, size * cp * cr, s * sr + c * sp * cr, 0,
+            -s * cp, -size * sp, c * cp, 0,
+            static_cast<float>(sprite.x), static_cast<float>(sprite.verticalOffset + ground) + hover * size,
+            static_cast<float>(sprite.y), 1
+        };
+    }
+
     void drawSpriteModels(const RenderSceneView& scene, bool reflections)
     {
         gl.bindVertexArray(resources.vertexArray);
+        std::vector<BodyPose> poses;
         bool drawn = false;
         for (const auto& sprite : scene.sprites) {
             if (!sprite.visible || sprite.scale <= 0.0 || !sprite.model) {
                 continue;
             }
             const auto& model = *sprite.model;
-            const auto size = static_cast<float>(sprite.scale) * model.scale;
-            const auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
-            const auto c = std::cos(yaw) * size;
-            const auto s = std::sin(yaw) * size;
-            const auto ground = sprite.followsGround ? scene.map.groundHeightAt(sprite.x, sprite.y) : 0.0;
-            auto hover = 0.0f;
-            if (model.hover) {
-                hover = model.hover->elevation + model.hover->amplitude * static_cast<float>(
-                    std::sin(sprite.modelClockSeconds / model.hover->seconds * 2.0 * std::numbers::pi));
-            }
-            const std::array<float, 16> placement{
-                c, 0, s, 0,
-                0, size, 0, 0,
-                -s, 0, c, 0,
-                static_cast<float>(sprite.x), static_cast<float>(sprite.verticalOffset + ground) + hover * size,
-                static_cast<float>(sprite.y), 1
-            };
+            const auto placement = placeModel(scene.map, sprite);
             const auto draw = [&](const WorldModelMesh& mesh, const std::array<float, 16>& transform) {
                 const bool rigged = model.rig && &mesh == model.mesh.get();
                 const auto& surfaces = rigged ? riggedMeshes : spriteMeshes;
@@ -1785,8 +1981,9 @@ struct OpenGLRenderer::Impl {
                 bindMaterial(material);
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, transform.data());
                 if (rigged) {
-                    const auto bones = sprite.modelPose();
+                    const auto& bones = poses.emplace_back(BodyPose{ &sprite, transform, sprite.modelPose() }).bones;
                     gl.uniform1i(riggedLocation, true);
+                    gl.uniform1f(injuryLocation, static_cast<float>(model.rig->machine ? -sprite.injury : sprite.injury));
                     gl.uniformMatrix4x3fv(bonesLocation, static_cast<GLsizei>(bones.size()), GL_FALSE, bones.front().data());
                     gl.bindVertexArray(resources.riggedVertexArray);
                     drawSurface(surface->second);
@@ -1821,6 +2018,95 @@ struct OpenGLRenderer::Impl {
         if (drawn) {
             gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
         }
+        drawContactShadows(scene, poses);
+    }
+
+    struct BodyPose {
+        const Sprite* sprite = nullptr;
+        std::array<float, 16> transform{};
+        std::vector<SpriteModelRig::Bone> bones;
+    };
+
+    // Bodies darken the floor below them, most of all where they touch it.
+    void drawContactShadows(const RenderSceneView& scene, const std::vector<BodyPose>& poses)
+    {
+        if (poses.empty()) {
+            return;
+        }
+        bindSpriteBuffers();
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const auto& [sprite, transform, bones] : poses) {
+            const auto size = static_cast<float>(sprite->scale) * sprite->model->scale;
+            const auto& patches = shadowPatches.at(sprite->model->mesh.get());
+            const auto groundAt = [&](float x, float z) {
+                return static_cast<float>((sprite->followsGround ? scene.map.groundHeightAt(x, z) : 0.0) + sprite->verticalOffset);
+            };
+            const auto place = [&](const ShadowPatches::Patch& patch) {
+                const auto local = SpriteModelRig::transform(bones[patch.bone], patch.center);
+                std::array<float, 3> world{};
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    world[axis] = transform[axis] * local[0] + transform[4 + axis] * local[1]
+                        + transform[8 + axis] * local[2] + transform[12 + axis];
+                }
+                return world;
+            };
+            // The axes are half extents along the floor.
+            const auto draw = [&](float x, float z, std::array<float, 2> u, std::array<float, 2> v, float opacity) {
+                if (opacity <= 0.01f) {
+                    return;
+                }
+                const auto corner = [&](float a, float b) -> Billboard::value_type {
+                    const auto cx = x + u[0] * a + v[0] * b, cz = z + u[1] * a + v[1] * b;
+                    return { cx, groundAt(cx, cz) + size * 0.006f, cz, a, b };
+                };
+                gl.uniform1f(contactShadowLocation, opacity);
+                drawBillboard(Billboard{ { corner(-1, -1), corner(-1, 1), corner(1, -1), corner(1, 1) } });
+            };
+
+            // An ellipse around the whole body also fits it when it lies on the floor.
+            float total = 0, meanX = 0, meanZ = 0, height = 0, xx = 0, xz = 0, zz = 0;
+            for (const auto& patch : patches.body) {
+                auto at = place(patch);
+                height += patch.share * (at[1] - groundAt(at[0], at[2])) / size;
+                at[0] -= transform[12]; // Keeps the squares precise far from the origin.
+                at[2] -= transform[14];
+                const auto spread = patch.radius * size * 0.6f;
+                total += patch.share;
+                meanX += patch.share * at[0];
+                meanZ += patch.share * at[2];
+                xx += patch.share * (at[0] * at[0] + spread * spread);
+                zz += patch.share * (at[2] * at[2] + spread * spread);
+                xz += patch.share * at[0] * at[2];
+            }
+            if (total <= 0.0f) {
+                continue;
+            }
+            meanX /= total;
+            meanZ /= total;
+            xx = xx / total - meanX * meanX;
+            zz = zz / total - meanZ * meanZ;
+            xz = xz / total - meanX * meanZ;
+            const auto middle = 0.5f * (xx + zz);
+            const auto gap = std::sqrt(0.25f * (xx - zz) * (xx - zz) + xz * xz);
+            const auto angle = 0.5f * std::atan2(2.0f * xz, xx - zz);
+            const auto longAxis = 2.3f * std::sqrt(std::max(middle + gap, 0.0f)) + 0.05f * size;
+            const auto shortAxis = 2.3f * std::sqrt(std::max(middle - gap, 0.0f)) + 0.05f * size;
+            draw(transform[12] + meanX, transform[14] + meanZ, { std::cos(angle) * longAxis, std::sin(angle) * longAxis },
+                { -std::sin(angle) * shortAxis, std::cos(angle) * shortAxis },
+                std::clamp(0.72f - 0.3f * height / total, 0.2f, 0.6f));
+            for (const auto& patch : patches.feet) {
+                const auto at = place(patch);
+                const auto lift = (at[1] - groundAt(at[0], at[2])) / size - patch.center[1];
+                const auto radius = patch.radius * size * 1.7f + 0.02f * size;
+                draw(at[0], at[2], { radius, 0 }, { 0, radius }, 0.6f * std::clamp(1.0f - lift / 0.14f, 0.0f, 1.0f));
+            }
+        }
+        gl.uniform1f(contactShadowLocation, 0.0f);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        gl.bindVertexArray(resources.vertexArray);
     }
 
     void drawSprites(

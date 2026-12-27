@@ -52,11 +52,23 @@ struct SpriteModelRig {
         double seconds = 1;
         bool loop = true;
         std::vector<std::vector<Bone>> frames; // Evenly spaced. The first and last ones mark both ends of the clip.
+        double speed = 0; // Walking speed, in model units per second, at which the feet do not slide. Zero if unknown.
+    };
+
+    // Part of the body that can turn on its own, such as the torso over the hips.
+    struct Joint {
+        std::size_t root = 0; // Bone that carries the pivot.
+        std::array<float, 3> pivot{}; // In the rest pose.
+        std::vector<std::size_t> bones; // All those that turn.
     };
 
     std::size_t boneCount = 0;
     std::vector<Influence> influences; // One per mesh vertex.
     std::unordered_map<std::string, Clip> clips;
+    std::optional<Joint> torso;
+    std::optional<Joint> head;
+    bool machine = false; // Damage leaves soot instead of blood.
+    std::vector<float> occlusion; // Ambient light that reaches each vertex, or empty.
 
     const Clip& clip(const std::string& name) const
     {
@@ -69,13 +81,67 @@ struct SpriteModelRig {
     {
         const auto& source = clip(name);
         const auto last = source.frames.size() - 1;
-        auto phase = (std::max)(0.0, time) / source.seconds;
+        // A looping clip plays backwards when its time runs below zero.
+        auto phase = (source.loop ? time : (std::max)(0.0, time)) / source.seconds;
         phase = source.loop ? phase - std::floor(phase) : (std::min)(phase, 1.0);
         const auto position = phase * static_cast<double>(last);
         const auto frame = (std::min)(static_cast<std::size_t>(position), last);
         auto result = source.frames[frame];
         blend(result, source.frames[(std::min)(frame + 1, last)], static_cast<float>(position - static_cast<double>(frame)));
         return result;
+    }
+
+    static std::array<float, 3> transform(const Bone& bone, const std::array<float, 3>& point) noexcept
+    {
+        std::array<float, 3> result{};
+        for (std::size_t row = 0; row < 3; ++row) {
+            result[row] = bone[row] * point[0] + bone[3 + row] * point[1] + bone[6 + row] * point[2] + bone[9 + row];
+        }
+        return result;
+    }
+
+    // Rotates a joint about its pivot. Yaw turns like the sprite's facing angle, pitch leans forward
+    // and roll leans toward +X, in radians.
+    static void turn(std::vector<Bone>& pose, const Joint& joint, float yaw, float pitch, float roll) noexcept
+    {
+        const auto center = transform(pose[joint.root], joint.pivot);
+        const auto cy = std::cos(yaw), sy = std::sin(yaw);
+        const auto cp = std::cos(pitch), sp = std::sin(pitch);
+        const auto cr = std::cos(roll), sr = std::sin(roll);
+        for (const auto index : joint.bones) {
+            auto& bone = pose[index];
+            if (bone == Bone{}) {
+                continue;
+            }
+            for (std::size_t column = 0; column < 4; ++column) {
+                auto* v = &bone[column * 3];
+                const auto offset = [&](std::size_t axis) { return column == 3 ? center[axis] : 0.0f; };
+                const auto x = v[0] - offset(0), y = v[1] - offset(1), z = v[2] - offset(2);
+                const auto x1 = cr * x + sr * y, y1 = cr * y - sr * x;
+                const auto y2 = cp * y1 - sp * z, z2 = sp * y1 + cp * z;
+                v[0] = cy * x1 - sy * z2 + offset(0);
+                v[1] = y2 + offset(1);
+                v[2] = sy * x1 + cy * z2 + offset(2);
+            }
+        }
+    }
+
+    // Keeps the torso of a pose and takes the hips and legs of another one.
+    static void replaceLegs(std::vector<Bone>& pose, const std::vector<Bone>& legs, const Joint& torso, float amount) noexcept
+    {
+        const auto before = transform(pose[torso.root], torso.pivot);
+        auto mixed = pose;
+        blend(mixed, legs, amount);
+        const auto after = transform(mixed[torso.root], torso.pivot);
+        for (const auto index : torso.bones) {
+            mixed[index] = pose[index];
+            if (pose[index] != Bone{}) {
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    mixed[index][9 + axis] += after[axis] - before[axis];
+                }
+            }
+        }
+        pose = std::move(mixed);
     }
 
     // An all-zero bone hides its vertices. It switches at once instead of growing or shrinking.

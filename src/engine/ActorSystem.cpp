@@ -149,16 +149,24 @@ void ActorSystem::update(
         return;
     }
 
-    for (auto& actor : actors) {
+    bool routeBudget = true; // At most one route per step, so that a crowd costs no more than one actor.
+    const ActorScene scene{ player, map, sprites };
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+        auto& actor = actors[index];
         actor.attackCooldownRemaining =
             std::max(0.0, actor.attackCooldownRemaining - deltaSeconds);
         actor.attackHoldSecondsRemaining =
             std::max(0.0, actor.attackHoldSecondsRemaining - deltaSeconds);
         actor.noiseAlertSecondsRemaining =
             std::max(0.0, actor.noiseAlertSecondsRemaining - deltaSeconds);
-        updateChasingActor(player, sprites, map, actor, deltaSeconds);
+        const auto* body = sprites.get(actor.spriteIndex);
+        const bool thinks = actor.mind.enabled && body && body->visible && !actor.dead
+            && (actor.maxHealth <= 0.0 || actor.health > 0.0);
+        if (!thinks || !actorTactics::update(scene, actors, index, deltaSeconds, routeBudget)) {
+            updateChasingActor(player, sprites, map, actor, deltaSeconds);
+        }
         if (auto* sprite = sprites.get(actor.spriteIndex)) {
-            sprite->advanceModelFacing(deltaSeconds);
+            sprite->advanceModelMotion(deltaSeconds);
         }
     }
 }
@@ -244,7 +252,7 @@ void ActorSystem::updateChasingActor(
         return;
     }
 
-    if (!actor.chasePlayer) {
+    if (!actor.chasePlayer || actor.mind.enabled) {
         if (actor.patrolCircuit
             && updatePatrolActor(sprites, map, actor, deltaSeconds)) {
             return;

@@ -77,7 +77,12 @@ protected:
 
     std::size_t spawn(const SceneLoader::SpriteInstance& instance)
     {
-        return combat.spawn(instance, looks, map, sprites, kCell, "world", "level").value();
+        const auto index = combat.spawn(instance, looks, map, sprites, kCell, "world", "level").value();
+        if (!combat.actors.empty() && combat.actors.back().spriteIndex == index) {
+            // These tests are about the fight. The enemies already know where the player is.
+            actorTactics::alert(combat.actors.back(), { player.getX(), player.getY() });
+        }
+        return index;
     }
 
     void update() { combat.update({ player, map, sprites }, kStep); }

@@ -198,7 +198,7 @@ One shader draws every surface of the world. Uniforms select the features that a
 | Updated | When the game minute changes, or every frame while a placed model moves | When the level loads, or when a placed model starts or stops moving |
 | Edges | Softened over 9 samples | Hard |
 
-Doors, walls with holes, sprites and sprite models cast no shadow.
+Doors, walls with holes, sprites and sprite models cast no shadow. Rigged models darken the floor under the body and feet with soft patches instead. Their muzzle flashes add a short-lived light, without shadows.
 
 ### Surface materials
 
@@ -250,7 +250,8 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Player`](../../src/engine/Player.h) | Position, heading and movement of the camera |
 | [`Arsenal`](../../src/engine/Arsenal.h) | Weapons, ammunition, reloading |
 | [`Combat`](../../src/engine/Combat.h) | Shots, damage, explosions, enemies and breakable props |
-| [`ActorSystem`](../../src/engine/ActorSystem.h) | Decisions and movement of the enemies |
+| [`ActorSystem`](../../src/engine/ActorSystem.h) | States and movement of the enemies |
+| [`ActorTactics`](../../src/engine/ActorTactics.h) | What an enemy knows about the player and where it goes to fight |
 | [`PlayerLife`](../../src/engine/PlayerLife.h) | Energy, death, recovery attempts |
 | [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers |
 | [`Lifts`](../../src/engine/Lifts.h) | Floor choice, ride and arrival |
@@ -270,7 +271,14 @@ An enemy notices the player by sight or by noise. A gunshot alerts the enemies a
 
 Melee enemies attack while they chase. Ranged enemies stop, fire a burst and pause. Damage falls with the square of the distance. The first body on the line of fire takes the shot, so enemies can hit each other or a barrel.
 
-Enemies walk straight toward the player and slide along walls. They do not plan a route around obstacles. Only the guide robot does, with an A* search in [`GuideRoute.h`](../../src/engine/GuideRoute.h).
+[`ActorTactics`](../../src/engine/ActorTactics.h) decides how an enemy that chases the player fights:
+
+- **Noticing.** Seeing the player takes a moment, and less is noticed behind the back. The first to notice warns companions within five cells.
+- **Searching.** An enemy that loses sight goes to the last place where it saw or heard the player, looks around, and returns to its post.
+- **Melee.** Enemies come from different sides instead of queuing.
+- **Shooting.** Enemies pick a spot with a clear line of fire, move between bursts and take cover. At most two fire at the same time, and none through a companion.
+
+When a wall is in the way, they follow a route from the A* search that the guide robot also uses, in [`GuideRoute.h`](../../src/engine/GuideRoute.h). Only one search runs per step.
 
 ### The player's shot
 
@@ -322,7 +330,7 @@ On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level wit
 
 - **The image travels through memory.** Reading each frame back costs time, and it grows with the resolution. In return, both renderers, the screenshots and the recordings share one path to the window.
 - **Every surface of the level is drawn at every frame.** There is no visibility test per room and no batching by texture. This suits the small levels of today. Large levels would need both.
-- **Only one lamp per level casts shadows,** and moving characters cast none.
+- **Only one lamp per level casts shadows,** and moving characters only darken the floor beneath them.
 - **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
 - **Checkpoints live in memory.** Closing the player ends the game.
 - **Linux has no speech, captures or MP3 sound yet.**

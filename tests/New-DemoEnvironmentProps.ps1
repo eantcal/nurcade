@@ -235,23 +235,15 @@ $argine.sounds = @{
 }
 $world.spriteSets += 'sprites/argine07/argine07.sprite.json'
 
-$guard = $world.modelAssets['Cyborg guard']
-$guardPoses = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.poses.json') -Raw | ConvertFrom-Json -AsHashtable
-foreach ($poseName in $guardPoses.assets.Keys) {
-    $pose = $guardPoses.assets[$poseName]
-    $pose.texture = $guard.texture
-    $pose.material = $guard.material
-    $world.modelAssets[$poseName] = $pose
-}
 $world.spriteModels.cyborg_guard = @{
     asset = 'Cyborg guard'
     yawDegrees = -90
-    animations = $guardPoses.animations
+    rig = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-guard.rig.json') -Raw | ConvertFrom-Json -AsHashtable
     walkSounds = @(
-        @{ frame = 1; file = 'effects/enemies/cyborg/servo-1.ogg'; volume = 43 },
-        @{ frame = 3; file = 'effects/enemies/cyborg/step-1.ogg'; volume = 72 },
-        @{ frame = 7; file = 'effects/enemies/cyborg/servo-2.ogg'; volume = 43 },
-        @{ frame = 9; file = 'effects/enemies/cyborg/step-2.ogg'; volume = 72 }
+        @{ frame = 2; file = 'effects/enemies/cyborg/servo-1.ogg'; volume = 43 },
+        @{ frame = 6; file = 'effects/enemies/cyborg/step-1.ogg'; volume = 72 },
+        @{ frame = 14; file = 'effects/enemies/cyborg/servo-2.ogg'; volume = 43 },
+        @{ frame = 18; file = 'effects/enemies/cyborg/step-2.ogg'; volume = 72 }
     )
 }
 $world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'

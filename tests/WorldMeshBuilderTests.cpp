@@ -718,10 +718,27 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
     // Crossing zero takes the short way around.
     sprite.modelFacingRadians = 0.1;
     sprite.facingRadians = 2.0 * std::numbers::pi - 0.1;
-    sprite.advanceModelFacing(0.01);
-    EXPECT_NEAR(0.03, *sprite.modelFacingRadians, 0.0001);
-    sprite.advanceModelFacing(1.0);
+    sprite.advanceModelMotion(0.01);
+    EXPECT_LT(*sprite.modelFacingRadians, 0.1);
+    EXPECT_GT(*sprite.modelFacingRadians, -0.1);
+    sprite.advanceModelMotion(1.0);
     EXPECT_NEAR(-0.1, *sprite.modelFacingRadians, 0.0001);
+
+    // The torso turns over still hips, and a walk below time zero plays backwards.
+    SpriteModelRig body;
+    const SpriteModelRig::Bone still{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };
+    body.clips["idle"].frames = { { still, still } };
+    auto stepped = still;
+    stepped[9] = 4.0f;
+    body.clips["walk"].frames = { { still, still }, { stepped, still } };
+    EXPECT_FLOAT_EQ(3.0f, body.pose("walk", -0.25)[0][9]);
+    auto turned = body.pose("idle", 0.0);
+    SpriteModelRig::turn(turned, { 0, { 0, 1, 0 }, { 1 } }, std::numbers::pi_v<float> / 2.0f, 0.0f, 0.0f);
+    EXPECT_EQ(still, turned[0]);
+    const auto chest = SpriteModelRig::transform(turned[1], { 0, 1, 2 });
+    EXPECT_NEAR(-2.0f, chest[0], 1e-5f);
+    EXPECT_NEAR(1.0f, chest[1], 1e-5f);
+    EXPECT_NEAR(0.0f, chest[2], 1e-5f);
 
     auto audible = world;
     auto& drone = audible["spriteModels"]["drone"];

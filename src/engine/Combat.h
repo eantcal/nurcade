@@ -142,7 +142,9 @@ public:
 
 private:
     void storeActorState(const SpriteCollection& sprites, const SpriteActor& actor);
-    void damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage);
+    // The hit comes from a point of the level, and pushes the body away from it.
+    void damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage,
+        std::pair<double, double> origin);
     void killActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite);
     void explode(const ActorScene& scene, RuntimeSpriteInfo& info);
     void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y);

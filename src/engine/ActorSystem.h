@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "ActorTactics.h"
+
 #include <cstddef>
 #include <string>
 #include <stop_token>
@@ -54,6 +56,7 @@ struct SpriteActor {
     double attackHoldSecondsRemaining = 0.0;
     double noiseAlertSecondsRemaining = 0.0;
     double noiseAlertRadiusCells = 0.0;
+    ActorMind mind; // Without one, the actor simply walks toward the player in sight.
     bool dead = false;
     bool deathAnimationStarted = false;
     double voiceSecondsRemaining = 0.0; // Until the next line. The first update picks a random delay.

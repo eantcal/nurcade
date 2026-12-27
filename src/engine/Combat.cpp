@@ -27,6 +27,7 @@ constexpr double kNoiseRadiusMultiplier = 2.75;
 constexpr double kNoiseExtraRadiusCells = 6.0;
 constexpr double kNoiseMinimumRadiusCells = 8.0;
 constexpr double kNoiseMaximumRadiusCells = 24.0;
+constexpr double kNoiseTacticalRadiusCells = 9.0; // Beyond it a shot does not draw an enemy that plans its way.
 // Share of a sprite's size that shots can hit when its collision radius is smaller.
 constexpr double kActorHitShare = 0.22;
 constexpr double kPropHitShare = 0.28;
@@ -132,6 +133,11 @@ double animationSeconds(const Sprite& sprite, const std::string& name, double fa
         : (std::max)(0.05, clip->frameDurationMs / 1000.0 * static_cast<double>(clip->frameSets.size()));
 }
 
+void showInjury(const SpriteActor& actor, Sprite& sprite) noexcept
+{
+    sprite.injury = actor.maxHealth > 0.0 ? std::clamp(1.0 - actor.health / actor.maxHealth, 0.0, 1.0) : 0.0;
+}
+
 bool remembers(const std::map<std::string, bool>& ledger, const std::string& key)
 {
     const auto entry = ledger.find(key);
@@ -208,6 +214,9 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.attackFovDegrees = (std::max)(1.0, instance.attackFovDegrees);
     actor.attackBurstShots = (std::max)(1, instance.attackBurstShots);
     actor.attackBurstPauseSeconds = (std::max)(0.1, instance.attackBurstPauseSeconds);
+    actor.mind.enabled = actor.chasePlayer && actor.attackDamage > 0.0 && actor.collidesWithWorld;
+    actor.mind.homeFacing = sprite.facingRadians;
+    actor.mind.random = static_cast<std::uint32_t>(spriteIndex * 2654435761u + 12345u);
     return actor;
 }
 
@@ -335,6 +344,8 @@ std::optional<std::size_t> Combat::spawn(
 
     if (isActor) {
         auto actor = makeActor(instance, sprite, index, info.persistenceKey);
+        showInjury(actor, sprite);
+        sprite.idleOffsetSeconds = static_cast<double>(index % 7) * 0.43;
         if (const auto state = ledger.actors.find(actor.persistenceKey); state != ledger.actors.end()) {
             applyActorState(actor, sprite, state->second);
         }
@@ -422,6 +433,17 @@ void Combat::alertActors(const ActorScene& scene, const ViewWeapon& weapon)
         if (std::sqrt(dx * dx + dy * dy) / cellSize > radius) {
             continue;
         }
+        if (actor.mind.enabled) {
+            // Hearing a shot tells where it came from, not where the player goes next.
+            if (std::sqrt(dx * dx + dy * dy) / cellSize > kNoiseTacticalRadiusCells) {
+                continue;
+            }
+            const bool surprised = !actor.mind.engaged;
+            actorTactics::alert(actor, { static_cast<double>(scene.player.getX()), static_cast<double>(scene.player.getY()) });
+            if (surprised) {
+                actor.mind.pauseSeconds = 0.2 + 0.08 * static_cast<double>(actor.spriteIndex % 6);
+            }
+        }
         actor.noiseAlertSecondsRemaining = (std::max)(actor.noiseAlertSecondsRemaining, kNoiseAlertSeconds);
         actor.noiseAlertRadiusCells =
             (std::max)(actor.noiseAlertRadiusCells, radius + actor.engagementHysteresisCells);
@@ -481,7 +503,13 @@ bool Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
         damageProp(scene, *bestProp, weapon.damage());
     }
     else if (bestActor) {
-        damageActor(scene, *bestActor, *scene.sprites.get(bestActor->spriteIndex), weapon.damage());
+        damageActor(scene, *bestActor, *scene.sprites.get(bestActor->spriteIndex), weapon.damage(),
+            scene.player.getPosition());
+        if (!bestActor->dead) {
+            actorTactics::alert(*bestActor, { static_cast<double>(scene.player.getX()), static_cast<double>(scene.player.getY()) });
+            bestActor->mind.hurtSeconds = 2.0;
+            bestActor->mind.decisionSeconds = 0.0;
+        }
     }
     return bestProp || bestActor;
 }
@@ -508,6 +536,7 @@ void Combat::applyActorState(SpriteActor& actor, Sprite& sprite, const RuntimeAc
     sprite.modelFacingRadians.reset();
     sprite.visible = state.visible;
     actor.health = actor.maxHealth > 0.0 ? std::clamp(state.health, 0.0, actor.maxHealth) : state.health;
+    showInjury(actor, sprite);
     actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
     sprite.solidBody = !actor.dead;
     actor.deathAnimationStarted = state.deathAnimationStarted;
@@ -584,9 +613,15 @@ void Combat::syncPropStates()
     }
 }
 
-void Combat::damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage)
+void Combat::damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage,
+    std::pair<double, double> origin)
 {
     actor.health = (std::max)(0.0, actor.health - damage);
+    showInjury(actor, sprite);
+    if (actor.maxHealth > 0.0) {
+        sprite.flinch(sprite.x - origin.first, sprite.y - origin.second,
+            std::clamp(damage / actor.maxHealth * 2.5, 0.15, 0.8));
+    }
     if (actor.health <= 0.0) {
         killActor(scene, actor, sprite);
         return;
@@ -713,7 +748,7 @@ void Combat::damageAround(const ActorScene& scene, const RuntimeSpriteInfo& sour
             continue;
         }
         if (const auto damage = damageAt(sprite->x, sprite->y); damage > 0.0) {
-            damageActor(scene, actor, *sprite, damage);
+            damageActor(scene, actor, *sprite, damage, { x, y });
         }
     }
 
@@ -777,7 +812,8 @@ void Combat::shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const 
         damageProp(scene, *hitProp, damage);
     }
     else if (hitActor) {
-        damageActor(scene, *hitActor, *scene.sprites.get(hitActor->spriteIndex), damage);
+        damageActor(scene, *hitActor, *scene.sprites.get(hitActor->spriteIndex), damage,
+            { shooterSprite.x, shooterSprite.y });
     }
     else {
         m_player.takeDamage(damage);
@@ -789,7 +825,8 @@ void Combat::updateMeleeAttacks(const ActorScene& scene)
     const auto cellSize = averageCellSize(scene.map);
     for (auto& actor : actors) {
         if (actor.rangedAttack || actor.attackDamage <= 0.0 || actor.attackCooldownRemaining > 0.0
-            || actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
+            || actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0)
+            || (actor.mind.enabled && (!actor.mind.engaged || actor.mind.pauseSeconds > 0.0))) {
             continue;
         }
         auto* sprite = scene.sprites.get(actor.spriteIndex);
@@ -829,7 +866,7 @@ void Combat::updateRangedAttacks(const ActorScene& scene, double deltaSeconds)
             actor.attackHoldSecondsRemaining = 0.0;
             continue;
         }
-        if (actor.attackCooldownRemaining > 0.0) {
+        if (actor.attackCooldownRemaining > 0.0 || !actorTactics::mayShoot(actors, actor)) {
             continue;
         }
         if (actor.attackBurstShotsRemaining <= 0) {

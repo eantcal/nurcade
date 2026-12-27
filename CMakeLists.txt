@@ -47,6 +47,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 set(NURCADE_ENGINE_SOURCES
     src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
+    src/engine/ActorTactics.cpp
     src/engine/Arsenal.cpp
     src/engine/Cheats.cpp
     src/engine/Checkpoint.cpp
@@ -83,6 +84,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/AboutText.h
     src/engine/ActorSounds.h
     src/engine/ActorSystem.h
+    src/engine/ActorTactics.h
     src/engine/Arsenal.h
     src/engine/AssetPath.h
     src/engine/Cheats.h
@@ -120,6 +122,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/SpriteModel.h
     src/engine/SceneLoader.h
     src/engine/Sprite.h
+    src/engine/SpriteMotion.h
     src/engine/SpriteCollection.h
     src/engine/SpriteLooks.h
     src/engine/SpriteManager.h
@@ -754,6 +757,7 @@ if(BUILD_TESTING)
 
     source_group("Tests" FILES
         tests/ActorSystemTests.cpp
+        tests/ActorTacticsTests.cpp
         tests/ColumnDepthBufferTests.cpp
         tests/FrameBufferTests.cpp
         tests/MapCellTests.cpp

@@ -317,7 +317,9 @@ namespace {
 			SpriteModelRig::Clip clip;
 			clip.seconds = readDouble(entry, "seconds", 0.0);
 			clip.loop = readBool(entry, "loop", true);
+			clip.speed = readDouble(entry, "speed", 0.0);
 			if (!(clip.seconds > 0.0) || !std::isfinite(clip.seconds)
+				|| !(clip.speed >= 0.0) || !std::isfinite(clip.speed)
 				|| frames == entry.end() || !frames->is_array() || frames->empty()) {
 				return false;
 			}
@@ -339,6 +341,37 @@ namespace {
 				}
 			}
 			rig.clips.emplace(name, std::move(clip));
+		}
+		for (const auto& [name, joint] : { std::pair{ "torso", &rig.torso }, std::pair{ "head", &rig.head } }) {
+			const auto entry = node.find(name);
+			if (entry == node.end()) {
+				continue;
+			}
+			const auto bones = entry->is_object() ? entry->find("bones") : entry->end();
+			if (!entry->is_object() || bones == entry->end() || !bones->is_array() || bones->empty()
+				|| !entry->contains("pivot")) {
+				return false;
+			}
+			SpriteModelRig::Joint result;
+			const auto root = readDouble(*entry, "root", 0.0);
+			if (!readNumbers((*entry)["pivot"], result.pivot) || root < 0.0 || root >= static_cast<double>(rig.boneCount)) {
+				return false;
+			}
+			result.root = static_cast<std::size_t>(root);
+			for (const auto& bone : *bones) {
+				if (!bone.is_number_unsigned() || bone.get<std::size_t>() >= rig.boneCount) {
+					return false;
+				}
+				result.bones.push_back(bone.get<std::size_t>());
+			}
+			*joint = std::move(result);
+		}
+		rig.machine = readBool(node, "machine", false);
+		if (const auto occlusion = node.find("occlusion"); occlusion != node.end()) {
+			rig.occlusion.resize(vertexCount);
+			if (!readNumbers(*occlusion, rig.occlusion)) {
+				return false;
+			}
 		}
 		rig.influences.reserve(vertexCount);
 		for (const auto& entry : *skin) {

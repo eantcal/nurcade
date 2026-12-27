@@ -6,6 +6,7 @@
 #include <cmath>
 #include <queue>
 #include <functional>
+#include <optional>
 #include <vector>
 
 // Reserve the approach until the player steps into the cabin.
@@ -69,14 +70,14 @@ struct GuideLift {
 // Plan through doors the player can open. Actual motion still waits for them.
 inline std::vector<WorldMap::Point2d> guideRoute(const WorldMap& map,
     WorldMap::Point2d start, WorldMap::Point2d target, double bodyRadius = 0,
-    const GuideLift* lift = nullptr)
+    const GuideLift* lift = nullptr, std::optional<WorldMap::DoorPolicy> policy = {})
 {
     using Point = WorldMap::Point2d;
     const double dx = map.getCellDx() / 4.0, dy = map.getCellDy() / 4.0;
     const double radius = bodyRadius > 0 ? bodyRadius : (std::min)(dx, dy) * 0.5;
     const auto clear = [&](Point a, Point b) {
         return (!lift || !lift->blocks(a, b, radius)) && !map.blocksMovement(a, b, radius,
-            bodyRadius > 0 ? WorldMap::DoorPolicy::GuidePlan : WorldMap::DoorPolicy::PlanRoute);
+            policy.value_or(bodyRadius > 0 ? WorldMap::DoorPolicy::GuidePlan : WorldMap::DoorPolicy::PlanRoute));
     };
     if (clear(start, target)) return { target };
 

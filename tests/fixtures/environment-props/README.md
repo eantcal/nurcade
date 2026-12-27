@@ -110,11 +110,10 @@ recomposition. The rooftop glass texture is original to nuRCADE.
 The manifests record the upper floors, objects, lights, and ramp routes.
 
 The Cyborg guard is a separate ranged enemy in the Laboratory and Service Deck.
-Its poses are baked from Irondust's rig with new walk, attack, and death motions.
-OpenGL selects the mesh pose using the current sprite animation frame. The
+Its `cyborg-guard.rig.json` is derived from Irondust's rig with new walk, attack, and
+death motions, and works like the other [rigged enemies](#rigged-enemies). The
 directional sprites rendered from the same model serve the editor and classic
-renderer. `placements.json` holds the encounters and `cyborg-guard.poses.json`
-holds the mesh poses and their clip names. Its steel-blue coating is baked
+renderer. `placements.json` holds the encounters. Its steel-blue coating is baked
 from the original Federal Soldier albedo. Neutral-white ceiling light strips
 cover the guard routes in both rooms. The fixtures and their point lights are
 ordinary model placements and can be moved or adjusted in the editor.
@@ -124,7 +123,7 @@ impacts coincide with the two foot contacts and the servos lead each step.
 
 ## Rigged enemies
 
-The two brutes, the soldier, and the two flying robots replace their sprites in
+The two brutes, the soldier, Argine 07, the Cyborg guard, and the two flying robots replace their sprites in
 OpenGL. The sprites still own their rules, positions, and size, and the editor
 and classic renderer keep drawing them. Each enemy has one mesh, and the vertex shader moves
 it with the bones in its `*.rig.json` file:
@@ -133,7 +132,14 @@ it with the bones in its `*.rig.json` file:
 - `clips` maps an animation name to its length in `seconds`, whether it loops
   (`loop`), and its evenly spaced `frames`. A frame lists one column-major 3x4
   matrix per bone, from the rest pose to the animated one. `idle` is required
-  and replaces missing clips. A clip can use up to 48 bones.
+  and replaces missing clips. A clip can use up to 48 bones. The optional
+  `speed` is the walking speed the clip was made for, in model units per
+  second. The player adapts the playback to the actual speed so the feet do not slide.
+- `torso` and `head`, both optional, name a `root` bone, a `pivot`, and the
+  `bones` that turn with it. They let an enemy aim and look at the player
+  while its legs walk elsewhere.
+- `occlusion`, optional, holds one value per vertex that darkens folds and joints.
+- `machine` marks a robot: damage leaves soot instead of blood.
 - An all-zero matrix hides the vertices of a bone. The muzzle flashes use it.
 
 The renderer interpolates between frames and blends briefly when the animation
