@@ -76,6 +76,44 @@ TEST(WorldMeshBuilderTests, BuildsIndexedTexturedRoomInWorldUnits)
     expectVertex(mesh, *westFace, 2, { 128, 96, 192, 1, 0 });
 }
 
+TEST(WorldMeshBuilderTests, ModelsKeepTheirSmoothNormalsAndTurnThemWithTheModel)
+{
+    const std::string world = R"({
+        "format": "nurcade.world",
+        "version": 3,
+        "grid": {"columns": 1, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "floor.png"},"02": {"file": "model.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 0}}},
+        "modelAssets": {"triangle": {"texture": "02", "vertices": [
+          [0,0,0,0,0.6,0.8,0,0], [1,0,0,0,0,1,1,0], [0,1,0,0,1,0,0,1]
+        ], "indices": [0,1,2]}},
+        "layers": [{"id": "hall", "cells": [["00"]], "models": [
+          {"asset": "triangle", "xCell": 0.5, "yCell": 0.5, "yawDegrees": 90, "scaleCells": 0.5}
+        ]}]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map, "hall");
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    const auto mesh = WorldMeshBuilder{}.build(map);
+
+    const auto* model = findQuad(mesh, 0x02);
+    ASSERT_NE(nullptr, model);
+    const auto normal = [&](const WorldMeshSurface& surface, std::size_t index) {
+        return mesh.vertices.at(mesh.indices.at(surface.firstIndex + index)).normal;
+    };
+    // The front of the model looks along Z. A quarter turn brings it along X.
+    EXPECT_NEAR(0.8f, std::abs(normal(*model, 0)[0]), 1.0e-5f);
+    EXPECT_NEAR(0.6f, normal(*model, 0)[1], 1.0e-5f);
+    EXPECT_NEAR(0.0f, normal(*model, 0)[2], 1.0e-5f);
+    EXPECT_NEAR(1.0f, std::abs(normal(*model, 1)[0]), 1.0e-5f);
+    EXPECT_NEAR(1.0f, normal(*model, 2)[1], 1.0e-5f);
+
+    // Flat surfaces leave it empty, and the renderer reads it from the triangle.
+    const auto* floor = findQuad(mesh, 0x01);
+    ASSERT_NE(nullptr, floor);
+    EXPECT_EQ((std::array<float, 3>{}), normal(*floor, 0));
+}
+
 TEST(WorldMeshBuilderTests, PlacesAndTransformsAnImportedModelOnItsLayer)
 {
     const std::string world = R"({

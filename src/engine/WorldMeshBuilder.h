@@ -5,6 +5,7 @@
 
 #include "WorldBlock.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -20,6 +21,7 @@ struct WorldMeshVertex {
     float u;
     float v;
     float light = 1.0f;
+    std::array<float, 3> normal{}; // Of a model. Zero on flat surfaces, which get it from their triangles.
 };
 
 struct WorldMeshWallFace {

@@ -353,7 +353,7 @@ void appendModel(WorldMesh& mesh, const WorldMap& map, const WorldModel& model, 
             static_cast<float>(model.x) + height * (x * cs - z * sn),
             floor + height * y,
             static_cast<float>(model.y) + height * (x * sn + z * cs),
-            vertex.uv[0], vertex.uv[1], light
+            vertex.uv[0], vertex.uv[1], light, { east, ny, south }
         });
     }
     for (const auto index : asset.indices) {

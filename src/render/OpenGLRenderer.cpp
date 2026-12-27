@@ -458,7 +458,7 @@ std::array<GLfloat, 16> worldToClip(
     const auto y = view.map.getCellDy() * camera.getCenterProj() + view.map.groundHeightAt(x, z);
     const auto along = static_cast<float>(forwardX * x + forwardZ * z);
     const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
-    constexpr float nearPlane = 0.5f;
+    constexpr float nearPlane = 2.0f; // About a centimetre. Closer would cost depth precision far away.
     const auto farPlane = 2.0f * std::hypot(
         static_cast<float>(view.map.getMaxX()), static_cast<float>(view.map.getMaxY()));
     const auto depthScale = (farPlane + nearPlane) / (farPlane - nearPlane);
@@ -522,18 +522,20 @@ out vec2 texcoord;
 out vec2 cameraOffset;
 out float surfaceLight;
 out vec3 worldPosition;
-out vec3 riggedNormal;
+out vec3 smoothNormal;
 void main() {
     vec3 local = position;
     surfaceLight = light;
-    riggedNormal = vec3(0.0);
+    smoothNormal = vec3(0.0);
     if (rigged) {
         mat4x3 bone = bones[int(boneIndices.x)] * boneWeights.x + bones[int(boneIndices.y)] * boneWeights.y
             + bones[int(boneIndices.z)] * boneWeights.z + bones[int(boneIndices.w)] * boneWeights.w;
         local = bone * vec4(position, 1.0);
         vec3 turned = mat3(modelTransform) * (mat3(bone) * normal);
-        riggedNormal = turned * inversesqrt(max(dot(turned, turned), 1.0e-12));
-        surfaceLight = 0.68 + 0.32 * clamp(dot(riggedNormal, vec3(-0.45, 0.8, -0.4)), 0.0, 1.0);
+        smoothNormal = turned * inversesqrt(max(dot(turned, turned), 1.0e-12));
+        surfaceLight = 0.68 + 0.32 * clamp(dot(smoothNormal, vec3(-0.45, 0.8, -0.4)), 0.0, 1.0);
+    } else if (dot(normal, normal) > 0.25) {
+        smoothNormal = mat3(modelTransform) * normal;
     }
     worldPosition = (modelTransform * vec4(local, 1.0)).xyz;
     gl_Position = worldToClip * vec4(worldPosition, 1.0);
@@ -546,7 +548,7 @@ in vec2 texcoord;
 in vec2 cameraOffset;
 in float surfaceLight;
 in vec3 worldPosition;
-in vec3 riggedNormal;
+in vec3 smoothNormal;
 uniform bool rigged;
 uniform float emissive;
 uniform sampler2D emissiveMap;
@@ -650,8 +652,9 @@ vec3 materialLight(vec3 base, out float cavity) {
     vec3 dy = dFdy(worldPosition);
     vec3 surface = cross(dx, dy);
     vec3 normal = surface * inversesqrt(max(dot(surface, surface), 1.0e-12));
-    if (rigged && dot(riggedNormal, riggedNormal) > 0.25) {
-        normal = normalize(riggedNormal);
+    // Static models keep the flat normal where the authored one points away from the viewer.
+    if (dot(smoothNormal, smoothNormal) > 0.25 && (rigged || dot(smoothNormal, normal) > 0.0)) {
+        normal = normalize(smoothNormal);
     }
     bool pbr = modelMaterial.x >= 0.0;
     vec2 parameters = modelMaterial.xy;
@@ -1070,6 +1073,9 @@ void setVertexLayout(const OpenGLFunctions& gl)
     gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
         reinterpret_cast<const void*>(offsetof(WorldMeshVertex, light)));
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(WorldMeshVertex),
+        reinterpret_cast<const void*>(offsetof(WorldMeshVertex, normal)));
 }
 
 struct SolarUniforms {
@@ -2019,7 +2025,7 @@ struct OpenGLRenderer::Impl {
             auto material = makeMaterial(*base, quad.cutout, overlay, shadingDistance);
             if (quad.modelIndex) {
                 applyModelMaterial(scene.map, *scene.map.getModels()[*quad.modelIndex].mesh, material, reflectionPanorama);
-            } else if (!quad.cutout && !overlay) {
+            } else if (!overlay) {
                 if (const auto* finish = scene.map.surfaceMaterial(baseKey)) {
                     const auto* normal = loadWorldTexture(resources, scene.map, finish->normalTexture);
                     const auto* arm = loadWorldTexture(resources, scene.map, finish->armTexture);
@@ -2028,7 +2034,7 @@ struct OpenGLRenderer::Impl {
                         material.normal = normal->name;
                         material.metallicRoughness = arm->name;
                     }
-                } else if (base->wallDetail && shadingDistance == ShadingDistance::Wall) {
+                } else if (base->wallDetail && !quad.cutout && shadingDistance == ShadingDistance::Wall) {
                     material.pbr = { 0.0f, 1.0f, 0.0f, 2.0f };
                     material.normal = base->wallDetail;
                 }

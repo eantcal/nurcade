@@ -270,7 +270,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         @{
             asset = $fixture; xCell = $light[0]; yCell = $light[1]; yawDegrees = 90
             scaleCells = $thickness; elevationCells = 1 - $thickness; collision = $false
-            light = @{ color = '#ECF4FF'; rangeCells = 3.0; intensity = $light[2] ?? 1.7; heightFraction = 0.0 }
+            light = @{ color = $theme.lightColor ?? '#ECF4FF'; rangeCells = 3.0; intensity = $light[2] ?? 1.7; heightFraction = 0.0 }
         }
     }) + @(foreach ($item in $Plan.models) {
         $scale = $Factory.ModelScales[$item[0]]
@@ -298,7 +298,7 @@ function Add-StoryNodes($Factory, $Level, $Places) {
     foreach ($place in $Places) {
         $cell = $Factory.World.blocks[$Level.cells[[int][Math]::Floor($place[1])][[int][Math]::Floor($place[0])]]
         $crowded = @($Level.spriteInstances) + @($Level.models) | Where-Object {
-            $_ -and !$_.light -and !$_.chasePlayer -and $_.spriteSet -ne 'guide_robot' -and
+            $_ -and !($_.elevationCells -gt 0.6) -and !$_.light -and !$_.chasePlayer -and $_.spriteSet -ne 'guide_robot' -and
             [Math]::Abs($_.xCell - $place[0]) -lt 0.5 -and [Math]::Abs($_.yCell - $place[1]) -lt 0.5
         }
         if (!$cell.floor -or $cell.walls.Count -or $crowded) {
@@ -355,8 +355,9 @@ function Add-StoryTextures($World, $TextureKeys, $Textures, $Fixtures, $PropsDir
         if (!$free.Count) { throw 'No texture IDs left for the story.' }
         $key = $free.Dequeue()
         $TextureKeys[$id] = $key
-        Copy-Item -LiteralPath (Join-Path $Fixtures "$id.png") -Destination $PropsDirectory
-        $World.textures[$key] = @{ name = $Textures[$id]; file = "props/$id.png" }
+        $file = if (Test-Path -LiteralPath (Join-Path $Fixtures "$id.jpg")) { "$id.jpg" } else { "$id.png" }
+        Copy-Item -LiteralPath (Join-Path $Fixtures $file) -Destination $PropsDirectory
+        $World.textures[$key] = @{ name = $Textures[$id]; file = "props/$file" }
     }
 }
 
@@ -443,10 +444,28 @@ function Add-DemoStory {
         ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
     )
     Add-StoryTextures $headquarters $TextureKeys $office.textures $Fixtures $PropsDirectory
+    foreach ($id in $office.surfaces.Keys) {
+        $surface = $office.surfaces[$id]
+        $headquarters.textures[$TextureKeys[$id]].surfaceMaterial = @{
+            normalTexture = $TextureKeys["$($surface.maps)-normal"]
+            armTexture = $TextureKeys["$($surface.maps)-arm"]
+            repeat = $surface.repeat
+        }
+    }
+    foreach ($frame in 0..7) {
+        $headquarters.textures[$TextureKeys["office-door-$frame"]].surfaceMaterial = @{
+            normalTexture = $TextureKeys['office-door-normal']; armTexture = $TextureKeys['office-door-arm']; repeat = 1
+        }
+    }
     foreach ($name in $office.furniture.Keys) {
         $mesh = & $read "$($office.furniture[$name].id).mesh.json"
-        $mesh.texture = $TextureKeys['office-furniture']
-        $mesh.material = @{ metallic = 0.0; roughness = 0.55; emissiveTexture = $TextureKeys['office-furniture-glow'] }
+        $images = $office.furniture[$name].images ?? 'office-furniture'
+        $mesh.texture = $TextureKeys[$images]
+        $mesh.material = @{
+            metallic = 1.0; roughness = 1.0
+            normalTexture = $TextureKeys["$images-normal"]; metallicRoughnessTexture = $TextureKeys["$images-material"]
+        }
+        if ($TextureKeys["$images-glow"]) { $mesh.material.emissiveTexture = $TextureKeys["$images-glow"] }
         $headquarters.modelAssets[$name] = $mesh
     }
 

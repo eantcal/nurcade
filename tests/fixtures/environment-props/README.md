@@ -25,6 +25,19 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Potted plant | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) |
 | Hazard barrel | Jorge Camacho, [Barrel 01](https://polyhaven.com/a/Barrel_01) |
 | Map computer | Arrangemonk, [Classic Laptop](https://polyhaven.com/a/classic_laptop) |
+| Office sofa | Kirill Sannikov, [Sofa 02](https://polyhaven.com/a/sofa_02) |
+| Office armchair | Vibrant Nordic, [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01) |
+| Lounge chair | Kuutti Siitonen, [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) |
+| Coffee table | Amin, [Modern Coffee Table 01](https://polyhaven.com/a/modern_coffee_table_01) |
+| Sideboard | Patrik Pangerl, [Modern Wooden Cabinet](https://polyhaven.com/a/modern_wooden_cabinet) |
+| Desk lamp | Kuutti Siitonen and Yann Kervran, [Desk Lamp Arm 01](https://polyhaven.com/a/desk_lamp_arm_01) |
+| Wall clock | PierreB3D, [Wall Clock](https://polyhaven.com/a/wall_clock) |
+| Desk plant | James Ray Cock, [Potted Plant 04](https://polyhaven.com/a/potted_plant_04) |
+| Security camera | Alexander Otterbeck and Yann Kervran, [Security Camera 01](https://polyhaven.com/a/security_camera_01) |
+| Fire alarm | Slinc, [Fire Alarm](https://polyhaven.com/a/fire_alarm) |
+| Fire extinguisher | UM JOORIN, [Korean Fire Extinguisher 01](https://polyhaven.com/a/korean_fire_extinguisher_01) |
+| Stationery | Mateusz Sadek, [Stationery Supplies](https://polyhaven.com/a/stationery_supplies) |
+| Office shelves | Ulan Cabanilla, [Steel Frame Shelves 03](https://polyhaven.com/a/steel_frame_shelves_03), with John Malcolm’s [Book Encyclopedia Set 01](https://polyhaven.com/a/book_encyclopedia_set_01) |
 
 The Armory's walls, floor and ceiling use scanned Poly Haven materials, also
 [CC0](https://polyhaven.com/license). Each has a base color (`diff`), an OpenGL
@@ -39,14 +52,32 @@ normal map (`nor_gl`) and packed AO/roughness/metal (`arm`), all at 1024 x 1024.
 | `concrete_wall_001` | Dimitrios Savva and Rico Cilliers, [Concrete Wall 001](https://polyhaven.com/a/concrete_wall_001) | Other partitions | 8-bit PNG |
 | `worn_tile_floor` | Dimitrios Savva, [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Floor | Original 1K JPEG |
 
+The headquarters use more scans, also CC0. They are tinted and combined with skirting boards,
+carpet tiles, a ceiling grid and grooves.
+
+| Used for | Source |
+| --- | --- |
+| `office-wall` | Amal Kumar, [Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall) |
+| Carpets and side partitions | colormass and Rico Cilliers, [Poly Wool Herringbone](https://polyhaven.com/a/poly_wool_herringbone) |
+| Chair and partition fabric | colormass and Rico Cilliers, [Denim Fabric 04](https://polyhaven.com/a/denim_fabric_04) |
+| `office-ceiling` | Dario Barresi and Dimitrios Savva, [Polystyrene](https://polyhaven.com/a/polystyrene) |
+| `office-stone` | Charlotte Baglioni, [Granite Tile](https://polyhaven.com/a/granite_tile) |
+| `office-wood` and dark furniture | Jenelle van Heerden, [American Walnut Veneer](https://polyhaven.com/a/american_walnut_veneer) |
+| Doors and light furniture | Jenelle van Heerden, [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) |
+| Executive chairs | Rob Tuytel, [Brown Leather](https://polyhaven.com/a/brown_leather) |
+
 The `armory-*.png` lockers, blue and ochre panels and medical marker were generated for
 nuRCADE. So were the alien node (`alien-node*`, with its mesh, rig and fragments) and the
-train, station and tunnel surfaces (`maglev-*.png`), and all the office furniture, doors and
-surfaces (`office-*`). The furniture shares one 1024 x 1024 atlas and one map for lit screens.
+train, station and tunnel surfaces (`maglev-*.png`), and the shapes of the office
+desks, swivel chairs, tables, partitions, appliances and screens. Those share the
+`office-furniture` images, 3072 x 3072, which combine the scans above with painted parts and
+baked contact shadows. The Poly Haven office models have fewer triangles than the originals and
+share the `office-props` images. Each set has a color, a relief (`normal`) and a finish
+(`material`) image, and `office-furniture-glow` lights the screens and lamps.
 
 `story.json` holds the mission texts, the places of the nodes and the floor plans of the
 maglev terminal and the annex. `story-office.json` does the same for the headquarters, and
-lists the office furniture with its size in cells.
+lists the office furniture with its size in cells and its images, and the surfaces with relief.
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
 are simplified with their original UVs. Multi-material props share one opaque
@@ -202,7 +233,7 @@ their triangles. Their colors come from a small patch in free atlas space.
 ## Argine 07
 
 Original character created for nuRCADE. The normalized mesh and twenty-bone rig use
-four 512 � 512 atlases (base color, normal, metallic/roughness and emission).
+four 512 × 512 atlases (base color, normal, metallic/roughness and emission).
 The directional PNGs in `res/worlds/demo_embedded/sprites/argine07` are renders
 of the same character. Argine guards Maglev Terminal, Xenobiology Labs,
 Security Block and The Breach. Only injury and death effects are shared

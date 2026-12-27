@@ -224,7 +224,7 @@ Painted graphics also gain a little relief, because the engine reads contrast as
 "surfaceMaterial": { "normalTexture": "ca", "armTexture": "cb", "repeat": 2 }
 ```
 
-The texture itself is the base color. The normal map follows the OpenGL orientation. The ARM map packs occlusion, roughness and metallic in red, green and blue. `repeat`, from 1 to 8, tiles the images inside a cell. A texture can have only one of the two finishes.
+The texture itself is the base color. The normal map follows the OpenGL orientation. The ARM map packs occlusion, roughness and metallic in red, green and blue. `repeat`, from 1 to 8, tiles the images inside a cell. Frames of a door can use this finish too, so that they match the walls beside them. A texture can have only one of the two finishes.
 
 ## 8. Sprites and 3D models
 
