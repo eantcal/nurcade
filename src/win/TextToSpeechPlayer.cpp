@@ -16,7 +16,7 @@
 #include <sherpa-onnx/c-api/c-api.h>
 #endif
 
-#include <algorithm>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -103,6 +103,20 @@ std::wstring utf8ToWide(const std::string& text)
     return result;
 }
 
+std::wstring escapeXml(const std::wstring& text)
+{
+    std::wstring result;
+    for (const auto character : text) {
+        switch (character) {
+        case L'&': result += L"&amp;"; break;
+        case L'<': result += L"&lt;"; break;
+        case L'>': result += L"&gt;"; break;
+        default: result += character;
+        }
+    }
+    return result;
+}
+
 std::string wideToUtf8(const std::wstring& text)
 {
     if (text.empty()) {
@@ -168,6 +182,7 @@ bool fileExists(const std::string& path) noexcept
 struct TextToSpeechPlayer::Impl {
     struct Request {
         std::string text;
+        Voice voice = Voice::Guide;
         std::stop_token stop;
     };
 
@@ -257,16 +272,19 @@ void TextToSpeechPlayer::Impl::speak(const Request& request)
     }
     OutputDebugStringA(("nuRCADE TTS sherpa-onnx fallback: " + diagnostic + "\n").c_str());
 
-    const auto text = utf8ToWide(request.text);
+    auto text = utf8ToWide(request.text);
     std::string problem;
     if (text.empty()) {
         return;
     }
+    // From -10 to 10: ten steps are about an octave.
+    const auto pitch = std::lround(10.0 * std::log2(voiceStyle(request.voice).pitch));
+    text = L"<pitch absmiddle=\"" + std::to_wstring(pitch) + L"\">" + escapeXml(text) + L"</pitch>";
     if (!ensureWindowsVoice(problem)) {
         report(nullptr, problem);
         return;
     }
-    const auto result = voice->Speak(text.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr);
+    const auto result = voice->Speak(text.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_XML, nullptr);
     if (FAILED(result)) {
         report(nullptr, "Could not speak event message: " + hresultText(result));
         return;
@@ -354,7 +372,8 @@ bool TextToSpeechPlayer::Impl::speakNeural(const Request& request)
 
     SherpaOnnxGenerationConfig config{};
     config.silence_scale = 0.2f;
-    config.speed = 1.0f;
+    const auto style = voiceStyle(request.voice);
+    config.speed = static_cast<float>(style.modelSpeed());
     // Gives up when a newer text has arrived.
     const auto goOn = [](const float*, int32_t, float, void* stop) -> int32_t {
         return !static_cast<const std::stop_token*>(stop)->stop_requested();
@@ -363,12 +382,9 @@ bool TextToSpeechPlayer::Impl::speakNeural(const Request& request)
         neuralVoice, request.text.c_str(), &config, goOn, const_cast<std::stop_token*>(&request.stop));
     auto sound = std::make_shared<PcmSound>();
     if (audio != nullptr && audio->samples != nullptr && audio->n > 0) {
-        std::vector<short> samples(static_cast<std::size_t>(audio->n));
-        std::transform(audio->samples, audio->samples + audio->n, samples.begin(), [](float sample) {
-            return static_cast<short>(std::clamp(sample, -1.0f, 1.0f) * 32767.0f);
-        });
         sound->channels = 1;
-        sound->sampleRate = audio->sample_rate;
+        sound->sampleRate = style.playbackRate(audio->sample_rate);
+        const auto samples = shapeVoice({ audio->samples, static_cast<std::size_t>(audio->n) }, sound->sampleRate, style);
         sound->bytes.resize(samples.size() * sizeof(short));
         std::memcpy(sound->bytes.data(), samples.data(), sound->bytes.size());
     }
@@ -393,7 +409,7 @@ void TextToSpeechPlayer::prepare()
     }
 }
 
-bool TextToSpeechPlayer::speak(const std::string& text, std::string* error)
+bool TextToSpeechPlayer::speak(const std::string& text, Voice voice, std::string* error)
 {
     if (text.empty()) {
         return true;
@@ -403,7 +419,7 @@ bool TextToSpeechPlayer::speak(const std::string& text, std::string* error)
         std::lock_guard lock(m_impl->mutex);
         m_impl->utterance.request_stop();
         m_impl->utterance = {};
-        m_impl->next = Impl::Request{ text, m_impl->utterance.get_token() };
+        m_impl->next = Impl::Request{ text, voice, m_impl->utterance.get_token() };
         problem = std::exchange(m_impl->error, {});
     }
     prepare();

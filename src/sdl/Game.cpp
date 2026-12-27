@@ -93,6 +93,7 @@ Game::Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings)
         playSound(file, volumePercent, std::move(stop));
     })
     , m_guide([this](const std::string& message) { say("Guide: " + message); })
+    , m_companion([this](const std::string& message) { say(m_mission.plan().captiveName + ": " + message); })
     , m_campaign(settings.campaign)
 {
     m_lifts.load(assets.world());
@@ -115,6 +116,7 @@ void Game::load(const std::string& layer, const std::optional<SceneLoader::Playe
     m_combat.ledger.visitedLayers.insert(layer);
     m_scene.map->setDoorKeyring(m_kit.keys);
     m_guide.enterLevel(m_scene.guideSprite);
+    m_companion.enterLevel(m_scene.sprites, m_scene.companionSprite);
     m_goalLocked = true; // Whoever arrives by train is already on board.
     m_footsteps.reset();
     m_events.clear();
@@ -183,6 +185,7 @@ void Game::resume(const SavedGame& saved)
     m_kit = current.kit;
     load(current.layerId, {});
     current.restore(progress(), m_guide.spriteIndex());
+    m_companion.rejoin();
     m_checkpoint = SavedGame::forWorld(saved.recovery, m_assets.worldFile());
     m_life.livesRemaining = saved.livesRemaining;
     m_life.energyPointSeconds = saved.energyPointSeconds;
@@ -227,6 +230,7 @@ bool Game::restoreCheckpoint()
         load(m_checkpoint.layerId, {});
     }
     m_checkpoint.restore(progress(), m_guide.spriteIndex());
+    m_companion.rejoin();
     m_life.stats.health = std::clamp(m_life.stats.health, 1.0, std::max(1.0, m_life.stats.maxHealth));
     m_life.damageFlashSeconds = 0.0;
     m_life.revive();
@@ -250,7 +254,8 @@ GameProgress Game::progress()
 GuideScene Game::guideScene()
 {
     return { *m_scene.camera, *m_scene.map, m_scene.sprites, m_combat, m_life, m_kit, m_arsenal,
-        m_mission, m_lifts, m_scene.layer, !m_completed, m_sounds.speechSecondsRemaining > 0.0 };
+        m_mission, m_lifts, m_scene.layer, !m_completed, m_sounds.speechSecondsRemaining > 0.0,
+        m_companion.talking() };
 }
 
 RenderSceneView Game::view()
@@ -312,8 +317,7 @@ std::string Game::missionLine() const
     if (!m_life.unlimitedAttempts) {
         return {};
     }
-    const auto stats = missionStats();
-    return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
+    return missionProgress(missionStats());
 }
 
 void Game::endBriefing()
@@ -323,7 +327,7 @@ void Game::endBriefing()
 
 void Game::toggleMissionStatus()
 {
-    if (!m_mission.plan().nodeSpriteSet.empty() && !m_completed && !landing() && !briefing()) {
+    if (m_mission.hasStatus() && !m_completed && !landing() && !briefing()) {
         m_missionStatus = !m_missionStatus;
     }
 }
@@ -564,6 +568,9 @@ bool Game::advance(const bool* keys, double seconds)
     if (const auto guide = m_guide.position(m_scene.sprites)) {
         bodies.push_back(*guide);
     }
+    if (const auto companion = m_companion.position(m_scene.sprites)) {
+        bodies.push_back(*companion);
+    }
     std::vector<WorldMap::DoorEvent> doors;
     map.advanceDynamicTextures(seconds);
     map.updateDoors(camera.getX(), camera.getY(), bodies, seconds, &doors);
@@ -576,7 +583,8 @@ bool Game::advance(const bool* keys, double seconds)
         easeViewHeight(camera, map, m_scene.sprites, m_combat);
     }
 
-    const auto lift = m_lifts.update(m_scene.layer, camera, map, seconds, m_guide.boarding(m_scene.sprites));
+    const auto lift = m_lifts.update(m_scene.layer, camera, map, seconds,
+        m_guide.boarding(m_scene.sprites) || m_companion.boarding());
     if (lift.panelOpened) {
         say("Choose destination");
     }
@@ -605,6 +613,7 @@ bool Game::advance(const bool* keys, double seconds)
     }
     if (m_life.alive() && !m_completed) {
         m_guide.update(guideScene(), seconds);
+        m_companion.update(guideScene(), m_combat.ledger, seconds);
     }
     m_guide.updateProjection(guideScene(), seconds);
 

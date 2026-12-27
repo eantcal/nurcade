@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "Voice.h"
+
 #include <memory>
 #include <string>
 
@@ -22,7 +24,7 @@ public:
 	void prepare();
 	// Returns at once. The text is spoken a little later and replaces the previous one.
 	// False reports a problem with an earlier text.
-	bool speak(const std::string& text, std::string* error = nullptr);
+	bool speak(const std::string& text, Voice voice = Voice::Guide, std::string* error = nullptr);
 	void stop() noexcept;
 	std::string backendName() const;
 

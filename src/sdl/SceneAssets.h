@@ -31,6 +31,7 @@ struct LoadedScene {
     SceneLoader::CombatStats playerStats;
     std::string layer;
     std::size_t guideSprite = kInvalidSpriteIndex;
+    std::size_t companionSprite = kInvalidSpriteIndex;
     SceneLoader::BackgroundMusic music;
 };
 

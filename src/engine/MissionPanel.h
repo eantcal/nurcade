@@ -19,4 +19,7 @@ void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const Mission
     const GameCompletionStats& stats);
 
 // What the train or the pilot answers to a player who arrives too early.
+// For the status panel of the HUD, in worlds without lives.
+std::string missionProgress(const GameCompletionStats& stats);
+
 std::string lockedGoalMessage(const MissionPlan& plan, const GameCompletionStats& stats);

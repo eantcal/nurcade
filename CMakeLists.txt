@@ -52,6 +52,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Cheats.cpp
     src/engine/Checkpoint.cpp
     src/engine/Combat.cpp
+    src/engine/Companion.cpp
     src/engine/Footing.cpp
     src/engine/Footsteps.cpp
     src/engine/GifWriter.cpp
@@ -80,6 +81,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
     src/engine/ViewWeapon.cpp
+    src/engine/Voice.cpp
     src/engine/WorldJsonLoader.cpp
     src/engine/WorldMeshBuilder.cpp
     src/engine/WorldMap.cpp)
@@ -103,6 +105,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/GifWriter.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
+    src/engine/Companion.h
     src/engine/Guide.h
     src/engine/GuideRoute.h
     src/engine/GuideYield.h
@@ -138,6 +141,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/TextCompare.h
     src/engine/Texture.h
     src/engine/ViewWeapon.h
+    src/engine/Voice.h
     src/engine/WorldBlock.h
     src/engine/WorldJsonLoader.h
     src/engine/WorldMeshBuilder.h
@@ -460,7 +464,7 @@ find_program(NURCADE_PWSH pwsh)
 if(NURCADE_PWSH)
     set(NURCADE_COASTAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded")
     # The buildings of the story, in order.
-    set(NURCADE_STORY_WORLDS office annex research archives)
+    set(NURCADE_STORY_WORLDS office annex research archives prison)
     list(TRANSFORM NURCADE_STORY_WORLDS REPLACE "(.+)" "${NURCADE_COASTAL_DIR}/\\1.world.json")
     file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"
@@ -635,7 +639,7 @@ install(DIRECTORY res/
         PATTERN "*.mid"
         PATTERN "*.midi"
         PATTERN "*.txt"
-        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives)[.]world[.]json|props)(/|$)" EXCLUDE)
+        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives|prison)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
     install(FILES ${NURCADE_STORY_WORLDS}

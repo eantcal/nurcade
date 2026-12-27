@@ -260,6 +260,8 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`MissionPanel`](../../src/engine/MissionPanel.h) | Briefing and mission status |
 | [`MissionSummary`](../../src/engine/MissionSummary.h) | Score, best five and the player's name after the goal |
 | [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, how it gathers speed and turns, what it says, the map it projects |
+| [`Companion`](../../src/engine/Companion.h) | The rescued prisoner: waits in the cell, then follows the player through doors and lifts |
+| [`Voice`](../../src/engine/Voice.h) | Who speaks, and how one speech model becomes four voices |
 | [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship: camera, poses and sounds |
 | [`Footsteps`](../../src/engine/Footsteps.h) | When the player steps and on which material |
 | [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and the progress they keep |

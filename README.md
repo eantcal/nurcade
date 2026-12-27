@@ -92,18 +92,19 @@ You can save almost anywhere, but not during the landing or a lift ride, or afte
 
 Windows captures go to `Pictures\nuRCADE` in your user folder, even when OneDrive redirects Pictures. F2 saves the rendered view at its native resolution without HUD or notifications. F3 records a silent looping GIF at up to 10 fps and 640 pixels wide. Stop with F3 or quit to finish saving. Both actions are also available under View.
 
-The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
+The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. The dropship pilot, your own commander and the prisoner have voices of their own. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
 
 Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor. With the guide robot beside you and the OpenGL renderer, press **M** to make the robot project this map as a hologram, and again to hide it. The hologram also marks your position, the way ahead and the destination. The corner map returns when you hide the hologram, fight or look away from the robot. The robot steps back or aside when you walk toward it and never blocks your way.
 
 ### The mission
 
-The coastal demo tells a story in four buildings, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
+The coastal demo tells a story in five buildings, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
 
 1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. You land with a combat knife: the two guards on the rooftop carry the first rifles. No alien has come this far, because the nodes here are still dormant. The storage floor holds weapons, computers and safes. It is almost dark, so take one of the flashlights from the floor there and press **F** to switch it. You keep it in the next buildings. Find the green key in the personnel office, because the boardroom and the server room are behind it.
 2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures come in. From here on you meet berserk soldiers too, and the nodes are awake. The aliens with a launcher on their arm shoot plasma: kill one and walk over its body to take the gun.
 3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
-4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and board the dropship on the rooftop.
+4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and take the train again.
+5. **Prison.** The last stop. Dr. Marsh, the scientist who built the nodes, is locked up in the Isolation Wing behind three barred gates in a row. Find the green key in the Cell Block, the red one in the Guard Quarters and the blue one at the Exercise Yard, then walk up to the doctor. Dr. Marsh follows you, also in the lift, and the dropship on the rooftop takes off only with both of you on board. There are no nodes here, only guards and androids.
 
 The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero. Each building has its own music.
 
@@ -248,7 +249,7 @@ ctest --test-dir out/build/linux-x64
 ```
 
 The Linux build does not generate the coastal demo. Pass the path of the
-`office.world.json` produced by a Windows build, and keep `annex.world.json`, `research.world.json`, `archives.world.json` and `props` beside it. On WSL, start the player with
+`office.world.json` produced by a Windows build, and keep `annex.world.json`, `research.world.json`, `archives.world.json`, `prison.world.json` and `props` beside it. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -438,7 +439,7 @@ a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
 The elevator of the furnished demo also serves **Service Deck (8)** and **Coastal Rooftop (9)**. In
-the story, these floors are divided between the research building and the archives. All cabins use matching metal-lined walls and a single north-facing
+the story, these floors are divided between the research building, the archives and the prison, which has the rooftop. All cabins use matching metal-lined walls and a single north-facing
 sliding door. The rooftop cabin has a concrete housing set into the deck.
 The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
@@ -447,16 +448,17 @@ or down. The terrace is the top of a tower in a coastal city. The nearest street
 #### Stories across worlds
 
 The player build generates `office.world.json`, `annex.world.json`,
-`research.world.json` and `archives.world.json`, the four buildings in the order of
-the story. The plans are in `story-office.json` and `story.json`, both in
+`research.world.json`, `archives.world.json` and `prison.world.json`, the five buildings in the order of
+the story. The plans are in `story-office.json`, `story.json` and `story-prison.json`, all in
 `tests/fixtures/environment-props`, and `tests/Add-DemoStory.ps1` builds them. The floors
-of the first two are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
+of the headquarters, the annex and the prison are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
 an optional `mission` object next to `gameGoal`:
 
 | Field | Meaning |
 |---|---|
 | `title`, `briefing` | Orders shown at the start, one string per line |
 | `nodeSpriteSet` | The goal stays locked until every `explosive` sprite of this set is destroyed |
+| `captive` | Somebody to rescue, with a `name` and the `thanks` they say. The goal stays locked until the player reaches the sprite named `mission_captive`. A sprite named `mission_companion` on every other level shows the same person following the player |
 | `exitName`, `exitObjective` | The goal on the status panel, and what to do there |
 | `completionTitle` | Title of the final count |
 | `nextWorld`, `nextWorldPrompt` | World file to open after the count, in the same folder, and the text after "ENTER:" |
@@ -512,7 +514,7 @@ weapons before each trip using the development **Game** menu.
 
 ### Optional neural text-to-speech
 
-nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
+nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. The guide, the pilot, the commander and the prisoner share one model: nuRCADE changes its pitch and speed, and makes the pilot sound like a machine. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
 
 The bundled build needs no environment variables. These optional overrides select another compatible model:
 

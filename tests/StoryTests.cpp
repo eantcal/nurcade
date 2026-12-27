@@ -266,7 +266,7 @@ TEST_F(LandingIntroTests, TheFlightIsSeenFromTheCabin)
             "eyeEnd": { "forwardCells": 0.5, "heightCells": 0.5, "rightCells": 0 },
             "path": [ { "xCell": 40, "heightCells": 9, "yCell": 6 }, { "xCell": 30, "heightCells": 7, "yCell": 6 },
                 { "xCell": 20, "heightCells": 5, "yCell": 6 }, { "xCell": 10, "heightCells": 3, "yCell": 6 } ],
-            "lines": [ { "start": 1, "end": 2, "speaker": "Pilot", "text": "Almost there.", "voice": true } ] } })");
+            "lines": [ { "start": 1, "end": 2, "speaker": "Pilot", "text": "Almost there.", "voice": "pilot" } ] } })");
     auto intro = LandingIntro::create(config, map, player);
     ASSERT_TRUE(intro);
     EXPECT_TRUE(intro->flying());

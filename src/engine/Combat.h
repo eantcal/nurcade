@@ -81,6 +81,7 @@ struct SpriteLedger {
     std::map<std::string, RuntimeActorState> actors;
     std::set<std::string> visitedLayers;
     std::set<std::string> openPortals; // Sources of the passages opened so far.
+    bool captiveFreed = false; // The person to rescue follows the player.
 };
 
 // Actors move or fight. Everything else stays where it was placed.

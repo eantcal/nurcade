@@ -85,6 +85,11 @@ maglev terminal and the annex. For the research building and the archives it lis
 facility floors to `keep`. `story-office.json` describes the headquarters, and
 lists the office furniture with its size in cells and its images, and the surfaces with relief.
 
+`story-prison.json` describes the prison in the same way. `captive` names the model of the person to
+rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.
+The bars, the sliding gates in eight frames, the furniture and the signs (`prison-*`) were generated for
+nuRCADE. The painted walls and the floor come from the same concrete scan as the terminal.
+
 `maglev-fittings.json` holds the seats, rails, signs and driver's desk of the train, in cells around
 the middle of the carriage. Only the meshes marked `solid` stop the player. A model name with
 `{stop}` takes the number of the building, which selects the displays and line maps with the right
@@ -227,8 +232,8 @@ constant speed until it brakes at the end. It may leave the map. The nose always
 points at the landing place and dips by `pitchDegrees` while the eye moves from `eyeStart` to `eyeEnd`, both measured
 from the origin of the ship; `lookDown` lowers the view by a fraction of the
 picture height. `lines` holds the conversation: when each line starts and ends,
-in seconds, who speaks and the text. The Windows player reads aloud the lines
-with `voice`, if the guide has a voice in the Audio menu. The hull's `walkway` defines support and collision in the mesh's
+in seconds, who speaks and the text. `voice` says who speaks: `guide`,
+`pilot`, `player` or `captive`. The Windows player reads those lines aloud, each in its own voice, if the guide has a voice in the Audio menu. The hull's `walkway` defines support and collision in the mesh's
 local units before scaling and yaw. A floor entry stores start/end Z,
 start/end half-width, and start/end height. A wall entry stores two X/Z
 endpoints. The hatch is a separate mesh resting in its open position, so
@@ -286,6 +291,12 @@ soldier, without the gore. Their uniform, armor, helmet, goggles and green rifle
 made for nuRCADE, and the directional PNGs in
 `res/worlds/demo_embedded/sprites/rifleman` are renders of the same model. An enemy
 with a `pickupWeapon` keeps it until it dies. Then the player takes it from the body.
+
+## Dr. Marsh
+
+Original character created for nuRCADE (`scientist*`): a mesh on the first fifteen bones of Argine 07, with
+the same idle pose and a calmer walk. The directional PNGs in
+`res/worlds/demo_embedded/sprites/scientist` are renders of the same model.
 
 ## Argine 07
 

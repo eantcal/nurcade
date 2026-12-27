@@ -3,6 +3,7 @@
 
 #include "SceneAssets.h"
 
+#include "Companion.h"
 #include "Guide.h"
 #include "SpriteLooks.h"
 #include "TextureLoader.h"
@@ -179,6 +180,9 @@ LoadedScene SceneAssets::load(const std::string& layerId,
         if (index && Guide::isGuide(instance)) {
             Guide::prepare(*result.sprites.get(*index), start ? &*start : nullptr, kCellSize);
             result.guideSprite = *index;
+        }
+        if (index && Companion::isCompanion(instance)) {
+            result.companionSprite = *index;
         }
     }
     arsenal.load(scene, {

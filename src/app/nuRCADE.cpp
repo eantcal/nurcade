@@ -62,6 +62,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Cheats.h"
 #include "Checkpoint.h"
 #include "Combat.h"
+#include "Companion.h"
 #include "EventText.h"
 #include "Footing.h"
 #include "Footsteps.h"
@@ -229,6 +230,8 @@ HudImages g_hudImages;
 
 static void guideSays(const std::string& message);
 static Guide g_guide{ guideSays };
+static void companionSays(const std::string& message);
+static Companion g_companion{ companionSays };
 
 Mission g_mission;
 GameCheckpoint g_autoCheckpoint;
@@ -338,18 +341,20 @@ namespace {
 		return (std::min)(maxValue, (std::max)(minValue, value));
 	}
 
-	enum class SpeechSource { Event, Guide, Test };
+	enum class SpeechSource { Event, Guide, Captive, Test };
 	void pushEventMessage(const std::string& text, SpeechSource source = SpeechSource::Event)
 	{
 		if (text.empty()) {
 			return;
 		}
 
-		addEvent(g_eventLog, source == SpeechSource::Guide ? "Guide: " + text : text, GetTickCount64());
+		const auto speaker = source == SpeechSource::Guide ? "Guide: "
+			: source == SpeechSource::Captive ? g_mission.plan().captiveName + ": " : std::string();
+		addEvent(g_eventLog, speaker + text, GetTickCount64());
 
-		if (source == SpeechSource::Test || (source == SpeechSource::Guide ? g_guideSpeechEnabled : g_eventSpeechEnabled)) {
+		if (source == SpeechSource::Test || (speaker.empty() ? g_eventSpeechEnabled : g_guideSpeechEnabled)) {
 			std::string error;
-			if (!g_textToSpeechPlayer.speak(text, &error)
+			if (!g_textToSpeechPlayer.speak(text, source == SpeechSource::Captive ? Voice::Captive : Voice::Guide, &error)
 				&& !g_textToSpeechWarningShown) {
 				MessageBox(
 					g_hWnd,
@@ -1521,6 +1526,7 @@ namespace {
 		}
 
 		g_autoCheckpoint.restore(currentProgress(), g_guide.spriteIndex());
+		g_companion.rejoin();
 		g_playerLife.stats.health = clampDouble(
 			g_playerLife.stats.health,
 			1.0,
@@ -1789,7 +1795,8 @@ namespace {
 		return { *g_player, *theWorldMap, g_sceneSprites, g_combat, g_playerLife, g_playerKit, g_arsenal,
 			g_mission, g_lifts, g_activeLayerId,
 			g_openGLRenderer && !g_gameCompleted, // Can project.
-			g_actorSounds.speechSecondsRemaining > 0 }; // Talking.
+			g_actorSounds.speechSecondsRemaining > 0, // Talking.
+			g_companion.talking() };
 	}
 
 	// Worlds with lives show those instead.
@@ -1798,8 +1805,7 @@ namespace {
 		if (!g_playerLife.unlimitedAttempts) {
 			return {};
 		}
-		const auto stats = g_mission.stats(g_combat);
-		return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
+		return missionProgress(g_mission.stats(g_combat));
 	}
 
 	void openBriefing()
@@ -1823,7 +1829,7 @@ namespace {
 
 	void toggleMissionStatus()
 	{
-		if (!g_mission.plan().nodeSpriteSet.empty() && !g_landingIntro && !g_briefingOpen && !g_gameCompleted) {
+		if (g_mission.hasStatus() && !g_landingIntro && !g_briefingOpen && !g_gameCompleted) {
 			g_missionStatusOpen = !g_missionStatusOpen;
 		}
 	}
@@ -2419,6 +2425,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 {
 	g_combat.clear();
 	g_guide.enterLevel();
+	g_companion.enterLevel(g_sceneSprites);
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
 		g_guide.forgetTips();
@@ -2604,6 +2611,9 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 				Guide::prepare(*sceneSprites.get(*spriteIndex), playerStartOverride, CELL_SIZE);
 				g_guide.enterLevel(*spriteIndex);
 			}
+			if (spriteIndex && Companion::isCompanion(instance)) {
+				g_companion.enterLevel(sceneSprites, *spriteIndex);
+			}
 		}
 
 		reportLoading(0.92, "Loading weapons");
@@ -2672,6 +2682,7 @@ static void cancelLandingIntro() noexcept
 static void resumeSavedGame(const SavedGame& saved)
 {
 	SavedGame::forWorld(saved.current, g_currentWorldPath).restore(currentProgress(), g_guide.spriteIndex());
+	g_companion.rejoin();
 	g_autoCheckpoint = SavedGame::forWorld(saved.recovery, g_currentWorldPath);
 	g_playerLife.livesRemaining = saved.livesRemaining;
 	g_playerLife.energyPointSeconds = saved.energyPointSeconds;
@@ -2850,7 +2861,7 @@ static void updateLandingIntro(double deltaSeconds)
 		return;
 	}
 	if (const auto* line = g_landingIntro->startedLine(); line && line->voice && g_guideSpeechEnabled) {
-		g_textToSpeechPlayer.speak(line->text);
+		g_textToSpeechPlayer.speak(line->text, *line->voice);
 	}
 }
 
@@ -3449,9 +3460,9 @@ void UpdateLayerTransition(double deltaSeconds)
 		return;
 	}
 
-	// Give the guide time to clear the threshold even on immediate floor selection.
+	// Give the guide and the companion time to clear the threshold even on immediate floor selection.
 	const auto update = g_lifts.update(g_activeLayerId, *g_player, *theWorldMap, deltaSeconds,
-		g_guide.boarding(g_sceneSprites));
+		g_guide.boarding(g_sceneSprites) || g_companion.boarding());
 	if (update.panelOpened) {
 		pushEventMessage("Choose destination");
 	}
@@ -3491,6 +3502,12 @@ static void guideSays(const std::string& message)
 	if (g_guideSpeechEnabled) g_actorSounds.speechSecondsRemaining = 5.0;
 }
 
+static void companionSays(const std::string& message)
+{
+	pushEventMessage(message, SpeechSource::Captive);
+	if (g_guideSpeechEnabled) g_actorSounds.speechSecondsRemaining = 5.0;
+}
+
 static
 void UpdateActors(double deltaSeconds)
 {
@@ -3501,6 +3518,9 @@ void UpdateActors(double deltaSeconds)
 	auto actorPositions = g_combat.actorPositions(g_sceneSprites);
 	if (const auto guide = g_guide.position(g_sceneSprites)) {
 		actorPositions.push_back(*guide);
+	}
+	if (const auto companion = g_companion.position(g_sceneSprites)) {
+		actorPositions.push_back(*companion);
 	}
 	std::vector<WorldMap::DoorEvent> doorEvents;
 	theWorldMap->advanceDynamicTextures(deltaSeconds);
@@ -3518,7 +3538,10 @@ void UpdateActors(double deltaSeconds)
 	g_sceneSprites.setPlayerBody(g_player->getPosition(),
 		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));
 	updatePlayerPickups();
-	if (g_playerLife.alive() && !g_gameCompleted) g_guide.update(guideScene(), deltaSeconds);
+	if (g_playerLife.alive() && !g_gameCompleted) {
+		g_guide.update(guideScene(), deltaSeconds);
+		g_companion.update(guideScene(), g_combat.ledger, deltaSeconds);
+	}
 	g_guide.updateProjection(guideScene(), deltaSeconds);
 	updatePlayerLifeState(deltaSeconds);
 	g_playerLife.updateDamageFlash(deltaSeconds);

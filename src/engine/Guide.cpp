@@ -160,12 +160,22 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
             break;
         }
     }
+    const auto& captive = scene.mission.captive();
+    const bool captiveHeld = captive && !scene.combat.ledger.captiveFreed;
+    if (captiveHeld && key.empty() && nodeLayer.empty()) {
+        destination = captive->layerId;
+        if (destination == scene.layer) {
+            const auto& name = scene.mission.plan().captiveName;
+            return Target{ { captive->xCell * cell, captive->yCell * scene.map.getCellDy() }, "Free " + name,
+                "We have every key. Go through the gates and free " + name + "." };
+        }
+    }
     if (destination == scene.layer) {
         const auto& goal = scene.mission.goal();
         if (key.empty()) {
             if (const auto& exit = scene.mission.plan().exitObjective; !exit.empty()) {
                 return Target{ center(goal.column, goal.row + goal.rows / 2), exit,
-                    "All nodes are down. " + exit + "." };
+                    (captive ? scene.mission.plan().captiveName + " is with us. " : "All nodes are down. ") + exit + "." };
             }
             return Target{ center(goal.column, goal.row + goal.rows / 2), "Reach the vault",
                 "We made it. Follow me to the vault." };
@@ -189,6 +199,7 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         }
         else if (key.empty() && !nodeLayer.empty()) message += " I detect an alien node there.";
         else if (!key.empty()) message += " The " + key + " key is there.";
+        else if (captiveHeld) message += " " + scene.mission.plan().captiveName + " is held there.";
         return Target{ center(trip.triggerColumn, trip.triggerRow), "Lift to " + floor, message };
     }
     return std::nullopt;
@@ -202,7 +213,7 @@ void Guide::say(const std::string& message)
 
 void Guide::offerTip(const GuideScene& scene)
 {
-    if (m_body.speechDelay > 0 || scene.talking || scene.lifts.panel().visible) return;
+    if (m_body.speechDelay > 0 || scene.talking || scene.listening || scene.lifts.panel().visible) return;
     if (!m_tips.health && scene.life.stats.health < scene.life.stats.maxHealth - 0.5) {
         m_tips.health = true;
         say("You're hurt. Walk over a first aid kit to restore energy.");
@@ -369,7 +380,7 @@ void Guide::update(const GuideScene& scene, double seconds)
             guide.velocity = {};
             return;
         }
-        const bool changed = goal->label != guide.label;
+        const bool changed = goal->label != guide.label && !scene.listening;
         if (changed) {
             guide.label = goal->label;
             say(goal->message);

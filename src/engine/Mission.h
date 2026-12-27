@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,9 @@ struct MissionPlan {
     std::string nextWorld; // A file next to this one, or empty when the story ends here.
     std::string nextWorldPrompt;
     std::string firstWorld; // Where a new mission starts, when that is not this world.
+    // The person to rescue, named by a sprite "mission_captive". The goal opens once they are free.
+    std::string captiveName = "the captive";
+    std::string captiveThanks = "Thank you. I will stay close to you.";
     bool restartOnDeath = false; // Any number of attempts, always from the entrance. No recovery stations.
 };
 
@@ -42,6 +46,12 @@ enum class GoalState {
     Away,
     Locked, // The player is there too early.
     Reached
+};
+
+struct Captive {
+    std::string layerId;
+    double xCell = 0.0;
+    double yCell = 0.0;
 };
 
 struct GameCompletionStats {
@@ -57,8 +67,11 @@ struct GameCompletionStats {
     int destroyedNodes = 0;
     int totalSectors = 0; // Levels of the world.
     int exploredSectors = 0;
+    int totalCaptives = 0;
+    int freedCaptives = 0;
 
     int remainingNodes() const noexcept { return totalNodes - destroyedNodes; }
+    bool goalOpen() const noexcept { return remainingNodes() <= 0 && freedCaptives >= totalCaptives; }
 };
 
 // What a world asks of the player, on all of its levels.
@@ -68,6 +81,8 @@ public:
 
     const GameGoal& goal() const noexcept { return m_goal; }
     const MissionPlan& plan() const noexcept { return m_plan; }
+    const std::optional<Captive>& captive() const noexcept { return m_captive; }
+    bool hasStatus() const noexcept { return m_captive || !m_plan.nodeSpriteSet.empty(); } // For drawMissionStatus().
     const std::map<std::string, std::string>& keyLayers() const noexcept { return m_keyLayers; } // By key.
 
     // Counts the current level as it is and the others as the ledger remembers them.
@@ -101,6 +116,7 @@ private:
 
     GameGoal m_goal;
     MissionPlan m_plan;
+    std::optional<Captive> m_captive;
     std::map<std::string, std::string> m_keyLayers;
     // Persistence keys.
     std::vector<std::string> m_enemies;

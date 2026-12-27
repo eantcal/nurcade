@@ -98,6 +98,10 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
         m_plan.nextWorld = readJsonString(*mission, "nextWorld", {});
         m_plan.nextWorldPrompt = readJsonString(*mission, "nextWorldPrompt", "CONTINUE");
         m_plan.firstWorld = readJsonString(*mission, "firstWorld", {});
+        if (const auto captive = mission->find("captive"); captive != mission->end() && captive->is_object()) {
+            m_plan.captiveName = readJsonString(*captive, "name", m_plan.captiveName);
+            m_plan.captiveThanks = readJsonString(*captive, "thanks", m_plan.captiveThanks);
+        }
         m_plan.restartOnDeath = readJsonBool(*mission, "restartOnDeath", false);
         if (const auto lines = mission->find("briefing"); lines != mission->end() && lines->is_array()) {
             for (const auto& line : *lines) {
@@ -160,6 +164,9 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
         instance.spriteSet = readJsonString(entry, "spriteSet", {});
         instance.xCell = readJsonDouble(entry, "xCell", 0.0);
         instance.yCell = readJsonDouble(entry, "yCell", 0.0);
+        if (instance.name == "mission_captive") {
+            m_captive = { layerId, instance.xCell, instance.yCell };
+        }
         const auto key = runtimeSpritePersistenceKey(worldPath, layerId, instance);
         if (key.empty()) {
             continue;
@@ -234,7 +241,9 @@ GameCompletionStats Mission::stats(const Combat& combat) const
         .totalSectors = static_cast<int>(m_layers.size()),
         .exploredSectors = count(m_layers, [](const Combat& visited, const std::string& layer) {
             return visited.ledger.visitedLayers.contains(layer);
-        })
+        }),
+        .totalCaptives = m_captive ? 1 : 0,
+        .freedCaptives = m_captive && combat.ledger.captiveFreed ? 1 : 0
     };
 }
 
@@ -268,7 +277,7 @@ GoalState Mission::goalState(const std::string& layer, int row, int column,
         || row < m_goal.row || row >= m_goal.row + m_goal.rows || !kit.opens(m_goal.requiredKey)) {
         return GoalState::Away;
     }
-    return remainingNodes(combat) > 0 ? GoalState::Locked : GoalState::Reached;
+    return stats(combat).goalOpen() ? GoalState::Reached : GoalState::Locked;
 }
 
 std::string Mission::objective(const PlayerKit& kit, const Lifts& lifts, const Combat& combat) const
@@ -278,6 +287,14 @@ std::string Mission::objective(const PlayerKit& kit, const Lifts& lifts, const C
     }
     if (const auto remaining = remainingNodes(combat); remaining > 0) {
         return "Alien nodes left: " + std::to_string(remaining);
+    }
+    if (m_captive && !combat.ledger.captiveFreed) {
+        for (const auto& [key, layer] : m_keyLayers) {
+            if (!kit.hasKey(key)) {
+                return "Find the " + key + " key";
+            }
+        }
+        return "Free " + m_plan.captiveName;
     }
     if (kit.opens(m_goal.requiredKey) && !m_plan.exitObjective.empty()) {
         return m_plan.exitObjective;

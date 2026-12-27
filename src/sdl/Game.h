@@ -8,6 +8,7 @@
 #include "Campaign.h"
 #include "Checkpoint.h"
 #include "Combat.h"
+#include "Companion.h"
 #include "Footsteps.h"
 #include "Guide.h"
 #include "Hud.h"
@@ -141,6 +142,7 @@ private:
     Lifts m_lifts;
     LoadedScene m_scene;
     Guide m_guide;
+    Companion m_companion;
     std::optional<LandingIntro> m_intro;
     Mission m_mission;
     MissionSummary m_summary;

@@ -168,7 +168,7 @@ std::optional<LandingIntro::Approach> LandingIntro::readApproach(
         for (const auto& node : *lines) {
             if (node.is_object()) {
                 result.lines.push_back({ readJsonDouble(node, "start", 0.0), readJsonDouble(node, "end", 0.0),
-                    readJsonString(node, "speaker", ""), readJsonString(node, "text", ""), readJsonBool(node, "voice", false) });
+                    readJsonString(node, "speaker", ""), readJsonString(node, "text", ""), voiceFromName(readJsonString(node, "voice", "")) });
             }
         }
     }

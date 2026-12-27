@@ -115,7 +115,7 @@ void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const Mission
     if (viewport.width() < 240 || viewport.height() < 260) {
         return;
     }
-    const auto panel = openPanel(canvas, viewport, 480, 244, "MISSION STATUS");
+    const auto panel = openPanel(canvas, viewport, 480, 244 + 28 * stats.totalCaptives, "MISSION STATUS");
     auto y = panel.top + 54;
     const auto line = [&](const std::string& label, const std::string& value, HudColor color) {
         canvas.text(panel.left + kMargin, y, label, kText, HudFont::Small);
@@ -126,19 +126,40 @@ void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const Mission
         line(label, std::to_string(done) + "/" + std::to_string(total),
             total > 0 && done >= total ? hudRgb(150, 230, 150) : hudRgb(255, 220, 88));
     };
-    count("Alien nodes destroyed", stats.destroyedNodes, stats.totalNodes);
+    const auto good = hudRgb(150, 230, 150);
+    const auto bad = hudRgb(240, 120, 110);
+    if (stats.totalNodes > 0 || stats.totalCaptives == 0) {
+        count("Alien nodes destroyed", stats.destroyedNodes, stats.totalNodes);
+    }
+    if (stats.totalCaptives > 0) {
+        count("Keys found", stats.collectedKeys, stats.totalKeys);
+        const bool freed = stats.freedCaptives >= stats.totalCaptives;
+        line(plan.captiveName, freed ? "RESCUED" : "HELD PRISONER", freed ? good : bad);
+    }
     count("Sectors explored", stats.exploredSectors, stats.totalSectors);
     count("Hostiles eliminated", stats.killedEnemies, stats.totalEnemies);
     count("Items recovered", stats.acquiredItems, stats.totalItems);
-    const bool open = stats.remainingNodes() == 0;
+    const bool open = stats.goalOpen();
     line(plan.exitName.empty() ? "Exit" : plan.exitName, open ? "AVAILABLE" : "UNAVAILABLE",
-        open ? hudRgb(150, 230, 150) : hudRgb(240, 120, 110));
+        open ? good : bad);
     canvas.text(panel.left + kMargin, panel.bottom - 30, "Tab: close", kHint, HudFont::Small);
+}
+
+std::string missionProgress(const GameCompletionStats& stats)
+{
+    if (stats.totalNodes > 0 || stats.totalCaptives == 0) {
+        return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
+    }
+    return stats.freedCaptives >= stats.totalCaptives ? "RESCUED"
+        : "KEYS " + std::to_string(stats.collectedKeys) + "/" + std::to_string(stats.totalKeys);
 }
 
 std::string lockedGoalMessage(const MissionPlan& plan, const GameCompletionStats& stats)
 {
     const auto remaining = stats.remainingNodes();
+    if (remaining <= 0) {
+        return (plan.exitName.empty() ? "Exit" : plan.exitName) + " locked: we cannot leave without " + plan.captiveName;
+    }
     return (plan.exitName.empty() ? "Exit" : plan.exitName) + " locked: " + std::to_string(remaining)
         + (remaining == 1 ? " alien node left" : " alien nodes left");
 }

@@ -50,12 +50,12 @@
       { "xCell": 20.5, "heightCells": 8.4, "yCell": 5.2 }
     ],
     "lines": [
-      { "start": 2, "end": 7.6, "speaker": "Pilot", "voice": true, "text": "That is the company headquarters, Commander. I will circle it once." },
-      { "start": 8.2, "end": 14.2, "speaker": "Pilot", "voice": true, "text": "Communication with the center was interrupted a few hours ago. Nobody is answering." },
-      { "start": 14.8, "end": 20, "speaker": "Pilot", "voice": true, "text": "This is only a check. It is probably a faulty transmitter." },
-      { "start": 20.8, "end": 25.6, "speaker": "Pilot", "voice": true, "text": "All the lights are on, but nobody replies to my calls." },
-      { "start": 26.4, "end": 31, "speaker": "You", "voice": false, "text": "There are armed men on the roof. Take us down, I want to check." },
-      { "start": 31.6, "end": 35.6, "speaker": "Pilot", "voice": true, "text": "Understood, Commander. Landing on the helipad." }
+      { "start": 2, "end": 7.6, "speaker": "Pilot", "voice": "pilot", "text": "That is the company headquarters, Commander. I will circle it once." },
+      { "start": 8.2, "end": 14.2, "speaker": "Pilot", "voice": "pilot", "text": "Communication with the center was interrupted a few hours ago. Nobody is answering." },
+      { "start": 14.8, "end": 20, "speaker": "Pilot", "voice": "pilot", "text": "This is only a check. It is probably a faulty transmitter." },
+      { "start": 20.8, "end": 25.6, "speaker": "Pilot", "voice": "pilot", "text": "All the lights are on, but nobody replies to my calls." },
+      { "start": 26.4, "end": 31, "speaker": "You", "voice": "player", "text": "There are armed men on the roof. Take us down, I want to check." },
+      { "start": 31.6, "end": 35.6, "speaker": "Pilot", "voice": "pilot", "text": "Understood, Commander. Landing on the helipad." }
     ]
   }
 }

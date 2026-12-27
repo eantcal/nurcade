@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 
-# The Breach: four buildings along the maglev line, with alien nodes to destroy. The headquarters and the annex are
-# drawn from rows of symbols. The research building and the archives share the floors of the coastal facility.
+# The Breach: five buildings along the maglev line. The headquarters, the annex and the prison are drawn from rows of
+# symbols. The research building and the archives share the floors of the coastal facility.
 
 function Copy-DemoValue($Value) {
     return $Value | ConvertTo-Json -Depth 100 -Compress | ConvertFrom-Json -AsHashtable
@@ -101,6 +101,18 @@ function New-StoryGlassWall($Arms, $Glass, $Frame) {
     }
 }
 
+# Bars from floor to ceiling. Shots do not pass between them, but the view does.
+function New-StoryBars($Arms, $Bars) {
+    foreach ($arm in $Arms.ToCharArray()) {
+        $near, $far = if ($arm -cin 'n', 'w') { 0, 0.5 } else { 0.5, 1 }
+        $upright = $arm -cin 'n', 's'
+        $span = if ($upright) { New-StorySpan 0.485 $near 0.515 $far $Bars } else { New-StorySpan $near 0.485 $far 0.515 $Bars }
+        $span.kind = 'transparent'
+        $span.facesEnabled = @{ north = !$upright; south = !$upright; east = $upright; west = $upright }
+        $span
+    }
+}
+
 function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
     $texture = { param($name) Get-StoryTexture $Factory $name }
     $room = @{
@@ -132,6 +144,13 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
 
     switch -CaseSensitive ($Symbol) {
         '.' { return $room }
+        'o' { $room.Remove('ceiling'); return $room }
+        'O' {
+            $room.Remove('ceiling')
+            $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.wall))
+            return $room
+        }
+        'B' { $room.walls = @(New-StoryBars $Arms (& $texture 'prison-bars')); return $room }
         ',' { $room.floor.texture = & $texture $Theme.carpet; return $room }
         'P' { $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.panel)); return $room }
         'G' {
@@ -147,13 +166,15 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
         'w' {
             $side = if ($Row -eq 0) { 'x', 'south' } elseif ($Row -eq 15) { 'x', 'north' }
                 elseif ($Column -eq 0) { 'z', 'east' } else { 'z', 'west' }
-            $room.walls = @(New-StoryWindow $side[0] 0.45 0.55 (& $texture $Theme.wall) '9e' $side[1] $glass @($side[1]))
+            $room.walls = @(New-StoryWindow $side[0] 0.45 0.55 (& $texture $Theme.wall) '9e' $side[1] `
+                ($Theme.window ? (& $texture $Theme.window) : $glass) @($side[1]))
             return $room
         }
-        { $_ -cin 'd', 'D' } {
+        { $_ -cin 'd', 'D', 'b', 'J', 'K', 'Q' } {
             $block = Copy-DemoValue $Factory.CorridorDoor
-            if ($Symbol -ceq 'D') {
-                $block.door.frames = @(0..7 | ForEach-Object { & $texture "office-door-$_" })
+            if ($Symbol -cne 'd') {
+                $images = $Symbol -ceq 'D' ? 'office-door' : 'prison-gate'
+                $block.door.frames = @(0..7 | ForEach-Object { & $texture "$images-$_" })
                 foreach ($wall in $block.walls) {
                     $wall.texture = if ($wall.kind -eq 'transparent') { $block.door.frames[0] } else { & $texture $Theme.wall }
                     if ($wall.faceTextures) {
@@ -161,8 +182,15 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
                     }
                 }
             }
+            $key = switch -CaseSensitive ($Symbol) { 'J' { 'green' } 'K' { 'red' } 'Q' { 'blue' } }
+            if ($key) {
+                $block.door.requiredKey = $key
+                $block.door.lockedOverlays = @{ green = 'f0'; blue = 'f1'; red = 'f2' }
+            }
             $block.floor = $room.floor
             $block.ceiling = $room.ceiling
+            # Without a ceiling, a wall above the door would stand out.
+            $block.walls = @($block.walls | Where-Object bottom -LT 512)
             $along = $Arms.Contains('e') -and $Arms.Contains('w')
             foreach ($wall in $block.walls) {
                 $wall.footprint = if ($along) { @{ minX = 0; maxX = 1; minZ = 0.45; maxZ = 0.55 } }
@@ -231,13 +259,13 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
 function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
-    $walls = '#PSwdDGM'
+    $walls = '#PSwdDGMOBbJKQ'
     $cells = @(foreach ($row in 0..15) {
         if ($Plan.rows[$row].Length -ne 16) { throw "Row $row of '$($Plan.id)' does not have 16 cells." }
         ,@(foreach ($column in 0..15) {
             $symbol = $Plan.rows[$row][$column].ToString()
             $arms = ''
-            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G') {
+            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q') {
                 foreach ($side in @('n', -1, 0), @('e', 0, 1), @('s', 1, 0), @('w', 0, -1)) {
                     $r = $row + $side[1]; $c = $column + $side[2]
                     if ($r -in 0..15 -and $c -in 0..15 -and $walls.Contains($Plan.rows[$r][$c])) { $arms += $side[0] }
@@ -280,6 +308,10 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
             scaleCells = $thickness; elevationCells = 1 - $thickness; collision = $false
             light = @{ color = $theme.lightColor ?? '#ECF4FF'; rangeCells = 3.0; intensity = $light[2] ?? 1.7; heightFraction = 0.0 }
         }
+    }) + @(foreach ($place in $Plan.lamps) {
+        $lamp = Copy-DemoValue $Factory.Lamp
+        $lamp.xCell, $lamp.yCell = $place
+        $lamp
     }) + @(foreach ($item in $Plan.models) {
         $asset = $item[0].Replace('{stop}', $Factory.Stop)
         $scale = $Factory.ModelScales[$asset]
@@ -360,6 +392,21 @@ function Add-StoryGuide($Level) {
     }
 }
 
+# The captive waits in the cell of the plan. The other levels show the same person once they are free.
+function Add-StoryCompanion($Level, $Captive, $Cell) {
+    $body = @{
+        name = 'mission_companion'; spriteSet = $Captive.spriteSet
+        xCell = $Level.playerStart.xCell; yCell = $Level.playerStart.yCell; facingDegrees = 0
+        visible = $true; chasePlayer = $false
+    }
+    foreach ($field in $Captive.body.Keys) { $body[$field] = $Captive.body[$field] }
+    if ($Cell) {
+        $body.name = 'mission_captive'
+        $body.xCell, $body.yCell, $body.facingDegrees = $Cell
+    }
+    $Level.spriteInstances = @($Level.spriteInstances) + $body
+}
+
 function Connect-StoryLifts($World, $Stops, $NewLayers) {
     foreach ($from in $Stops.Keys) {
         foreach ($to in $Stops.Keys) {
@@ -396,6 +443,31 @@ function Add-StoryTextures($World, $TextureKeys, $Textures, $Fixtures, $PropsDir
     }
 }
 
+# Adds the images and the furniture that only one building uses.
+function Add-StoryOutfit($World, $Factory, $Plan, $Fixtures, $PropsDirectory) {
+    $keys = $Factory.Keys
+    Add-StoryTextures $World $keys $Plan.textures $Fixtures $PropsDirectory
+    foreach ($id in $Plan.surfaces.Keys) {
+        $surface = $Plan.surfaces[$id]
+        $World.textures[$keys[$id]].surfaceMaterial = @{
+            normalTexture = $keys[$surface.normal ?? "$($surface.maps)-normal"]
+            armTexture = $keys[$surface.arm ?? "$($surface.maps)-arm"]
+            repeat = $surface.repeat
+        }
+    }
+    foreach ($name in $Plan.furniture.Keys) {
+        $mesh = Get-Content -LiteralPath (Join-Path $Fixtures "$($Plan.furniture[$name].id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
+        $images = $Plan.furniture[$name].images ?? 'office-furniture'
+        $mesh.texture = $keys[$images]
+        $mesh.material = @{
+            metallic = 1.0; roughness = 1.0
+            normalTexture = $keys["$images-normal"]; metallicRoughnessTexture = $keys["$images-material"]
+        }
+        if ($keys["$images-glow"]) { $mesh.material.emissiveTexture = $keys["$images-glow"] }
+        $World.modelAssets[$name] = $mesh
+    }
+}
+
 # Returns the worlds of the buildings by file name, in the order of the story.
 function Add-DemoStory {
     param(
@@ -408,6 +480,7 @@ function Add-DemoStory {
     $read = { param($name) Get-Content -LiteralPath (Join-Path $Fixtures $name) -Raw | ConvertFrom-Json -AsHashtable }
     $story = & $read 'story.json'
     $office = & $read 'story-office.json'
+    $prison = & $read 'story-prison.json'
 
     # Makes room for the textures of the story.
     Remove-UnusedStoryTextures $World @($TextureKeys.Values; '9e'; 'ea'; $story.themes.Values.Values)
@@ -447,6 +520,7 @@ function Add-DemoStory {
 
     $factory = Get-StoryBlockFactory $World $story $TextureKeys (Get-FreeDemoBlocks $World)
     $factory.SkyMask = ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
+    $factory.Lamp = $World.layers.models | Where-Object asset -EQ 'Street lamp' | Select-Object -First 1
     $factory.Sprites = @{}
     $factory.ModelScales = @{}
     foreach ($level in $World.layers) {
@@ -479,8 +553,12 @@ function Add-DemoStory {
     # Every building starts from the facility as it was before the story.
     $headquarters = Copy-DemoValue $World
 
-    foreach ($id in $office.themes.Keys) { $story.themes[$id] = $office.themes[$id] }
-    foreach ($name in $office.furniture.Keys) { $factory.ModelScales[$name] = $office.furniture[$name].scaleCells }
+    $penitentiary = Copy-DemoValue $World
+
+    foreach ($plan in $office, $prison) {
+        foreach ($id in $plan.themes.Keys) { $story.themes[$id] = $plan.themes[$id] }
+        foreach ($name in $plan.furniture.Keys) { $factory.ModelScales[$name] = $plan.furniture[$name].scaleCells }
+    }
 
     # Nobody arrives here by train, so the tunnel does not move.
     $still = $TextureKeys.Keys | Where-Object { $_ -notmatch '^maglev-(tunnel-|ahead-\d)[1-7]$' }
@@ -488,39 +566,35 @@ function Add-DemoStory {
         $still | ForEach-Object { $TextureKeys[$_] }; $story.themes.Values.Values; $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
         ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
     )
-    Add-StoryTextures $headquarters $TextureKeys $office.textures $Fixtures $PropsDirectory
-    foreach ($id in $office.surfaces.Keys) {
-        $surface = $office.surfaces[$id]
-        $headquarters.textures[$TextureKeys[$id]].surfaceMaterial = @{
-            normalTexture = $TextureKeys["$($surface.maps)-normal"]
-            armTexture = $TextureKeys["$($surface.maps)-arm"]
-            repeat = $surface.repeat
-        }
-    }
+    Add-StoryOutfit $headquarters $factory $office $Fixtures $PropsDirectory
     foreach ($frame in 0..7) {
         $headquarters.textures[$TextureKeys["office-door-$frame"]].surfaceMaterial = @{
             normalTexture = $TextureKeys['office-door-normal']; armTexture = $TextureKeys['office-door-arm']; repeat = 1
         }
     }
-    foreach ($name in $office.furniture.Keys) {
-        $mesh = & $read "$($office.furniture[$name].id).mesh.json"
-        $images = $office.furniture[$name].images ?? 'office-furniture'
-        $mesh.texture = $TextureKeys[$images]
-        $mesh.material = @{
-            metallic = 1.0; roughness = 1.0
-            normalTexture = $TextureKeys["$images-normal"]; metallicRoughnessTexture = $TextureKeys["$images-material"]
-        }
-        if ($TextureKeys["$images-glow"]) { $mesh.material.emissiveTexture = $TextureKeys["$images-glow"] }
-        $headquarters.modelAssets[$name] = $mesh
-    }
     $headquarters.spriteModels.item_flashlight = @{ asset = 'Flashlight'; scale = 1.0 }
     $headquarters.spriteSets += 'sprites/items/item_flashlight/item_flashlight.sprite.json'
+
+    Add-StoryOutfit $penitentiary $factory $prison $Fixtures $PropsDirectory
+    $captive = $prison.captive
+    $person = & $read "$($captive.id).mesh.json"
+    $person.texture = $TextureKeys[$captive.id]
+    $person.material = @{
+        metallic = 1.0; roughness = 1.0
+        normalTexture = $TextureKeys["$($captive.id)-normal"]; metallicRoughnessTexture = $TextureKeys["$($captive.id)-material"]
+    }
+    $penitentiary.modelAssets[$captive.asset] = $person
+    $penitentiary.spriteModels[$captive.spriteSet] = @{
+        asset = $captive.asset; scale = $captive.scale; yawDegrees = -90; rig = & $read "$($captive.id).rig.json"
+    }
+    $penitentiary.spriteSets += "sprites/$($captive.spriteSet)/$($captive.spriteSet).sprite.json"
 
     return [ordered]@{
         'office.world.json' = New-StoryBuilding $headquarters $story $factory $office
         'annex.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.annex
         'research.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.research
         'archives.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.archives
+        'prison.world.json' = New-StoryBuilding $penitentiary $story $factory $prison
     }
 }
 
@@ -584,6 +658,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     Add-StoryNodes $Factory $station $Plan.stationNodes
     Add-StoryPortals $Factory $station @($Plan.stationPortals | Where-Object { $_ })
     Add-StoryGuide $station
+    if ($Plan.captive) { Add-StoryCompanion $station $Plan.captive }
     $stops = [ordered]@{ $station.id = Get-StoryStop $station }
     $World.layers += $station
     foreach ($floor in @($Plan.keep) + @($Plan.floors) | Where-Object { $_ }) {
@@ -591,6 +666,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
         Add-StoryActors $Factory $level $floor.actors
         Add-StoryNodes $Factory $level $floor.nodes
         Add-StoryPortals $Factory $level @($floor.portals | Where-Object { $_ })
+        if ($Plan.captive) { Add-StoryCompanion $level $Plan.captive $floor.captive }
         if (!$floors.Contains($floor.id)) { Add-StoryGuide $level }
         if ($floor.nodeLight) {
             # The origin lights up its hall.
@@ -618,6 +694,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
             $roof.playerStart = $roofArrival
             Add-StoryActors $Factory $roof $Plan.roof.actors
             Add-StoryGuide $roof
+            if ($Plan.captive) { Add-StoryCompanion $roof $Plan.captive }
         }
         $stops[$roof.id] = @{ trigger = $roofStop.trigger; arrival = $roofArrival }
         $World.layers += $roof

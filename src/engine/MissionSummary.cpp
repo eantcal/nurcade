@@ -22,6 +22,7 @@ constexpr int kEnemyPoints = 500;
 constexpr int kItemPoints = 100;
 constexpr int kPropPenalty = 150;
 constexpr int kNodePoints = 250;
+constexpr int kRescuePoints = 2000;
 constexpr int kSectorPoints = 200;
 constexpr int kParSeconds = 1800;
 constexpr int kPointsPerSecond = 5;
@@ -98,9 +99,10 @@ void MissionSummary::begin(const GameCompletionStats& stats, double seconds, std
     m_stats = stats;
     m_seconds = seconds;
     m_timeBonus = std::max(0, kParSeconds - static_cast<int>(std::floor(seconds))) * kPointsPerSecond;
-    // Only worlds with nodes ask to be explored.
-    const auto exploration = stats.totalNodes > 0
-        ? stats.destroyedNodes * kNodePoints + stats.exploredSectors * kSectorPoints : 0;
+    // Only worlds with nodes or a captive ask to be explored.
+    const auto exploration = (stats.totalNodes > 0 ? stats.destroyedNodes * kNodePoints : 0)
+        + (stats.totalNodes > 0 || stats.totalCaptives > 0 ? stats.exploredSectors * kSectorPoints : 0)
+        + stats.freedCaptives * kRescuePoints;
     m_totalScore = chapter.previousScore + std::max(0, kMissionPoints + stats.killedEnemies * kEnemyPoints
         + stats.acquiredItems * kItemPoints + exploration + m_timeBonus - stats.destroyedProps * kPropPenalty);
     m_chapter = std::move(chapter);
@@ -190,8 +192,9 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
     }
     const auto width = std::min(680, viewport.width() - 40);
     const bool nodes = m_stats.totalNodes > 0;
+    const bool rescue = m_stats.totalCaptives > 0;
     const bool last = m_chapter.next.empty();
-    const auto wanted = (counting() ? 430 : last ? 650 : 360) + (nodes ? 56 : 0) + (m_chapter.previousScore > 0 ? 28 : 0);
+    const auto wanted = (counting() ? 430 : last ? 650 : 360) + (nodes || rescue ? 28 : 0) + (nodes ? 28 : 0) + (rescue ? 28 : 0) + (m_chapter.previousScore > 0 ? 28 : 0);
     const auto height = std::min(wanted, viewport.height() - 30);
     const auto left = viewport.left + (viewport.width() - width) / 2;
     const auto top = viewport.top + (viewport.height() - height) / 2;
@@ -214,6 +217,12 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
     if (nodes) {
         line("ALIEN NODES          " + count(m_stats.destroyedNodes, m_stats.totalNodes)
             + "   +" + std::to_string(m_stats.destroyedNodes * kNodePoints));
+    }
+    if (rescue) {
+        line("PRISONERS RESCUED    " + count(m_stats.freedCaptives, m_stats.totalCaptives)
+            + "   +" + std::to_string(m_stats.freedCaptives * kRescuePoints));
+    }
+    if (nodes || rescue) {
         line("SECTORS EXPLORED     " + count(m_stats.exploredSectors, m_stats.totalSectors)
             + "   +" + std::to_string(m_stats.exploredSectors * kSectorPoints));
     }

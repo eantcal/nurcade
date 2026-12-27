@@ -5,6 +5,7 @@
 
 #include "Player.h"
 #include "RenderSceneView.h"
+#include "Voice.h"
 
 #include <nlohmann/json_fwd.hpp>
 
@@ -45,7 +46,7 @@ public:
         double end = 0.0;
         std::string speaker;
         std::string text;
-        bool voice = false; // Read aloud where the player has a voice.
+        std::optional<Voice> voice; // Read aloud where the player has voices.
     };
     const Line* line() const noexcept; // Now, or null.
     const Line* startedLine() const noexcept; // The line that began in the latest advance(), or null.

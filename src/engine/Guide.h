@@ -39,6 +39,7 @@ struct GuideScene {
     const std::string& layer;
     bool canProject = true; // The renderer draws holograms.
     bool talking = false; // Somebody is speaking. Tips can wait.
+    bool listening = false; // New instructions wait too.
 };
 
 // The robot that leads the player to the next objective and projects the floor map.

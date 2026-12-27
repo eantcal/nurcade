@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <set>
 
 namespace {
 constexpr Cell kEmpty = 0x0000000000ULL;
@@ -285,7 +286,7 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
     const std::filesystem::path directory = NURCADE_STORY_DIR;
     const std::string first = "office.world.json";
     std::vector<std::string> buildings;
-    for (auto file = first; !file.empty() && buildings.size() < 6;) {
+    for (auto file = first; !file.empty() && buildings.size() < 7;) {
         SCOPED_TRACE(file);
         buildings.push_back(file);
         std::ifstream stream(directory / file);
@@ -305,7 +306,7 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
         struct Target {
             std::string layer;
             WorldMap::Point2d place;
-            std::string key; // Empty for an alien node.
+            std::string key; // Empty for an alien node or a captive.
         };
         std::vector<Target> targets;
         std::map<std::string, WorldMap> maps;
@@ -315,7 +316,7 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
             for (const auto& sprite : layer.at("spriteInstances")) {
                 const auto set = sprite.at("spriteSet").get<std::string>();
                 const bool key = set.starts_with("item_key_");
-                if (key || set == "alien_node") {
+                if (key || set == "alien_node" || sprite.at("name") == "mission_captive") {
                     targets.push_back({ id, { sprite.at("xCell").get<double>(), sprite.at("yCell").get<double>() },
                         key ? set.substr(9) : "" });
                 }
@@ -360,12 +361,12 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
         EXPECT_EQ(file.empty() ? "level_roof" : "level_station", world.at("gameGoal").at("layer"));
     }
     EXPECT_EQ((std::vector<std::string>{ "office.world.json", "annex.world.json",
-        "research.world.json", "archives.world.json" }), buildings);
+        "research.world.json", "archives.world.json", "prison.world.json" }), buildings);
 }
 
 TEST(ActorSystemTests, ThePilotSitsInTheCockpitOfTheDropship)
 {
-    for (const auto* file : { "office.world.json", "archives.world.json" }) {
+    for (const auto* file : { "office.world.json", "prison.world.json" }) {
         SCOPED_TRACE(file);
         const auto world = std::filesystem::path(NURCADE_STORY_DIR) / file;
         WorldMap map;
@@ -397,13 +398,48 @@ TEST(ActorSystemTests, ThePilotSitsInTheCockpitOfTheDropship)
     }
 }
 
+TEST(ActorSystemTests, TheCaptiveWaitsBehindThreeGatesInARow)
+{
+    const std::string file = NURCADE_STORY_DIR "/prison.world.json";
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(file, map, "level_isolation").success);
+    const auto loaded = SceneLoader{}.loadFromFile(file, "level_isolation");
+    const auto& sprites = loaded.scene.spriteInstances;
+    const auto captive = std::find_if(sprites.begin(), sprites.end(),
+        [](const auto& sprite) { return sprite.name == "mission_captive"; });
+    ASSERT_NE(sprites.end(), captive);
+    EXPECT_FALSE(captive->chasePlayer);
+    const double cell = map.getCellDx();
+    const WorldMap::Point2d lift{ 2.5 * cell, 14.5 * cell }, cage{ captive->xCell * cell, captive->yCell * cell };
+    const auto open = [&](std::set<std::string> keys) {
+        map.setDoorKeyring({ keys.begin(), keys.end() });
+        return !guideRoute(map, lift, cage).empty();
+    };
+    EXPECT_FALSE(open({}));
+    EXPECT_FALSE(open({ "red", "blue" }));
+    EXPECT_FALSE(open({ "green", "blue" }));
+    EXPECT_FALSE(open({ "green", "red" }));
+    EXPECT_TRUE(open({ "green", "red", "blue" }));
+
+    // The view passes between the bars, the shots do not.
+    const WorldMap::Point2d outside{ 11.5 * cell, 6.5 * cell }, inside{ 13.5 * cell, 6.5 * cell };
+    EXPECT_FALSE(map.blocksLineOfSight(outside, inside));
+    EXPECT_TRUE(map.blocksAttack(outside, inside));
+
+    const auto doctor = map.spriteModel("scientist");
+    ASSERT_TRUE(doctor && doctor->mesh && doctor->rig);
+    EXPECT_TRUE(doctor->rig->clips.contains("idle"));
+    EXPECT_TRUE(doctor->rig->clips.contains("walk"));
+}
+
 TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
 {
-    for (const auto* building : { "office", "annex", "research", "archives" }) {
+    for (const auto* building : { "office", "annex", "research", "archives", "prison" }) {
         const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
         std::ifstream stream(file);
         const auto world = nlohmann::json::parse(stream);
         const bool first = building == std::string("office");
+        const bool human = first || building == std::string("prison"); // The aliens do not come here.
         int soldiers = 0, androids = 0;
         for (const auto& layer : world.at("layers")) {
             const auto id = layer.at("id").get<std::string>();
@@ -436,7 +472,7 @@ TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
                 EXPECT_EQ(alien || passage, !sprite.portal.empty()) << sprite.name;
                 soldiers += sprite.spriteSet == "rifleman" || sprite.spriteSet == "argine07";
                 androids += sprite.spriteSet == "cyborg_guard" || sprite.spriteSet == "hover_sentinel";
-                if (first) {
+                if (human) {
                     EXPECT_FALSE(alien || passage || sprite.spriteSet == "soldier") << sprite.name;
                 }
                 if (sprite.portal.empty()) {
@@ -451,11 +487,11 @@ TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
                 EXPECT_LT(std::hypot(node.first - place.first, node.second - place.second), 1.3 * cell);
             }
             for (const auto& [name, place] : nodes) {
-                EXPECT_EQ(first ? 0 : 1, passages[name]) << name;
-                EXPECT_EQ(first, arrivals[name] == 0) << name;
+                EXPECT_EQ(human ? 0 : 1, passages[name]) << name;
+                EXPECT_EQ(human, arrivals[name] == 0) << name;
             }
         }
-        if (first) {
+        if (human) {
             EXPECT_GE(soldiers, 10);
             EXPECT_GE(androids, 4);
         }
@@ -528,7 +564,9 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
     using Stop = std::pair<const char*, const char*>;
     for (const auto& [building, layer] : { Stop{ "office", "level_roof" }, Stop{ "research", "level_1" },
              Stop{ "research", "level_0" }, Stop{ "archives", "level_5" }, Stop{ "archives", "level_4" },
-             Stop{ "archives", "level_2" }, Stop{ "archives", "level_final" } }) {
+             Stop{ "archives", "level_2" }, Stop{ "archives", "level_final" },
+             Stop{ "prison", "level_cells" }, Stop{ "prison", "level_guards" }, Stop{ "prison", "level_yard" },
+             Stop{ "prison", "level_isolation" } }) {
         SCOPED_TRACE(layer);
         const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
         WorldMap map;
@@ -542,9 +580,10 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
             lift = {3.5 * cell, 12.5 * cell};
             goal = {10.73 * cell, 7.25 * cell}; // On board the dropship.
         }
-        if (world.activeLayerId == "level_0" || world.activeLayerId == "level_4") map.setDoorKeyring({"green"});
-        if (world.activeLayerId == "level_2") map.setDoorKeyring({"green", "red"});
-        if (world.activeLayerId == "level_final") map.setDoorKeyring({"green", "red", "blue"});
+        if (world.activeLayerId == "level_0" || world.activeLayerId == "level_4"
+            || world.activeLayerId == "level_guards") map.setDoorKeyring({"green"});
+        if (world.activeLayerId == "level_2" || world.activeLayerId == "level_yard") map.setDoorKeyring({"green", "red"});
+        if (world.activeLayerId == "level_final" || world.activeLayerId == "level_isolation") map.setDoorKeyring({"green", "red", "blue"});
         int guides = 0, guards = 0;
         for (const auto& item : loaded.scene.spriteInstances) {
             if (item.name == "mission_guide") {
@@ -567,7 +606,7 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
                     {item.xCell * cell, item.yCell * cell}, item.collisionRadiusCells * cell));
             }
             EXPECT_FALSE(world.activeLayerId == "level_roof" && item.spriteSet.starts_with("item_weapon_"));
-            if (item.spriteSet.starts_with("item_key_")) {
+            if (item.spriteSet.starts_with("item_key_") || item.name == "mission_captive") {
                 goal = {item.xCell * cell, item.yCell * cell};
             }
         }

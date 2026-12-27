@@ -390,7 +390,7 @@
     "name": "demo - Archives",
     "stop": 4,
     "backgroundMusic": { "file": "audio/tension_vaults.ogg", "enabled": true, "loop": true, "volumePercent": 38 },
-    "goal": { "layer": "level_roof", "row": 7, "column": 9 },
+    "goal": { "layer": "level_station", "row": 4, "rows": 8, "column": 10 },
     "mission": {
       "title": "THE BLUE VAULT",
       "briefing": [
@@ -400,16 +400,16 @@
         "- Find the green key in the Forbidden Archives and the red key in the Legal Office.",
         "- Take the blue key from the Library and open the vault.",
         "- Destroy the remaining nodes and the heart of the network.",
-        "- Reach the rooftop for extraction.",
-        "",
-        "The dropship will not take off until I confirm that the threat is neutralized.",
+        "- Take the maglev to the last stop once the archives are clear.",
         "",
         "If you fall, you start again from the train."
       ],
       "nodeSpriteSet": "alien_node",
-      "exitName": "Extraction",
-      "exitObjective": "Board the dropship",
-      "completionTitle": "MISSION COMPLETE",
+      "exitName": "Maglev",
+      "exitObjective": "Board the maglev",
+      "completionTitle": "ARCHIVES SECURED",
+      "nextWorld": "prison.world.json",
+      "nextWorldPrompt": "TAKE THE MAGLEV TO THE PRISON",
       "firstWorld": "office.world.json",
       "restartOnDeath": true
     },
@@ -434,13 +434,6 @@
         "id": "level_final", "requiredKey": "blue", "nodes": [[11.5, 2.5, 0.95, 420]], "nodeLight": true,
         "portals": [{ "place": [12.17, 3.17, 90] }]
       }
-    ],
-    "roof": {
-      "name": "Archives Rooftop",
-      "actors": [
-        ["rifleman", 12.5, 4.5, 180],
-        ["rifleman", 10.5, 11.2, 270]
-      ]
-    }
+    ]
   }
 }
