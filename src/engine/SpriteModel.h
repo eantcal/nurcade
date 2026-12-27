@@ -67,6 +67,7 @@ struct SpriteModelRig {
     std::unordered_map<std::string, Clip> clips;
     std::optional<Joint> torso;
     std::optional<Joint> head;
+    std::vector<std::size_t> weapon; // Bones that disappear when the player takes the weapon from the body.
     bool machine = false; // Damage leaves soot instead of blood.
     std::vector<float> occlusion; // Ambient light that reaches each vertex, or empty.
 
@@ -180,7 +181,7 @@ struct SpriteModel {
     std::vector<SpriteModelFragment> fragments;
     std::unordered_map<std::string, std::vector<std::shared_ptr<const WorldModelMesh>>> animations;
     std::vector<SpriteModelWalkSound> walkSounds;
-    // Variants to choose from for "voice", "alert", "attack", "hurt", and "death".
+    // Variants to choose from for "voice", "alert", "attack", "hurt", "death", and "open", for a portal.
     std::unordered_map<std::string, std::vector<SpriteModelSound>> sounds;
     std::optional<SpriteModelRig> rig; // Deforms the main mesh and replaces the pose lists.
     std::optional<SpriteModelHover> hover;

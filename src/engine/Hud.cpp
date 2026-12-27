@@ -123,10 +123,10 @@ void drawLiftMarker(HudCanvas& canvas, const HudRect& cell)
 }
 
 // A cross for first aid, a triangle for weapons and a diamond for keys.
-void drawSupply(HudCanvas& canvas, const RuntimeSpriteInfo& info, HudPoint at, bool showSupplies)
+void drawSupply(HudCanvas& canvas, const Combat& combat, const RuntimeSpriteInfo& info, HudPoint at, bool showSupplies)
 {
     const bool health = showSupplies && isMedikitPickup(info);
-    const bool weapon = showSupplies && !info.pickupWeapon.empty();
+    const bool weapon = showSupplies && combat.offersWeapon(info);
     if (!health && !weapon && !isKeyPickup(info)) {
         return;
     }
@@ -316,7 +316,7 @@ void drawMinimap(HudCanvas& canvas, int left, int top, int size, const MinimapVi
         for (const auto& info : view.combat.props) {
             const auto* sprite = view.sprites.get(info.spriteIndex);
             if (!info.consumed && sprite && sprite->visible) {
-                drawSupply(canvas, info, place(sprite->x, sprite->y), view.kit.mapShowsSupplies);
+                drawSupply(canvas, view.combat, info, place(sprite->x, sprite->y), view.kit.mapShowsSupplies);
             }
         }
     }

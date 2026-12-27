@@ -34,7 +34,7 @@
     "screenHeightFraction": 0.48
   },
   "unarmedWeapon": {
-    "file": "weapons/fist/fist.weapon.json",
+    "file": "weapons/combat_knife/combat_knife.weapon.json",
     "visible": true,
     "unlocked": true,
     "screenHeightFraction": 0.62

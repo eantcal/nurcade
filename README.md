@@ -51,7 +51,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 - **Guide robot** — a flying robot leads the way to the next objective, speaks its directions and projects the floor map as a hologram (Windows).
 - **Sprites** — Doom-style eight-direction billboards with multi-frame animation clips (idle / walk / attack / death) and per-distance LOD (mip-map) selection.
 - **Actor AI** — sprites can patrol, detect, chase, return home, and attack; enemies have health, melee or ranged (burst-fire) attacks, and death animations. Weapon fire makes *noise* that temporarily widens nearby enemies' alert radius.
-- **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys. Until you find a weapon you fight with your fists: a punch is weak and needs contact, but no other enemy hears it.
+- **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys. Until you find a weapon you fight with a combat knife. It needs contact, but no other enemy hears it. When a weapon has no ammunition left, another loaded one replaces it, or the knife if there is none. An ammo box brings the empty weapon back. The bodies of some enemies give up their weapon: the two guards on the first rooftop carry the submachine gun.
 - **Pickups** — medikits (health), ammo boxes, key cards (open locked doors), and a computer that unlocks the minimap, plus decorative props.
 - **Interactive doors** — door blocks open on approach (optionally gated by a required key), animate through texture frames, play a sound, and auto-close.
 - **HUD** — an unlockable minimap with a player marker and compass heading, player status (health / weapon / ammo), and an event log for pickups and events.
@@ -69,7 +69,8 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `PgUp` / `PgDn` | Look up / down (horizon slope) |
 | `Home` / `End` | Shift the projection center (look far up / down) |
 | `1`–`9` | Select weapon by slot |
-| `Space` | Fire the active weapon, or punch when unarmed |
+| `0` | Draw the knife |
+| `Space` | Fire the active weapon, or stab with the knife |
 | `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
 | `Tab` | Show or hide the mission status (coastal demo) |
@@ -93,14 +94,14 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 ### The mission
 
-The coastal demo tells a story in four buildings, **The Breach**. Aliens have taken over a company on the coast and planted biological nodes on its floors.
+The coastal demo tells a story in four buildings, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
 
-1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. Find the green key in the personnel office, because the boardroom and the server room are behind it.
-2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures came in.
+1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. You land with a combat knife: the two guards on the rooftop carry the first rifles. No alien has come this far, because the nodes here are still dormant. Find the green key in the personnel office, because the boardroom and the server room are behind it.
+2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures come in. From here on you meet berserk soldiers too, and the nodes are awake.
 3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
 4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and board the dropship on the rooftop.
 
-The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero.
+The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero.
 
 There are no lives to count and no recovery stations. If you die, you start the building again from its entrance. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 

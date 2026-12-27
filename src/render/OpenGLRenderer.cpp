@@ -1956,7 +1956,7 @@ struct OpenGLRenderer::Impl {
     static std::array<float, 16> placeModel(const WorldMap& map, const Sprite& sprite)
     {
         const auto& model = *sprite.model;
-        const auto size = static_cast<float>(sprite.scale) * model.scale;
+        const auto size = static_cast<float>(sprite.scale * sprite.growth) * model.scale;
         const auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
         const auto c = std::cos(yaw) * size;
         const auto s = std::sin(yaw) * size;
@@ -1985,7 +1985,7 @@ struct OpenGLRenderer::Impl {
         std::vector<BodyPose> poses;
         bool drawn = false;
         for (const auto& sprite : scene.sprites) {
-            if (!sprite.visible || sprite.scale <= 0.0 || !sprite.model) {
+            if (!sprite.visible || sprite.scale * sprite.growth <= 0.0 || !sprite.model) {
                 continue;
             }
             const auto& model = *sprite.model;

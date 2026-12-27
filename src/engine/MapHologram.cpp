@@ -139,7 +139,7 @@ void drawActorsAndSupplies(Painter& paint, const MinimapView& view, auto&& place
             paint.line({ x - 5, y }, { x + 5, y }, 4, hudRgb(64, 255, 126), 1);
             paint.line({ x, y - 5 }, { x, y + 5 }, 4, hudRgb(64, 255, 126), 1);
         }
-        else if (view.kit.mapShowsSupplies && !info.pickupWeapon.empty()) {
+        else if (view.kit.mapShowsSupplies && view.combat.offersWeapon(info)) {
             paint.polygon(std::array<Point, 3>{{ { x, y - 8 }, { x + 7, y + 5 }, { x - 7, y + 5 } }},
                 hudRgb(225, 250, 255), 1);
         }

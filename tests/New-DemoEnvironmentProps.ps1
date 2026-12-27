@@ -96,6 +96,7 @@ $riggedEnemies = [ordered]@{
     guide_robot = 'guide-robot'
     hover_sentinel = 'sentinel'
     argine07 = 'argine07'
+    rifleman = 'rifleman'
 }
 foreach ($spriteSet in $riggedEnemies.Keys) {
     $id = $riggedEnemies[$spriteSet]
@@ -252,6 +253,13 @@ $argine.sounds = @{
     attack = @(, @{ file = 'effects/enemies/argine07/rifle.wav'; volume = 75 })
 }
 $world.spriteSets += 'sprites/argine07/argine07.sprite.json'
+$rifleman = $world.spriteModels.rifleman
+$rifleman.walkSounds = $world.spriteModels.soldier.walkSounds
+$rifleman.sounds = @{
+    hurt = $world.spriteModels.soldier.sounds.hurt
+    death = $world.spriteModels.soldier.sounds.death
+}
+$world.spriteSets += 'sprites/rifleman/rifleman.sprite.json'
 
 $world.spriteModels.cyborg_guard = @{
     asset = 'Cyborg guard'
@@ -566,19 +574,25 @@ if ($LandingIntro) {
     $roof.playerStart = $landing.playerStart
     # The companion has its own movement controller, not an enemy patrol.
     $allSprites = $world.layers | ForEach-Object { $_.spriteInstances }
-    $pistol = ($allSprites | Where-Object spriteSet -eq 'item_weapon_pistol' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
-    $pistol.name = 'shuttle_pistol'
-    $pistol.xCell = 10.73
-    $pistol.yCell = 7.25
     $pilot = @{ name = 'dropship_pilot'; spriteSet = 'cyborg_pilot'; visible = $true; chasePlayer = $false; passThroughWalls = $true }
     foreach ($field in $landing.pilot.Keys) { $pilot[$field] = $landing.pilot[$field] }
-    $roof.spriteInstances = @($roof.spriteInstances | Where-Object { $_ }) + @($pistol, $pilot)
+    $roof.spriteInstances = @($roof.spriteInstances | Where-Object { $_ }) + $pilot
     foreach ($spawn in @(@(12.75, 4.75), @(7.5, 11.25))) {
-        $enemy = ($allSprites | Where-Object spriteSet -eq 'sheet_brute' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
+        # The guards carry the rifle that the player takes from their bodies.
+        $enemy = ($allSprites | Where-Object spriteSet -eq 'soldier' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
         $enemy.name = "roof_guard_$($roof.spriteInstances.Count)"
         $enemy.xCell, $enemy.yCell = $spawn
         $enemy.patrolCircuit = $false
         $enemy.detectionRadiusCells = 3.5
+        $enemy.spriteSet = 'rifleman'
+        $enemy.maxHealth = $enemy.health = 70
+        $enemy.rangedAttack = $true
+        $enemy.attackRangeCells = 5
+        $enemy.attackDamage = 8
+        $enemy.attackCooldownSeconds = 0.4
+        $enemy.attackBurstShots = 3
+        $enemy.attackBurstPauseSeconds = 1.8
+        $enemy.pickupWeapon = 'weapons/submachine_gun/submachine_gun.weapon.json'
         $roof.spriteInstances += $enemy
     }
     foreach ($level in $world.layers) {

@@ -2,6 +2,7 @@
   "textures": {
     "alien-node": "Alien node",
     "alien-node-glow": "Alien node glow",
+    "time-rift": "Passage in time",
     "maglev-wall": "Maglev carriage wall",
     "maglev-hull": "Maglev carriage hull",
     "maglev-floor": "Maglev carriage floor",
@@ -163,11 +164,11 @@
     "mission": {
       "title": "THE BREACH",
       "briefing": [
-        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom. This is where the creatures came in.",
+        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom. This is where the creatures come in: here the nodes are awake, and each one opens a passage in time.",
         "",
         "Your objectives:",
         "- Find the blue key in the Security Block.",
-        "- Destroy the nodes, down to the hall of the Breach.",
+        "- Destroy the nodes, down to the hall of the Breach. A passage closes together with its node.",
         "- Take the maglev to the research building once the annex is clear.",
         "",
         "If you fall, you start again from the train."
@@ -183,6 +184,7 @@
     },
 
     "stationNodes": [[1.8, 1.7]],
+    "stationPortals": [{ "place": [2.75, 1.7, 90], "arrivals": ["sheet_brute"] }],
     "stationActors": [
       ["soldier", 4.5, 2.5, 90],
       ["cyborg_guard", 6.5, 5.5, 90],
@@ -219,9 +221,11 @@
         ],
         "lights": [[2.5, 2.6], [7.5, 2.6], [12.6, 2.6], [5.0, 7.0], [11.0, 7.0], [4.2, 11.4]],
         "nodes": [[8.6, 1.7], [13.5, 13.4]],
+        "portals": [
+          { "place": [9.55, 1.7, 90], "arrivals": ["missile_brute"] },
+          { "place": [12.83, 14.07, 180], "arrivals": ["sheet_brute"] }
+        ],
         "actors": [
-          ["missile_brute", 2.5, 2.4, 0],
-          ["sheet_brute", 6.5, 6.6, 180],
           ["soldier", 12.5, 2.5, 180],
           ["cyborg_guard", 13.5, 10.0, 90],
           ["item_computer", 9.6, 13.4, 0],
@@ -268,6 +272,7 @@
         ],
         "lights": [[3.5, 3.4], [11.4, 3.4], [4.4, 8.9], [8.0, 8.9], [12.6, 8.9], [8.4, 12.9]],
         "nodes": [[13.4, 1.8]],
+        "portals": [{ "place": [14.35, 1.8, 90], "arrivals": ["sheet_brute"] }],
         "actors": [
           ["soldier", 3.5, 3.5, 90],
           ["soldier", 10.5, 4.5, 180],
@@ -320,11 +325,10 @@
         ],
         "lights": [[2.9, 13.4], [4.0, 10.4], [12.0, 10.4], [8.0, 2.4]],
         "nodes": [[8.0, 6.6, 0.95, 420]],
+        "portals": [{ "place": [8.0, 7.7, 90], "arrivals": ["sheet_brute", "missile_brute"] }],
         "nodeLight": true,
         "actors": [
           ["hover_sentinel", 8.0, 3.4, 90],
-          ["missile_brute", 3.5, 6.5, 0],
-          ["sheet_brute", 12.5, 8.5, 180],
           ["item_medikit", 4.4, 13.4, 0],
           ["item_ammo_box", 1.6, 7.4, 0],
           ["item_ammo_box", 14.4, 6.6, 0],
@@ -371,10 +375,13 @@
       ["argine07", 3.5, 6.5, 90]
     ],
     "keep": [
-      { "id": "level_1", "nodes": [[5.5, 10.5]] },
-      { "id": "level_0", "nodes": [[14.35, 1.65]] },
-      { "id": "level_3", "nodes": [[4.5, 10.5]] },
-      { "id": "level_service", "requiredKey": "red", "nodes": [[11.5, 6.4]] }
+      { "id": "level_1", "nodes": [[5.5, 10.5]], "portals": [{ "place": [6.45, 10.5, 90] }] },
+      { "id": "level_0", "nodes": [[14.35, 1.65]], "portals": [{ "place": [15.02, 2.32, 90] }] },
+      { "id": "level_3", "nodes": [[4.5, 10.5]], "portals": [{ "place": [5.45, 10.5, 90] }] },
+      {
+        "id": "level_service", "requiredKey": "red", "nodes": [[11.5, 6.4]],
+        "portals": [{ "place": [12.45, 6.4, 90], "arrivals": ["sheet_brute"] }]
+      }
     ]
   },
   "archives": {
@@ -404,23 +411,32 @@
       "restartOnDeath": true
     },
     "stationActors": [
-      ["missile_brute", 4.5, 2.5, 90],
+      ["soldier", 4.5, 2.5, 90],
       ["argine07", 6.5, 5.5, 90],
       ["item_weapon_pistol", 7.4, 9.5, 0],
       ["item_medikit", 1.6, 11.4, 0],
       ["item_ammo_box", 7.4, 1.6, 0]
     ],
     "keep": [
-      { "id": "level_5", "nodes": [[6.5, 11.6]], "actors": [["item_key_green", 12.5, 10.5, 0]] },
-      { "id": "level_4", "nodes": [[5.4, 10.6]], "actors": [["item_key_red", 13.5, 12.5, 0]] },
-      { "id": "level_2", "nodes": [[8.5, 11.5]] },
-      { "id": "level_final", "requiredKey": "blue", "nodes": [[11.5, 2.5, 0.95, 420]], "nodeLight": true }
+      {
+        "id": "level_5", "nodes": [[6.5, 11.6]], "portals": [{ "place": [7.45, 11.6, 45] }],
+        "actors": [["item_key_green", 12.5, 10.5, 0]]
+      },
+      {
+        "id": "level_4", "nodes": [[5.4, 10.6]], "portals": [{ "place": [6.35, 10.6, 90] }],
+        "actors": [["item_key_red", 13.5, 12.5, 0]]
+      },
+      { "id": "level_2", "nodes": [[8.5, 11.5]], "portals": [{ "place": [9.45, 11.5, 45] }] },
+      {
+        "id": "level_final", "requiredKey": "blue", "nodes": [[11.5, 2.5, 0.95, 420]], "nodeLight": true,
+        "portals": [{ "place": [12.17, 3.17, 90] }]
+      }
     ],
     "roof": {
       "name": "Archives Rooftop",
       "actors": [
-        ["sheet_brute", 12.5, 4.5, 180],
-        ["missile_brute", 10.5, 11.2, 270]
+        ["rifleman", 12.5, 4.5, 180],
+        ["rifleman", 10.5, 11.2, 270]
       ]
     }
   }

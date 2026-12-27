@@ -103,12 +103,11 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         return WorldMap::Point2d{ (col + 0.5) * cell, (row + 0.5) * cell };
     };
     for (const auto& item : scene.combat.props) {
-        if (item.name == "shuttle_pistol" && !item.consumed) {
-            const auto* pistol = scene.sprites.get(item.spriteIndex);
-            if (pistol && pistol->visible) {
-                return Target{ { pistol->x, pistol->y }, "Pick up the pistol",
-                    "Walk over the pistol to pick it up.", true };
-            }
+        const auto* body = item.carrier && !scene.arsenal.armed() && scene.combat.offersWeapon(item)
+            ? scene.sprites.get(item.spriteIndex) : nullptr;
+        if (body) {
+            return Target{ { body->x, body->y }, "Take the weapon",
+                "Walk over the body to take the weapon.", true };
         }
     }
 
@@ -119,17 +118,21 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
             return std::hypot(sprite.x - here.first, sprite.y - here.second);
         };
         const Sprite* nearest = nullptr;
+        bool passage = false;
         for (const auto& item : scene.combat.props) {
             const auto* node = !item.consumed && item.spriteSet == scene.mission.plan().nodeSpriteSet
                 ? scene.sprites.get(item.spriteIndex) : nullptr;
             if (node && (!nearest || distance(*node) < distance(*nearest))) {
                 nearest = node;
+                passage = scene.combat.ledger.openPortals.contains(item.persistenceKey);
             }
         }
         if (nearest) {
             // The robot stays back while the player shoots.
-            return Target{ { nearest->x, nearest->y }, "Destroy the alien node",
-                "Alien node here. Shoot it from afar.",
+            return Target{ { nearest->x, nearest->y },
+                passage ? "Close the passage" : "Destroy the alien node",
+                passage ? "A passage in time! Destroy the node."
+                        : "Alien node here. Shoot it from afar.",
                 distance(*nearest) < 2.5 * cell };
         }
     }
@@ -175,7 +178,8 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         std::string message = "Take the lift to " + floor + ".";
         if (scene.layer == "level_roof"
             && scene.map.groundHeightAt(scene.player.getX(), scene.player.getY()) > 0) {
-            message = "Down the ramp. Watch for guards. " + message;
+            message = (scene.arsenal.armed() ? "Down the ramp. Watch for guards. "
+                                             : "Down the ramp. Knife the guards and take a rifle. ") + message;
         }
         else if (key.empty() && !nodeLayer.empty()) message += " I detect an alien node there.";
         else if (!key.empty()) message += " The " + key + " key is there.";

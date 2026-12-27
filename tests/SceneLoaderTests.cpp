@@ -100,7 +100,8 @@ std::string validProjectJson()
               "pickupHealth": 35.0,
               "unlocksMap": true,
               "savePoint": true,
-              "pickupWeapon": "weapons/pistol/pistol.weapon.json"
+              "pickupWeapon": "weapons/pistol/pistol.weapon.json",
+              "portal": "node"
             }
           ]
         }
@@ -191,6 +192,7 @@ TEST(SceneLoader, LoadsValidProjectFile)
     EXPECT_TRUE(ghost.unlocksMap);
     EXPECT_TRUE(ghost.savePoint);
     EXPECT_EQ(ghost.pickupWeapon, "weapons/pistol/pistol.weapon.json");
+    EXPECT_EQ(ghost.portal, "node");
 }
 
 TEST(SceneLoader, LoadsPlayerWeaponInventory)

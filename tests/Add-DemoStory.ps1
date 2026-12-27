@@ -299,6 +299,7 @@ function Add-StoryActors($Factory, $Level, $Actors) {
         $instance = Copy-DemoValue $template
         $instance.name = "$($actor[0])_story_$(@($Level.spriteInstances).Count)"
         $instance.xCell, $instance.yCell, $instance.facingDegrees = $actor[1..3]
+        if ($actor[4]) { foreach ($field in $actor[4].Keys) { $instance[$field] = $actor[4][$field] } }
         $Level.spriteInstances = @($Level.spriteInstances) + $instance
     }
 }
@@ -321,6 +322,31 @@ function Add-StoryNodes($Factory, $Level, $Places) {
             explosive = $true; explosiveHitPoints = $place[3] ?? $Factory.Story.node.hitPoints
             explosionRadiusCells = 1.1; explosionDamage = 20; explosionScaleCells = 1.1
             explosionSpriteSet = 'explosion_512'; destroyedSpriteSet = 'ash_pile'; destroyedScaleCells = $scale
+        }
+    }
+}
+
+# One passage for each node, in the same order. The aliens wait behind it until the node opens it.
+# A floor of the facility sends its own aliens through the passage, unless the plan names others.
+function Add-StoryPortals($Factory, $Level, $Portals) {
+    $nodes = @($Level.spriteInstances | Where-Object spriteSet -EQ 'alien_node')
+    $residents = @($Level.spriteInstances | Where-Object spriteSet -IN 'sheet_brute', 'missile_brute')
+    for ($index = 0; $index -lt $Portals.Count; ++$index) {
+        $portal = $Portals[$index]
+        $x, $y, $facing = $portal.place
+        $arrivals = if ($portal.arrivals) {
+            $known = @($Level.spriteInstances).Count
+            Add-StoryActors $Factory $Level @($portal.arrivals | ForEach-Object { , @($_, $x, $y, $facing) })
+            @($Level.spriteInstances | Select-Object -Skip $known)
+        } else { $residents }
+        foreach ($alien in $arrivals) {
+            $alien.xCell, $alien.yCell, $alien.facingDegrees = $x, $y, $facing
+            $alien.portal = $nodes[$index].name
+        }
+        $Level.spriteInstances = @($Level.spriteInstances) + @{
+            name = "time_rift_$index"; spriteSet = 'time_rift'; portal = $nodes[$index].name
+            xCell = $x; yCell = $y; facingDegrees = $facing; visible = $true
+            scaleCells = 0.94; collisionRadiusCells = 0; verticalOffsetCells = 0; passThroughWalls = $true
         }
     }
 }
@@ -399,6 +425,16 @@ function Add-DemoStory {
     foreach ($name in $remains.spriteModels.Keys) { $World.spriteModels[$name] = $remains.spriteModels[$name] }
     $World.spriteModels.alien_node.rig = & $read 'alien-node.rig.json'
     $World.spriteSets += 'sprites/items/alien_node/alien_node.sprite.json'
+
+    $rift = & $read 'time-rift.mesh.json'
+    $rift.texture = $TextureKeys['time-rift']
+    $rift.material = @{ metallic = 0.0; roughness = 0.6; emissiveTexture = $TextureKeys['time-rift'] }
+    $World.modelAssets['Time rift'] = $rift
+    $World.spriteModels.time_rift = @{
+        asset = 'Time rift'; scale = 1.0; yawDegrees = -90; rig = & $read 'time-rift.rig.json'
+        sounds = @{ open = @(, @{ file = 'sprites/items/time_rift/sounds/open.wav'; volume = 100 }) }
+    }
+    $World.spriteSets += 'sprites/items/time_rift/time_rift.sprite.json'
 
     # The train: built in cells around the middle of the carriage. The displays name the stop.
     $fittings = & $read 'maglev-fittings.json'
@@ -517,6 +553,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     $station = ConvertTo-StoryLevel $Factory $Story.station
     Add-StoryActors $Factory $station $Plan.stationActors
     Add-StoryNodes $Factory $station $Plan.stationNodes
+    Add-StoryPortals $Factory $station @($Plan.stationPortals | Where-Object { $_ })
     Add-StoryGuide $station
     $stops = [ordered]@{ $station.id = Get-StoryStop $station }
     $World.layers += $station
@@ -524,6 +561,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
         $level = $floors[$floor.id] ?? (ConvertTo-StoryLevel $Factory $floor)
         Add-StoryActors $Factory $level $floor.actors
         Add-StoryNodes $Factory $level $floor.nodes
+        Add-StoryPortals $Factory $level @($floor.portals | Where-Object { $_ })
         if (!$floors.Contains($floor.id)) { Add-StoryGuide $level }
         if ($floor.nodeLight) {
             # The origin lights up its hall.

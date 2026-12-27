@@ -62,6 +62,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/MapHologram.cpp
     src/engine/MenuBar.cpp
     src/engine/Mission.cpp
+    src/engine/Portals.cpp
     src/engine/MissionPanel.cpp
     src/engine/MissionSummary.cpp
     src/engine/OggVorbisDecoder.cpp

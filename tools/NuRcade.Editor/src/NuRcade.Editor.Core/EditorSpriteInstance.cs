@@ -46,6 +46,7 @@ public sealed class EditorSpriteInstance
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }
     public string? PickupWeapon { get; set; }
+    public string? Portal { get; set; }
     public bool Explosive { get; set; }
     public double ExplosiveHitPoints { get; set; } = 45.0;
     public double ExplosionRadiusCells { get; set; }

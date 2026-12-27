@@ -6,6 +6,7 @@
 #include "ActorSounds.h"
 #include "ActorSystem.h"
 #include "PlayerLife.h"
+#include "Portals.h"
 #include "SceneLoader.h"
 #include "Sprite.h"
 #include "SpriteLooks.h"
@@ -31,6 +32,8 @@ struct RuntimeSpriteInfo {
     std::string persistenceKey;
     std::string keyId;
     std::string pickupWeapon;
+    std::string portal; // Name of the sprite that keeps this one's passage open.
+    bool carrier = false; // An enemy that carries pickupWeapon. Its body gives it up.
     double pickupHealth = 0.0;
     bool unlocksMap = false;
     bool savePoint = false;
@@ -75,6 +78,7 @@ struct SpriteLedger {
     std::map<std::string, double> propHealth;
     std::map<std::string, RuntimeActorState> actors;
     std::set<std::string> visitedLayers;
+    std::set<std::string> openPortals; // Sources of the passages opened so far.
 };
 
 // Actors move or fight. Everything else stays where it was placed.
@@ -105,6 +109,8 @@ public:
     std::vector<SpriteActor> actors;
     std::vector<RuntimeSpriteInfo> props;
     SpriteLedger ledger;
+
+    ActorSounds& sounds() noexcept { return m_sounds; }
 
     // Leaves the current level. The ledger is kept.
     void clear();
@@ -140,6 +146,9 @@ public:
     void syncPropStates();
     void markConsumed(const RuntimeSpriteInfo& info);
 
+    // True when the player can take the weapon: it lies on the floor or its carrier is dead.
+    bool offersWeapon(const RuntimeSpriteInfo& info) const noexcept;
+
 private:
     void storeActorState(const SpriteCollection& sprites, const SpriteActor& actor);
     // The hit comes from a point of the level, and pushes the body away from it.
@@ -153,6 +162,7 @@ private:
     void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
 
     ActorSystem m_actorSystem;
+    Portals m_portals;
     PlayerLife& m_player;
     ActorSounds& m_sounds;
 };

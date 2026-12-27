@@ -46,6 +46,7 @@ public:
 		bool unlocksMap = false;
 		bool savePoint = false;
 		std::string pickupWeapon;
+		std::string portal; // Name of the sprite that keeps this one's passage open.
 		bool explosive = false;
 		double explosiveHitPoints = 45.0;
 		double explosionRadiusCells = 0.0;

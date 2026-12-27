@@ -137,12 +137,98 @@ TEST_F(ArsenalTests, EmptyHandsTakeTheFirstWeaponFound)
     EXPECT_EQ(errors.size(), 1u);
     EXPECT_EQ(arsenal.active(), nullptr);
     EXPECT_FALSE(step(fire).fired);
-    EXPECT_FALSE(arsenal.refillActive());
+    EXPECT_FALSE(arsenal.refill());
     EXPECT_EQ(arsenal.pickUp("pistol.json"), Arsenal::Pickup::Unlocked);
     ASSERT_NE(arsenal.active(), nullptr);
-    EXPECT_FALSE(arsenal.refillActive());
+    EXPECT_FALSE(arsenal.refill());
     EXPECT_TRUE(step(fire).fired);
-    EXPECT_TRUE(arsenal.refillActive());
+    EXPECT_TRUE(arsenal.refill());
+}
+
+class KnifeTests : public ArsenalTests {
+protected:
+    KnifeTests()
+    {
+        write("knife.json", R"({ "weapon": "knife", "damage": 34, "rangeCells": 1.25, "silent": true,
+            "animations": { "idle": { "files": ["a.png"] },
+                "fire": { "files": ["a.png", "b.png"], "frameDurationMs": 30, "loop": false } } })");
+        scene.unarmedWeapon = { "knife.json" };
+        arsenal.load(scene, source);
+    }
+
+    void wait()
+    {
+        for (int count = 0; count < 10; ++count) {
+            step();
+        }
+    }
+
+    void emptyTheWeapon()
+    {
+        for (int shots = 0; shots < 5; ++shots) {
+            EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+            EXPECT_TRUE(step(fire).fired);
+            wait();
+        }
+    }
+};
+
+TEST_F(KnifeTests, ReplacesAWeaponWithoutAmmunition)
+{
+    emptyTheWeapon();
+    EXPECT_FALSE(arsenal.armed());
+    EXPECT_EQ(arsenal.active()->name(), "knife");
+    EXPECT_TRUE(step(fire).fired);
+    wait();
+
+    // An empty weapon can still be chosen, until the player tries to fire it.
+    step(select(0));
+    EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+    wait();
+    EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+    EXPECT_FALSE(step(fire).fired);
+    EXPECT_FALSE(step(fire).fired); // The key is still held.
+    EXPECT_EQ(arsenal.active()->name(), "knife");
+}
+
+TEST_F(KnifeTests, AmmunitionBringsBackTheWeapon)
+{
+    emptyTheWeapon();
+    const auto empty = arsenal.state();
+    ASSERT_NE(arsenal.refill(), nullptr);
+    EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+    EXPECT_EQ(arsenal.active()->totalAmmo(), 5);
+
+    arsenal.load(scene, source);
+    arsenal.restore(empty);
+    EXPECT_EQ(arsenal.active()->name(), "knife");
+    ASSERT_NE(arsenal.refill(), nullptr);
+    EXPECT_EQ(arsenal.active()->name(), "old_pistol");
+}
+
+TEST_F(KnifeTests, AnotherLoadedWeaponComesFirst)
+{
+    arsenal.unlockAll();
+    emptyTheWeapon();
+    EXPECT_EQ(arsenal.active()->name(), "rifle");
+}
+
+TEST_F(KnifeTests, ComesOutWhenThePlayerWants)
+{
+    step({ .unarmed = true });
+    EXPECT_EQ(arsenal.active()->name(), "knife");
+    step(select(0));
+    step(fire);
+    wait();
+    step({ .unarmed = true });
+    ASSERT_NE(arsenal.refill(), nullptr); // The pistol lacks one round.
+    EXPECT_EQ(arsenal.active()->name(), "knife");
+}
+
+TEST_F(KnifeTests, AWeaponTakenFromAnEnemyGoesToTheHand)
+{
+    EXPECT_EQ(arsenal.pickUp("rifle.json", true), Arsenal::Pickup::Unlocked);
+    EXPECT_EQ(arsenal.activeIndex(), 1u);
 }
 
 TEST_F(ArsenalTests, BareHandsFightUntilAWeaponIsFound)
@@ -163,7 +249,7 @@ TEST_F(ArsenalTests, BareHandsFightUntilAWeaponIsFound)
     EXPECT_EQ(arsenal.entries().size(), 1u); // Hands take no weapon slot.
     EXPECT_TRUE(step(fire).fired);
     EXPECT_FALSE(step(fire).fired); // One punch for every press.
-    EXPECT_FALSE(arsenal.refillActive());
+    EXPECT_FALSE(arsenal.refill());
 
     const auto unarmed = arsenal.state();
     EXPECT_TRUE(unarmed.activeFile.empty());

@@ -94,9 +94,9 @@
   "stop": 1,
   "goal": { "layer": "level_station", "row": 4, "rows": 8, "column": 10 },
   "mission": {
-    "title": "ALIEN INFESTATION",
+    "title": "HOSTILE TAKEOVER",
     "briefing": [
-      "All communications with the company have been lost. Multiple extraterrestrial life forms have been detected in its buildings, starting from the headquarters.",
+      "All communications with the company have been lost. Armed men and androids hold the headquarters. They guard alien nodes, which are still dormant here.",
       "",
       "Your objectives:",
       "- Find the green key in the personnel office of the Open Space.",
@@ -118,7 +118,7 @@
   "roof": { "name": "Headquarters Rooftop", "landing": true },
   "stationNodes": [],
   "stationActors": [
-    ["soldier", 4.5, 2.5, 90],
+    ["rifleman", 4.5, 2.5, 90],
     ["argine07", 6.5, 5.5, 90],
     ["item_weapon_submachine_gun", 7.4, 9.5, 0],
     ["item_medikit", 1.6, 11.4, 0],
@@ -162,9 +162,9 @@
         [12.6, 4.2]
       ],
       "actors": [
-        ["soldier", 5.5, 2.4, 90],
+        ["rifleman", 5.5, 2.4, 90],
         ["cyborg_guard", 7.5, 8.5, 180],
-        ["soldier", 13.2, 6.8, 180],
+        ["argine07", 13.2, 6.8, 180],
         ["argine07", 6.5, 11.5, 180],
         ["item_computer", 7.4, 12.9, 0],
         ["item_medikit", 1.6, 1.4, 0],
@@ -305,11 +305,11 @@
         [11.9, 6.6]
       ],
       "actors": [
-        ["soldier", 8.8, 1.6, 180],
-        ["soldier", 1.4, 7.9, 0],
-        ["sheet_brute", 7.6, 8.0, 180],
+        ["rifleman", 8.8, 1.6, 180],
+        ["argine07", 1.4, 7.9, 0],
+        ["cyborg_guard", 7.6, 8.0, 180],
         ["argine07", 12.0, 3.9, 180],
-        ["soldier", 14.0, 12.2, 180],
+        ["rifleman", 14.0, 12.2, 180],
         ["item_key_green", 11.3, 11.0, 0],
         ["item_computer", 9.3, 11.3, 0],
         ["item_medikit", 14.4, 4.4, 0],
@@ -588,10 +588,13 @@
         [13.9, 12.9]
       ],
       "actors": [
-        ["missile_brute", 8.0, 8.0, 180],
-        ["soldier", 4.6, 4.4, 180],
+        ["hover_sentinel", 8.0, 8.0, 180, {
+          "maxHealth": 130, "health": 130, "explosiveHitPoints": 130, "attackDamage": 8,
+          "detectionRadiusCells": 6, "explosionRadiusCells": 1.8, "explosionDamage": 45
+        }],
+        ["rifleman", 4.6, 4.4, 180],
         ["argine07", 12.0, 8.0, 180],
-        ["soldier", 9.2, 1.5, 90],
+        ["rifleman", 9.2, 1.5, 90],
         ["cyborg_guard", 11.4, 13.0, 180],
         ["item_computer", 5.8, 4.9, 0],
         ["item_medikit", 1.0, 1.2, 0],

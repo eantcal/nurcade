@@ -97,7 +97,7 @@ namespace {
 
 	bool readModelSounds(const nlohmann::json& node, SpriteModel& model)
 	{
-		constexpr std::array events{ "voice", "alert", "attack", "hurt", "death" };
+		constexpr std::array events{ "voice", "alert", "attack", "hurt", "death", "open" };
 		if (!node.is_object()) {
 			return false;
 		}
@@ -365,6 +365,17 @@ namespace {
 				result.bones.push_back(bone.get<std::size_t>());
 			}
 			*joint = std::move(result);
+		}
+		if (const auto weapon = node.find("weapon"); weapon != node.end()) {
+			if (!weapon->is_array()) {
+				return false;
+			}
+			for (const auto& bone : *weapon) {
+				if (!bone.is_number_unsigned() || bone.get<std::size_t>() >= rig.boneCount) {
+					return false;
+				}
+				rig.weapon.push_back(bone.get<std::size_t>());
+			}
 		}
 		rig.machine = readBool(node, "machine", false);
 		if (const auto occlusion = node.find("occlusion"); occlusion != node.end()) {

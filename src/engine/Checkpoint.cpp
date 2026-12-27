@@ -84,7 +84,9 @@ void GameCheckpoint::restore(const GameProgress& progress, std::size_t guideSpri
         }
         info.explosionActive = false;
         if (auto* sprite = sprites.get(info.spriteIndex)) {
-            sprite->visible = !info.consumed && info.spriteIndex != guideSprite;
+            // Portals show their passages, and the actors that came through have a state of their own.
+            sprite->visible = (!info.consumed || info.carrier) && info.portal.empty() && info.spriteIndex != guideSprite;
+            sprite->weaponTaken = info.consumed && info.carrier;
         }
         if (auto* explosion = sprites.get(info.explosionSpriteIndex)) {
             explosion->visible = false;

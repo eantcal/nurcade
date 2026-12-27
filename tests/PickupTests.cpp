@@ -1,10 +1,14 @@
 #include "Pickups.h"
 #include "Player.h"
 #include "SpriteCollection.h"
+#include "Texture.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -108,6 +112,48 @@ TEST_F(PickupTests, AmmunitionStaysWhereItIsWithoutAWeapon)
     EXPECT_TRUE(collect().empty());
     EXPECT_FALSE(combat.props[0].consumed);
     EXPECT_FALSE(combat.props[1].consumed);
+}
+
+TEST_F(PickupTests, AnEnemyGivesUpItsWeaponWhenItIsDead)
+{
+    const auto directory = std::filesystem::path(::testing::TempDir()) / "nurcade-carried-weapon";
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "rifle.json") << R"({ "weapon": "rifle",
+        "ammo": { "magazineSize": 2, "maxAmmo": 4 }, "animations": { "idle": { "files": ["a.png"] } } })";
+    SceneLoader::Scene scene;
+    scene.playerWeapons = { { "rifle.json", true, false } };
+    arsenal.load(scene, { .directory = (directory / "").string(),
+        .loadTexture = [](const std::string&, int, int) { return std::make_shared<Texture>(2, 2); },
+        .reportError = [](const std::string& message) { FAIL() << message; } });
+    std::filesystem::remove_all(directory);
+
+    SceneLoader::SpriteInstance guard;
+    guard.name = "guard";
+    guard.spriteSet = "guard";
+    guard.xCell = guard.yCell = 1.5;
+    guard.maxHealth = guard.health = 30.0;
+    guard.pickupWeapon = "rifle.json";
+    SpriteLooks looks;
+    looks["guard"];
+    const auto spawn = [&] { return *combat.spawn(guard, looks, map, sprites, kCell, "world", "roof"); };
+    auto body = spawn();
+    EXPECT_TRUE(collect().empty());
+    EXPECT_FALSE(combat.offersWeapon(combat.props.back()));
+
+    combat.actors.back().dead = true;
+    EXPECT_TRUE(combat.offersWeapon(combat.props.back()));
+    const auto notices = collect();
+    ASSERT_EQ(notices.size(), 1u);
+    EXPECT_EQ(notices[0].message, "Weapon acquired: rifle");
+    EXPECT_TRUE(arsenal.armed());
+    EXPECT_TRUE(sprites.get(body)->visible); // The body stays, without the weapon.
+    EXPECT_TRUE(sprites.get(body)->weaponTaken);
+    EXPECT_TRUE(collect().empty());
+
+    combat.clear();
+    body = spawn();
+    EXPECT_TRUE(sprites.get(body)->visible);
+    EXPECT_TRUE(sprites.get(body)->weaponTaken);
 }
 
 } // namespace

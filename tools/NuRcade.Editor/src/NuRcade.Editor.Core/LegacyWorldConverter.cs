@@ -595,6 +595,7 @@ public static class LegacyWorldConverter
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
             PickupWeapon = sprite.PickupWeapon,
+            Portal = sprite.Portal,
             Explosive = sprite.Explosive,
             ExplosiveHitPoints = sprite.ExplosiveHitPoints,
             ExplosionRadiusCells = sprite.ExplosionRadiusCells,

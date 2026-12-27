@@ -152,6 +152,7 @@ public static class EditorProjectDocumentService
                         UnlocksMap = ReadOptionalBool(entry, "unlocksMap", false),
                         SavePoint = ReadOptionalBool(entry, "savePoint", false),
                         PickupWeapon = ReadOptionalString(entry, "pickupWeapon"),
+                        Portal = ReadOptionalString(entry, "portal"),
                         Explosive = ReadOptionalBool(entry, "explosive", false),
                         ExplosiveHitPoints = ReadOptionalDouble(entry, "explosiveHitPoints", 45.0),
                         ExplosionRadiusCells = ReadOptionalDouble(entry, "explosionRadiusCells"),
@@ -236,6 +237,7 @@ public static class EditorProjectDocumentService
                 pickupWeapon = string.IsNullOrWhiteSpace(sprite.PickupWeapon)
                     ? null
                     : sprite.PickupWeapon,
+                portal = string.IsNullOrWhiteSpace(sprite.Portal) ? null : sprite.Portal,
                 explosive = sprite.Explosive,
                 explosiveHitPoints = sprite.ExplosiveHitPoints,
                 explosionRadiusCells = sprite.ExplosionRadiusCells,

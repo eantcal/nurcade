@@ -163,11 +163,41 @@ bool Arsenal::equip(std::size_t index) noexcept
         return false;
     }
     m_active = index;
+    m_last = index;
     // Keys that are still held count as new presses for the new weapon.
     m_previous.fire = false;
     m_previous.reload = false;
     m_reloadPending = false;
+    m_emptied = false;
     return true;
+}
+
+bool Arsenal::putAway() noexcept
+{
+    if (!armed() || !m_bareHands) {
+        return false;
+    }
+    m_active = kNone;
+    m_previous.fire = false;
+    m_previous.reload = false;
+    m_reloadPending = false;
+    m_emptied = false;
+    m_bareHands->setAnimation("idle");
+    return true;
+}
+
+void Arsenal::replaceEmptyWeapon() noexcept
+{
+    m_emptied = false;
+    // The last slots hold the strongest weapons.
+    bool replaced = false;
+    for (auto index = m_entries.size(); index-- > 0 && !replaced;) {
+        const auto& weapon = m_entries[index].weapon;
+        replaced = index != m_active && (!weapon.usesAmmo() || weapon.totalAmmo() > 0) && equip(index);
+    }
+    if (replaced || putAway()) {
+        m_previous.fire = true; // A key that is still held must not use the new weapon.
+    }
 }
 
 bool Arsenal::equipFirstUnlocked() noexcept
@@ -204,13 +234,16 @@ void Arsenal::restore(const State& state)
             entry.weapon.setAmmoCounts(saved.ammoInMagazine, saved.reserveAmmo);
         }
     }
+    if (state.activeFile.empty() && !state.entries.empty() && putAway()) {
+        return;
+    }
     const auto saved = find(state.activeFile);
     if (!equip(saved == kNone ? m_active : saved)) {
         equipFirstUnlocked();
     }
 }
 
-Arsenal::Pickup Arsenal::pickUp(const std::string& file)
+Arsenal::Pickup Arsenal::pickUp(const std::string& file, bool equipNew)
 {
     const auto index = find(file);
     if (index == kNone) {
@@ -219,7 +252,7 @@ Arsenal::Pickup Arsenal::pickUp(const std::string& file)
     auto& entry = m_entries[index];
     if (!entry.unlocked) {
         entry.unlocked = true;
-        if (!armed()) {
+        if (equipNew || !armed()) {
             equip(index);
         }
         return Pickup::Unlocked;
@@ -227,7 +260,13 @@ Arsenal::Pickup Arsenal::pickUp(const std::string& file)
     if (index == m_active) {
         m_reloadPending = false;
     }
-    return entry.weapon.usesAmmo() && entry.weapon.refillAmmoToMax() ? Pickup::Refilled : Pickup::Full;
+    if (!entry.weapon.usesAmmo() || !entry.weapon.refillAmmoToMax()) {
+        return Pickup::Full;
+    }
+    if (!armed()) {
+        equip(index);
+    }
+    return Pickup::Refilled;
 }
 
 std::string Arsenal::displayName(const std::string& file) const
@@ -240,15 +279,36 @@ std::string Arsenal::displayName(const std::string& file) const
     return name.empty() ? "weapon" : prettifyEventName(name);
 }
 
-bool Arsenal::refillActive() noexcept
+const ViewWeapon* Arsenal::refill() noexcept
 {
-    auto* weapon = hand();
-    if (!weapon || !weapon->usesAmmo() || weapon->totalAmmo() >= weapon->maxAmmo()) {
-        return false;
+    const auto refilled = [this](std::size_t index) -> const ViewWeapon* {
+        if (index >= m_entries.size()) {
+            return nullptr;
+        }
+        auto& [file, weapon, unlocked] = m_entries[index];
+        const auto rounds = weapon.totalAmmo();
+        if (!unlocked || !weapon.usesAmmo() || rounds >= weapon.maxAmmo()) {
+            return nullptr;
+        }
+        weapon.refillAmmoToMax();
+        if (rounds == 0) {
+            equip(index);
+        }
+        m_reloadPending = false;
+        m_emptied = false;
+        return &weapon;
+    };
+    if (const auto* weapon = refilled(m_last)) {
+        return weapon;
     }
-    weapon->refillAmmoToMax();
-    m_reloadPending = false;
-    return true;
+    for (auto index = m_entries.size(); index-- > 0;) {
+        if (m_entries[index].weapon.totalAmmo() == 0) {
+            if (const auto* weapon = refilled(index)) {
+                return weapon;
+            }
+        }
+    }
+    return nullptr;
 }
 
 bool Arsenal::unlockAll() noexcept
@@ -300,6 +360,9 @@ Arsenal::Action Arsenal::operate(const Controls& controls)
         }
         m_previous.select[index] = controls.select[index];
     }
+    if (controls.unarmed) {
+        putAway();
+    }
 
     Action action;
     auto* weapon = hand();
@@ -325,6 +388,9 @@ Arsenal::Action Arsenal::operate(const Controls& controls)
         else if (ready) {
             action.reloaded = reload();
         }
+        if (ready && weapon->usesAmmo() && weapon->totalAmmo() == 0) {
+            m_emptied = true;
+        }
     }
     if (controls.reload && !m_previous.reload) {
         action.reloaded = reload() || action.reloaded;
@@ -341,5 +407,9 @@ bool Arsenal::advance(double deltaSeconds, bool playerIsMoving) noexcept
         return false;
     }
     weapon->advance(deltaSeconds, playerIsMoving);
+    if (m_emptied && weapon->activeAnimationName() == "idle") {
+        replaceEmptyWeapon();
+        return false;
+    }
     return m_reloadPending && reload();
 }

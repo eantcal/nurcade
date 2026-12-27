@@ -39,6 +39,7 @@ Arsenal::Controls weaponControls(const bool* keys)
     for (std::size_t index = 0; index < controls.select.size(); ++index) {
         controls.select[index] = !jumping && keys[SDL_SCANCODE_1 + index];
     }
+    controls.unarmed = !jumping && keys[SDL_SCANCODE_0];
     return controls;
 }
 

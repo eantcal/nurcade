@@ -104,6 +104,7 @@ private:
     std::map<std::string, std::string> m_keyLayers;
     // Persistence keys.
     std::vector<std::string> m_enemies;
+    std::map<std::string, std::string> m_portals; // What keeps the passage of an enemy open.
     std::vector<std::string> m_keys;
     std::vector<std::string> m_items;
     std::vector<std::string> m_props;

@@ -20,7 +20,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Cyborg guard | Irondust, [Sci-fi soldier (CC0)](https://opengameart.org/content/sci-fi-soldier) |
 | Retro multimeter | elli moeller, [Retro Multimeter](https://polyhaven.com/a/retro_multimeter) |
 | Tool cart | Savva Zakharov, [Tool Cart](https://polyhaven.com/a/tool_cart) |
-| Tusked brute, Missile brute, Berserk soldier, Guide robot, Sentinel robot | Original nuRCADE models, shaped and painted after the directional sprites they replace |
+| Tusked brute, Missile brute, Berserk soldier, Rooftop rifleman, Guide robot, Sentinel robot | Original nuRCADE models, shaped and painted after the directional sprites they replace |
 | Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
 | Potted plant | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) |
 | Hazard barrel | Jorge Camacho, [Barrel 01](https://polyhaven.com/a/Barrel_01) |
@@ -67,7 +67,8 @@ carpet tiles, a ceiling grid and grooves.
 | Executive chairs | Rob Tuytel, [Brown Leather](https://polyhaven.com/a/brown_leather) |
 
 The `armory-*.png` lockers, blue and ochre panels and medical marker were generated for
-nuRCADE. So were the alien node (`alien-node*`, with its mesh, rig and fragments) and the
+nuRCADE. So were the alien node (`alien-node*`, with its mesh, rig and fragments), the passage in
+time (`time-rift*`, with its opening sound and its sprite) and the
 train, station and tunnel surfaces (`maglev-*.png`), and the shapes of the office
 desks, swivel chairs, tables, partitions, appliances and screens. Those share the
 `office-furniture` images, 3072 x 3072, which combine the scans above with painted parts and
@@ -75,7 +76,8 @@ baked contact shadows. The Poly Haven office models have fewer triangles than th
 share the `office-props` images. Each set has a color, a relief (`normal`) and a finish
 (`material`) image, and `office-furniture-glow` lights the screens and lamps.
 
-`story.json` holds the mission texts, the places of the nodes and the floor plans of the
+`story.json` holds the mission texts, the places of the nodes with their `portals`, in the same
+order, and the floor plans of the
 maglev terminal and the annex. For the research building and the archives it lists the
 facility floors to `keep`. `story-office.json` describes the headquarters, and
 lists the office furniture with its size in cells and its images, and the surfaces with relief.
@@ -130,7 +132,7 @@ impacts coincide with the two foot contacts and the servos lead each step.
 
 ## Rigged enemies
 
-The two brutes, the soldier, Argine 07, the Cyborg guard, and the two flying robots replace their sprites in
+The two brutes, the soldier, the rifleman, Argine 07, the Cyborg guard, and the two flying robots replace their sprites in
 OpenGL. The sprites still own their rules, positions, and size, and the editor
 and classic renderer keep drawing them. Each enemy has one mesh, and the vertex shader moves
 it with the bones in its `*.rig.json` file:
@@ -147,6 +149,7 @@ it with the bones in its `*.rig.json` file:
   while its legs walk elsewhere.
 - `occlusion`, optional, holds one value per vertex that darkens folds and joints.
 - `machine` marks a robot: damage leaves soot instead of blood.
+- `weapon`, optional, lists the bones that disappear when the player takes the weapon from the body.
 - An all-zero matrix hides the vertices of a bone. The muzzle flashes use it.
 
 The renderer interpolates between frames and blends briefly when the animation
@@ -252,13 +255,21 @@ The death clips of the brutes and the soldier use extra bones for gore: a torn
 arm, wounds, blood, and the pools. These bones are all-zero in every other clip, which hides
 their triangles. Their colors come from a small patch in free atlas space.
 
+## Rooftop rifleman
+
+The riflemen guard the headquarters and the last rooftop. They share the skeleton and the clips of the berserk
+soldier, without the gore. Their uniform, armor, helmet, goggles and green rifle were
+made for nuRCADE, and the directional PNGs in
+`res/worlds/demo_embedded/sprites/rifleman` are renders of the same model. An enemy
+with a `pickupWeapon` keeps it until it dies. Then the player takes it from the body.
+
 ## Argine 07
 
 Original character created for nuRCADE. The normalized mesh and twenty-bone rig use
 four 512 × 512 atlases (base color, normal, metallic/roughness and emission).
 The directional PNGs in `res/worlds/demo_embedded/sprites/argine07` are renders
-of the same character. Argine guards Maglev Terminal, Xenobiology Labs,
-Security Block and The Breach. Only injury and death effects are shared
+of the same character. Argine guards the headquarters, every Maglev Terminal,
+Xenobiology Labs, Security Block and The Breach. Only injury and death effects are shared
 with the soldier.
 
 The two armored boot contacts and the single electronic rifle shot in

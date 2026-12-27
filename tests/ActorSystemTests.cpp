@@ -397,6 +397,71 @@ TEST(ActorSystemTests, ThePilotSitsInTheCockpitOfTheDropship)
     }
 }
 
+TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
+{
+    for (const auto* building : { "office", "annex", "research", "archives" }) {
+        const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
+        std::ifstream stream(file);
+        const auto world = nlohmann::json::parse(stream);
+        const bool first = building == std::string("office");
+        int soldiers = 0, androids = 0;
+        for (const auto& layer : world.at("layers")) {
+            const auto id = layer.at("id").get<std::string>();
+            SCOPED_TRACE(file + " " + id);
+            WorldMap map;
+            ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, map, id).success);
+            const double cell = map.getCellDx();
+            std::map<std::string, WorldMap::Point2d> nodes;
+            std::map<std::string, int> passages, arrivals;
+            std::vector<SceneLoader::SpriteInstance> sprites;
+            for (const auto& entry : layer.at("spriteInstances")) {
+                auto& sprite = sprites.emplace_back();
+                sprite.name = entry.value("name", "");
+                sprite.spriteSet = entry.at("spriteSet").get<std::string>();
+                sprite.portal = entry.value("portal", "");
+                sprite.xCell = entry.at("xCell").get<double>();
+                sprite.yCell = entry.at("yCell").get<double>();
+            }
+            const auto placeOf = [cell](const auto& sprite) {
+                return WorldMap::Point2d{ sprite.xCell * cell, sprite.yCell * cell };
+            };
+            for (const auto& sprite : sprites) {
+                if (sprite.spriteSet == "alien_node") {
+                    nodes[sprite.name] = placeOf(sprite);
+                }
+            }
+            for (const auto& sprite : sprites) {
+                const bool alien = sprite.spriteSet == "sheet_brute" || sprite.spriteSet == "missile_brute";
+                const bool passage = sprite.spriteSet == "time_rift";
+                EXPECT_EQ(alien || passage, !sprite.portal.empty()) << sprite.name;
+                soldiers += sprite.spriteSet == "rifleman" || sprite.spriteSet == "argine07";
+                androids += sprite.spriteSet == "cyborg_guard" || sprite.spriteSet == "hover_sentinel";
+                if (first) {
+                    EXPECT_FALSE(alien || passage || sprite.spriteSet == "soldier") << sprite.name;
+                }
+                if (sprite.portal.empty()) {
+                    continue;
+                }
+                ASSERT_TRUE(nodes.contains(sprite.portal));
+                ++(alien ? arrivals : passages)[sprite.portal];
+                const auto place = placeOf(sprite);
+                const auto node = nodes[sprite.portal];
+                EXPECT_FALSE(map.blocksMovement(place, place, 0.25 * cell));
+                EXPECT_FALSE(map.blocksAttack(node, place));
+                EXPECT_LT(std::hypot(node.first - place.first, node.second - place.second), 1.3 * cell);
+            }
+            for (const auto& [name, place] : nodes) {
+                EXPECT_EQ(first ? 0 : 1, passages[name]) << name;
+                EXPECT_EQ(first, arrivals[name] == 0) << name;
+            }
+        }
+        if (first) {
+            EXPECT_GE(soldiers, 10);
+            EXPECT_GE(androids, 4);
+        }
+    }
+}
+
 TEST(ActorSystemTests, StationAddsOneSingleShotArgineAlongsideTheCyborg)
 {
     const auto result = SceneLoader{}.loadFromFile(NURCADE_STORY_DIR "/research.world.json", "level_station");
@@ -473,7 +538,10 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
         ASSERT_TRUE(loaded.success);
         const auto cell = map.getCellDx();
         WorldMap::Point2d lift{ 2.5 * cell, 14.5 * cell }, goal{14.5 * cell, 3.5 * cell};
-        if (world.activeLayerId == "level_roof") lift = {3.5 * cell, 12.5 * cell};
+        if (world.activeLayerId == "level_roof") {
+            lift = {3.5 * cell, 12.5 * cell};
+            goal = {10.73 * cell, 7.25 * cell}; // On board the dropship.
+        }
         if (world.activeLayerId == "level_0" || world.activeLayerId == "level_4") map.setDoorKeyring({"green"});
         if (world.activeLayerId == "level_2") map.setDoorKeyring({"green", "red"});
         if (world.activeLayerId == "level_final") map.setDoorKeyring({"green", "red", "blue"});
@@ -498,7 +566,8 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
                 EXPECT_FALSE(map.blocksMovement({item.xCell * cell, item.yCell * cell},
                     {item.xCell * cell, item.yCell * cell}, item.collisionRadiusCells * cell));
             }
-            if (item.spriteSet.starts_with("item_key_") || item.name == "shuttle_pistol") {
+            EXPECT_FALSE(world.activeLayerId == "level_roof" && item.spriteSet.starts_with("item_weapon_"));
+            if (item.spriteSet.starts_with("item_key_")) {
                 goal = {item.xCell * cell, item.yCell * cell};
             }
         }

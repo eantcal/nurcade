@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -206,6 +207,94 @@ TEST_F(CombatTests, TheLedgerRemembersTheDeadAndTheDestroyed)
     EXPECT_FALSE(sprites.get(combat.props.back().spriteIndex)->visible);
     EXPECT_TRUE(sprites.get(combat.props.back().destroyedSpriteIndex)->visible);
     EXPECT_TRUE(combat.actorPositions(sprites).empty()); // The dead do not hold doors open.
+}
+
+// The barrel plays the node. It is close enough to be noticed, but it hurts nobody.
+class PortalTests : public CombatTests {
+protected:
+    void populate(double nodeColumn)
+    {
+        auto node = barrel("node", nodeColumn);
+        node.explosionDamage = 0.0;
+        spawn(node);
+        SceneLoader::SpriteInstance rift;
+        rift.name = "rift";
+        rift.spriteSet = "blast";
+        rift.portal = "node";
+        rift.xCell = nodeColumn + 1.0;
+        rift.yCell = 1.5;
+        passage = spawn(rift);
+        for (const auto* name : { "first", "second" }) {
+            auto alien = enemy(name, nodeColumn + 1.0);
+            alien.portal = "node";
+            alien.speedCellsPerSecond = 1.0;
+            alien.collisionRadiusCells = 0.2;
+            aliens.push_back(combat.spawn(alien, looks, map, sprites, kCell, "world", "level").value());
+        }
+    }
+
+    void play(double seconds)
+    {
+        for (double time = 0.0; time < seconds; time += kStep) {
+            life.stats.health = life.stats.maxHealth;
+            update();
+        }
+    }
+
+    int arrived() const
+    {
+        return static_cast<int>(std::count_if(aliens.begin(), aliens.end(),
+            [this](std::size_t alien) { return sprites.get(alien)->visible; }));
+    }
+
+    std::size_t passage = 0;
+    std::vector<std::size_t> aliens;
+};
+
+TEST_F(PortalTests, EnemiesComeThroughOneAtATimeOnceTheNodeNoticesThePlayer)
+{
+    populate(5.5);
+    EXPECT_FALSE(sprites.get(passage)->visible);
+    EXPECT_EQ(arrived(), 0);
+    play(1.0);
+    EXPECT_TRUE(sprites.get(passage)->visible);
+    EXPECT_EQ(arrived(), 0);
+    play(1.0);
+    EXPECT_EQ(arrived(), 1);
+    EXPECT_DOUBLE_EQ(sprites.get(passage)->growth, 1.0);
+    play(Portals::kNextArrivalSeconds + 1.0);
+    EXPECT_EQ(arrived(), 2);
+}
+
+TEST_F(PortalTests, ANodeFarAwayStaysAsleepUntilItIsHit)
+{
+    populate(9.5);
+    play(5.0);
+    EXPECT_FALSE(sprites.get(passage)->visible);
+    EXPECT_EQ(arrived(), 0);
+    combat.props.front().explosiveHitPoints = 100.0;
+    play(2.0);
+    EXPECT_EQ(arrived(), 1);
+}
+
+TEST_F(PortalTests, DestroyingTheNodeClosesThePassage)
+{
+    populate(5.5);
+    play(2.0);
+    combat.damageProp({ player, map, sprites }, combat.props.front(), 10.0);
+    play(Portals::kNextArrivalSeconds + 2.0);
+    EXPECT_FALSE(sprites.get(passage)->visible);
+    EXPECT_EQ(arrived(), 1);
+
+    // The same after a visit to another level.
+    combat.clear();
+    sprites.clear();
+    aliens.clear();
+    populate(5.5);
+    play(Portals::kNextArrivalSeconds + 2.0);
+    EXPECT_FALSE(sprites.get(passage)->visible);
+    EXPECT_EQ(arrived(), 1);
+    EXPECT_DOUBLE_EQ(sprites.get(aliens.front())->growth, 1.0);
 }
 
 TEST(PlayerLifeTests, DyingCostsOneLifeUntilTheGameIsOver)

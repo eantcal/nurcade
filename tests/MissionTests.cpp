@@ -145,6 +145,21 @@ TEST_F(NodeMissionTests, CountsNodesApartAndLeavesTheTrainOutOfTheSectors)
     EXPECT_EQ(lockedGoalMessage(mission.plan(), stats), "Lift-off locked: 1 alien node left");
 }
 
+TEST_F(NodeMissionTests, AnEnemyShutOutByItsNodeCountsAsStopped)
+{
+    mission.load("world", nlohmann::json::parse(R"({ "layers": [ { "id": "lab", "spriteInstances": [
+        { "name": "b", "spriteSet": "node", "explosive": true },
+        { "name": "late", "maxHealth": 10, "chasePlayer": true, "portal": "b" },
+        { "name": "early", "maxHealth": 10, "chasePlayer": true, "portal": "b" },
+        { "name": "guard", "maxHealth": 10, "chasePlayer": true } ] } ] })"));
+    combat.ledger.actors["world|lab|late"].visible = false;
+    combat.ledger.actors["world|lab|early"].visible = true;
+    EXPECT_EQ(mission.stats(combat).totalEnemies, 3);
+    EXPECT_EQ(mission.stats(combat).killedEnemies, 0);
+    destroy("lab|b");
+    EXPECT_EQ(mission.stats(combat).killedEnemies, 1);
+}
+
 TEST_F(NodeMissionTests, TheGoalOpensWhenAllNodesAreDestroyed)
 {
     EXPECT_EQ(mission.goalState("roof", 2, 2, kit, combat), GoalState::Away);

@@ -3487,6 +3487,7 @@ void MovePlayer(double deltaSeconds)
 	for (size_t index = 0; index < controls.select.size(); ++index) {
 		controls.select[index] = pollKey('1' + static_cast<int>(index));
 	}
+	controls.unarmed = pollKey('0');
 	const auto action = g_arsenal.operate(controls);
 	if (action.fired) {
 		const auto& weapon = *g_arsenal.active();

@@ -79,17 +79,19 @@ std::optional<PickupNotice> take(
             formatEventMessage(log.keyPickup, info.keyId.empty() ? "access" : prettifyEventName(info.keyId)) };
     }
     if (!info.pickupWeapon.empty()) {
-        const auto result = arsenal.pickUp(info.pickupWeapon);
-        return result == Arsenal::Pickup::Unknown
+        // A weapon taken from an enemy goes straight to the hand. A full one stays on the body.
+        const auto result = arsenal.pickUp(info.pickupWeapon, info.carrier);
+        return result == Arsenal::Pickup::Unknown || (info.carrier && result == Arsenal::Pickup::Full)
             ? std::nullopt : std::optional(takeWeapon(info.pickupWeapon, result, arsenal));
     }
     if (isComputerPickup(info)) {
         return readComputer(kit, item, log);
     }
     if (isAmmoPickup(info)) {
-        return arsenal.refillActive()
+        const auto* weapon = arsenal.refill();
+        return weapon
             ? std::optional(PickupNotice{ kAmmoSound,
-                formatEventMessage(log.ammoPickup, item, std::to_string(arsenal.active()->totalAmmo())) })
+                formatEventMessage(log.ammoPickup, item, std::to_string(weapon->totalAmmo())) })
             : std::nullopt;
     }
     auto& stats = life.stats;
@@ -153,7 +155,7 @@ std::vector<PickupNotice> collectPickups(
     const auto cell = (map.getCellDx() + static_cast<double>(map.getCellDy())) * 0.5;
     for (auto& info : combat.props) {
         auto* sprite = info.consumed ? nullptr : sprites.get(info.spriteIndex);
-        if (!sprite || !sprite->visible) {
+        if (!sprite || !sprite->visible || (info.carrier && !combat.offersWeapon(info))) {
             continue;
         }
         const auto reach = std::max({ cell * 0.32, sprite->collisionRadius, sprite->scale * 0.34 });
@@ -161,7 +163,8 @@ std::vector<PickupNotice> collectPickups(
             continue;
         }
         if (auto notice = take(info, map, life, kit, arsenal)) {
-            sprite->visible = false;
+            sprite->visible = info.carrier;
+            sprite->weaponTaken = info.carrier;
             info.consumed = true;
             combat.markConsumed(info);
             notices.push_back(std::move(*notice));

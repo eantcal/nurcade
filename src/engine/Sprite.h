@@ -129,6 +129,7 @@ struct Sprite {
     double y = 0.0;
     double facingRadians = 0.0;
     double scale = 1.0;
+    double growth = 1.0; // Drawn share of the size, while it comes out of a portal.
     double collisionRadius = 0.0;
     bool visible = true;
     Color transparentColor = makeColor(0, 0, 0);
@@ -143,6 +144,7 @@ struct Sprite {
     bool solidBody = false; // Live actors and physical props only. Pickups remain walkable.
     std::shared_ptr<const SpriteModel> model; // OpenGL draws this instead of the billboard.
     double modelTimeSeconds = std::numeric_limits<double>::infinity(); // Debris is settled by default.
+    bool weaponTaken = false; // The player has the weapon that this body carried.
     double modelClockSeconds = 0.0; // Unlike the animation time, it keeps running when the animation changes.
     std::optional<double> modelFacingRadians; // Follows facingRadians gradually once the actor moves.
     SpriteMotion motion;
@@ -291,6 +293,17 @@ struct Sprite {
     }
 
     std::vector<SpriteModelRig::Bone> modelPose() const
+    {
+        auto pose = bodyPose();
+        if (weaponTaken) {
+            for (const auto bone : model->rig->weapon) {
+                pose[bone] = {};
+            }
+        }
+        return pose;
+    }
+
+    std::vector<SpriteModelRig::Bone> bodyPose() const
     {
         constexpr double blendSeconds = 0.14;
         const auto& rig = *model->rig;

@@ -3101,6 +3101,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         to.UnlocksMap = from.UnlocksMap;
         to.SavePoint = from.SavePoint;
         to.PickupWeapon = from.PickupWeapon;
+        to.Portal = from.Portal;
         to.Explosive = from.Explosive;
         to.ExplosiveHitPoints = from.ExplosiveHitPoints;
         to.ExplosionRadiusCells = from.ExplosionRadiusCells;
@@ -5252,6 +5253,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
             PickupWeapon = sprite.PickupWeapon,
+            Portal = sprite.Portal,
             Explosive = sprite.Explosive,
             ExplosiveHitPoints = sprite.ExplosiveHitPoints,
             ExplosionRadiusCells = sprite.ExplosionRadiusCells,

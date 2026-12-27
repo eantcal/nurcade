@@ -182,6 +182,7 @@ namespace {
 			sprite.savePoint = readBool(entry, "savePoint", false);
 			sprite.pickupWeapon = readString(entry, "pickupWeapon",
 				readString(entry, "pickupWeaponFile", std::string()));
+			sprite.portal = readString(entry, "portal", std::string());
 			sprite.explosive = readBool(entry, "explosive", false);
 			sprite.explosiveHitPoints = readDouble(entry, "explosiveHitPoints", 45.0);
 			sprite.explosionRadiusCells = readDouble(entry, "explosionRadiusCells", 0.0);

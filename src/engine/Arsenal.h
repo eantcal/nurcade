@@ -49,6 +49,7 @@ public:
         bool fire = false;
         bool reload = false;
         std::array<bool, 9> select{};
+        bool unarmed = false; // Puts the weapon away.
     };
 
     struct Action {
@@ -80,13 +81,15 @@ public:
         Refilled,
         Full
     };
-    // Unlocks the weapon, or refills it when the player already has it. Equips it when the player is unarmed.
-    Pickup pickUp(const std::string& file);
+    // Unlocks the weapon, or refills it when the player already has it. Equips it when the player is unarmed,
+    // or a new one when asked to.
+    Pickup pickUp(const std::string& file, bool equipNew = false);
     // Display name of a weapon of the arsenal, or empty.
     std::string displayName(const std::string& file) const;
 
-    // Refills the weapon in hand. False when it needs no ammunition.
-    bool refillActive() noexcept;
+    // Refills the weapon in hand, or else one that ran out, which returns to the hand.
+    // Returns the refilled weapon, or null when none needs ammunition.
+    const ViewWeapon* refill() noexcept;
 
     bool unlockAll() noexcept; // True when something changed.
     enum class Refill { NoAmmoWeapon, Full, Refilled };
@@ -95,7 +98,8 @@ public:
     // Handles the keys of one simulation step. The caller applies the shot of active().
     Action operate(const Controls& controls);
 
-    // Animates the weapon in hand. Returns true when an empty magazine has been replaced.
+    // Animates the weapon in hand and puts it away when its last round is gone.
+    // Returns true when an empty magazine has been replaced.
     bool advance(double deltaSeconds, bool playerIsMoving) noexcept;
 
 private:
@@ -104,11 +108,15 @@ private:
     ViewWeapon* hand() noexcept;
     std::size_t find(const std::string& file) const;
     bool equipFirstUnlocked() noexcept;
+    bool putAway() noexcept;
+    void replaceEmptyWeapon() noexcept;
     bool reload() noexcept;
 
     std::vector<Entry> m_entries;
     std::size_t m_active = kNone;
+    std::size_t m_last = kNone; // Weapon held before the hands were bare.
     std::optional<ViewWeapon> m_bareHands;
     Controls m_previous;
     bool m_reloadPending = false;
+    bool m_emptied = false; // The weapon in hand has fired its last round.
 };

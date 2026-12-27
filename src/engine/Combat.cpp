@@ -156,6 +156,7 @@ RuntimeSpriteInfo describe(const SceneLoader::SpriteInstance& instance, bool isA
     info.persistenceKey = runtimeSpritePersistenceKey(worldPath, info.layerId, instance);
     info.keyId = keyIdFromSpriteIdentity(info.name, info.spriteSet);
     info.pickupWeapon = instance.pickupWeapon;
+    info.portal = instance.portal;
     info.pickupHealth = (std::max)(0.0, instance.pickupHealth);
     info.unlocksMap = instance.unlocksMap;
     info.savePoint = instance.savePoint;
@@ -185,6 +186,7 @@ RuntimeSpriteInfo describe(const SceneLoader::SpriteInstance& instance, bool isA
     info.destroyedScaleCells = (std::max)(0.05,
         responds ? instance.damageResponseDestroyedScaleCells : instance.destroyedScaleCells);
     info.blocksPlayer = !isActor && info.breakable();
+    info.carrier = isActor && !info.pickupWeapon.empty() && !info.breakable();
     return info;
 }
 
@@ -269,6 +271,7 @@ void Combat::clear()
     }
     actors.clear();
     props.clear();
+    m_portals.clear();
     m_sounds.reset();
 }
 
@@ -331,10 +334,15 @@ std::optional<std::size_t> Combat::spawn(
     if (isActor || (info.blocksPlayer && sprite.collisionRadius <= 0.0)) {
         sprite.collisionRadius = (std::max)(sprite.collisionRadius, sprite.scale * 0.28);
     }
-    sprite.followsGround = isActor ? !instance.passThroughWalls : info.name == "shuttle_pistol";
+    sprite.followsGround = isActor && !instance.passThroughWalls;
 
-    if (remembers(ledger.consumed, info.persistenceKey)) {
+    if (!info.portal.empty()) {
         sprite.visible = false;
+        sprite.growth = 0.0;
+    }
+    if (remembers(ledger.consumed, info.persistenceKey)) {
+        sprite.visible = info.carrier;
+        sprite.weaponTaken = info.carrier;
         info.consumed = true;
         if (auto* destroyed = sprites.get(info.destroyedSpriteIndex);
             destroyed && remembers(ledger.exploded, info.persistenceKey)) {
@@ -374,6 +382,7 @@ void Combat::update(const ActorScene& scene, double deltaSeconds)
         return;
     }
     m_sounds.updateAudibility(scene, actors);
+    m_portals.update(scene, *this, deltaSeconds);
     updateRangedAttacks(scene, deltaSeconds);
     m_actorSystem.update(scene.player, scene.sprites, scene.map, actors, deltaSeconds);
     m_sounds.updateWalk(scene, actors);
@@ -535,6 +544,7 @@ void Combat::applyActorState(SpriteActor& actor, Sprite& sprite, const RuntimeAc
     sprite.facingRadians = state.facingRadians;
     sprite.modelFacingRadians.reset();
     sprite.visible = state.visible;
+    sprite.growth = 1.0;
     actor.health = actor.maxHealth > 0.0 ? std::clamp(state.health, 0.0, actor.maxHealth) : state.health;
     showInjury(actor, sprite);
     actor.dead = state.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0);
@@ -590,6 +600,15 @@ void Combat::markConsumed(const RuntimeSpriteInfo& info)
     if (!info.persistenceKey.empty()) {
         ledger.consumed[info.persistenceKey] = true;
     }
+}
+
+bool Combat::offersWeapon(const RuntimeSpriteInfo& info) const noexcept
+{
+    if (info.pickupWeapon.empty() || info.consumed) {
+        return false;
+    }
+    return !info.carrier || std::any_of(actors.begin(), actors.end(),
+        [&info](const SpriteActor& actor) { return actor.spriteIndex == info.spriteIndex && actor.dead; });
 }
 
 void Combat::syncPropStates()

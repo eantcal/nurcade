@@ -253,7 +253,8 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`ActorSystem`](../../src/engine/ActorSystem.h) | States and movement of the enemies |
 | [`ActorTactics`](../../src/engine/ActorTactics.h) | What an enemy knows about the player and where it goes to fight |
 | [`PlayerLife`](../../src/engine/PlayerLife.h) | Energy, death, recovery attempts |
-| [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers |
+| [`Portals`](../../src/engine/Portals.h) | Passages that a node keeps open, and the enemies that come through |
+| [`Pickups`](../../src/engine/Pickups.h) | Keys, first aid, ammunition, map computers, weapons on the floor or on dead enemies |
 | [`Lifts`](../../src/engine/Lifts.h) | Floor choice, ride and arrival |
 | [`Mission`](../../src/engine/Mission.h) | Goal, objective text and statistics |
 | [`MissionPanel`](../../src/engine/MissionPanel.h) | Briefing and mission status |
@@ -282,7 +283,9 @@ When a wall is in the way, they follow a route from the A* search that the guide
 
 ### The player's shot
 
-A shot has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the fists of the demo. `Arsenal` hands it out while the player has no weapon. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. Explosions damage everything in their radius, the player included, and can set off other barrels.
+A shot has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the combat knife of the demo. `Arsenal` hands it out while the player has no weapon, and when the last round is gone. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. Explosions damage everything in their radius, the player included, and can set off other barrels.
+
+A sprite with a `portal` waits out of sight. The field names another sprite of the level, usually a node. `Portals` opens the passage when the player comes within six cells in plain view of the node, or damages it. Enemies then come through one at a time, already aware of the player, and other sprites with the same `portal` show the passage itself. It closes when the node is destroyed. The ledger remembers the open passages, and `Mission` counts the enemies left behind a closed one as stopped.
 
 ### Lives and checkpoints
 

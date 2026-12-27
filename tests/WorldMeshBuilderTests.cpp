@@ -678,6 +678,7 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
                 "vertices":[[0,0,0,0,0,1,0,0],[1,0,0,0,0,1,1,0],[0,1,0,0,0,1,0,1]],"indices":[0,1,2]}
         },
         "spriteModels": {"drone":{"asset":"robot","hover":{"elevation":0.1,"amplitude":0.02,"seconds":3},"rig":{
+            "weapon":[1],
             "skin":[[0,0,0,0,1,0,0,0],[0,1,0,0,2,2,0,0],[1,0,0,0,1,0,0,0]],
             "clips":{
                 "idle":{"seconds":1,"frames":[[[1,0,0,0,1,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0]]]},
@@ -708,6 +709,11 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
     sprite.animations.emplace_back("idle", DirectionalSpriteFrames{}, std::vector<DirectionalSpriteFrames>{}, 100.0, true);
     ASSERT_TRUE(sprite.setAnimation("attack"));
     sprite.advanceAnimation(2.0);
+    EXPECT_NE(SpriteModelRig::Bone{}, sprite.modelPose()[1]);
+    sprite.weaponTaken = true;
+    EXPECT_EQ(SpriteModelRig::Bone{}, sprite.modelPose()[1]);
+    EXPECT_FLOAT_EQ(4.0f, sprite.modelPose()[0][9]);
+    sprite.weaponTaken = false;
     ASSERT_TRUE(sprite.setAnimation("idle"));
     EXPECT_FLOAT_EQ(4.0f, sprite.modelPose()[0][9]);
     sprite.advanceAnimation(0.07);

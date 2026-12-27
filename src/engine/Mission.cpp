@@ -28,6 +28,13 @@ bool enemyKilled(const Combat& combat, const std::string& key)
     return state != combat.ledger.actors.end() && state->second.dead;
 }
 
+// Its passage closed before it came through.
+bool enemyShutOut(const Combat& combat, const std::string& key)
+{
+    const auto state = combat.ledger.actors.find(key);
+    return state == combat.ledger.actors.end() || (!state->second.visible && !state->second.dead);
+}
+
 bool itemCollected(const Combat& combat, const std::string& key)
 {
     for (const auto& info : combat.props) {
@@ -172,13 +179,16 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
         info.pickupWeapon = readJsonString(entry, "pickupWeapon", {});
         info.unlocksMap = readJsonBool(entry, "unlocksMap", false);
         const bool enemy = readJsonDouble(entry, "maxHealth", 0.0) > 0.0 && readJsonBool(entry, "chasePlayer", false);
-        const bool item = isMissionItem(info);
+        const bool item = !enemy && isMissionItem(info); // An enemy may carry a weapon.
         const auto response = entry.find("damageResponse");
         const bool breakable = readJsonBool(entry, "explosive", false)
             || (response != entry.end() && response->is_object());
 
         if (scope.enemies && enemy) {
             add(m_enemies);
+            if (SceneLoader::SpriteInstance source; !(source.name = readJsonString(entry, "portal", {})).empty()) {
+                m_portals[key] = runtimeSpritePersistenceKey(worldPath, layerId, source);
+            }
         }
         if (scope.keys && isKeyPickup(info) && add(m_keys)) {
             m_keyLayers[keyIdFromSpriteIdentity(info.name, info.spriteSet)] = layerId;
@@ -208,7 +218,11 @@ GameCompletionStats Mission::stats(const Combat& combat) const
     };
     return {
         .totalEnemies = static_cast<int>(m_enemies.size()),
-        .killedEnemies = count(m_enemies, enemyKilled),
+        .killedEnemies = count(m_enemies, [this](const Combat& fought, const std::string& key) {
+            const auto portal = m_portals.find(key);
+            return enemyKilled(fought, key)
+                || (portal != m_portals.end() && propDestroyed(fought, portal->second) && enemyShutOut(fought, key));
+        }),
         .totalKeys = static_cast<int>(m_keys.size()),
         .collectedKeys = count(m_keys, itemCollected),
         .totalItems = static_cast<int>(m_items.size()),
