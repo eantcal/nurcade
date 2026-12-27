@@ -207,6 +207,7 @@ RenderSceneView Game::view()
 {
     if (m_intro) {
         const auto poses = m_intro->pose();
+        m_intro->carry(m_scene.sprites, *m_scene.map);
         return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses };
     }
     return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram() };
@@ -248,6 +249,7 @@ void Game::skipLanding()
     }
     const bool ramp = m_intro->hasRamp();
     m_intro->silence();
+    m_intro->setDown(m_scene.sprites);
     m_intro.reset();
     if (ramp) {
         say("Use the rear ramp to reach the rooftop.");

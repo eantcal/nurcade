@@ -23,6 +23,8 @@
 /res/worlds/demo_embedded/coastal.world.json
 /res/worlds/demo_embedded/office.world.json
 /res/worlds/demo_embedded/annex.world.json
+/res/worlds/demo_embedded/research.world.json
+/res/worlds/demo_embedded/archives.world.json
 /res/worlds/demo_embedded/props/
 bin/
 obj/

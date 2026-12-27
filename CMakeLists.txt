@@ -453,14 +453,15 @@ set_target_properties(nuRCADEPackageResources PROPERTIES FOLDER "Packaging")
 find_program(NURCADE_PWSH pwsh)
 if(NURCADE_PWSH)
     set(NURCADE_COASTAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded")
-    set(NURCADE_COASTAL_WORLD "${NURCADE_COASTAL_DIR}/coastal.world.json")
+    # The buildings of the story, in order.
+    set(NURCADE_STORY_WORLDS office annex research archives)
+    list(TRANSFORM NURCADE_STORY_WORLDS REPLACE "(.+)" "${NURCADE_COASTAL_DIR}/\\1.world.json")
     file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.jpg"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
     add_custom_command(
-        OUTPUT "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/office.world.json"
-            "${NURCADE_COASTAL_DIR}/annex.world.json" "${NURCADE_COASTAL_DIR}/demo.world.json"
+        OUTPUT ${NURCADE_STORY_WORLDS} "${NURCADE_COASTAL_DIR}/demo.world.json"
         COMMAND "${NURCADE_PWSH}" -NoProfile -File
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/Update-CoastalDemoWorld.ps1"
             -OutputDirectory "${NURCADE_COASTAL_DIR}"
@@ -475,7 +476,7 @@ if(NURCADE_PWSH)
             ${NURCADE_COASTAL_FIXTURES}
         COMMENT "Generating the coastal demo world and rooftop intro"
         VERBATIM)
-    add_custom_target(nuRCADECoastalDemo DEPENDS "${NURCADE_COASTAL_WORLD}")
+    add_custom_target(nuRCADECoastalDemo DEPENDS ${NURCADE_STORY_WORLDS})
     add_dependencies(nuRCADEPlayer nuRCADECoastalDemo)
     set_target_properties(nuRCADECoastalDemo PROPERTIES FOLDER "Packaging")
 else()
@@ -628,11 +629,10 @@ install(DIRECTORY res/
         PATTERN "*.mid"
         PATTERN "*.midi"
         PATTERN "*.txt"
-        REGEX "/worlds/demo_embedded/((coastal|office|annex)[.]world[.]json|props)(/|$)" EXCLUDE)
+        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
-    install(FILES "${NURCADE_COASTAL_WORLD}" "${NURCADE_COASTAL_DIR}/office.world.json"
-        "${NURCADE_COASTAL_DIR}/annex.world.json"
+    install(FILES ${NURCADE_STORY_WORLDS}
         DESTINATION res/worlds/demo_embedded
         COMPONENT engine)
     install(DIRECTORY "${NURCADE_COASTAL_DIR}/props/"

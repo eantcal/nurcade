@@ -8,7 +8,7 @@ $demo = Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\res\worlds\demo_embed
 $output = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
 $stage = Join-Path $output.FullName ('.coastal-' + [guid]::NewGuid())
 try {
-    $world = & (Join-Path $PSScriptRoot 'New-DemoEnvironmentProps.ps1') -OutputDirectory $stage -LandingIntro -SolarPreview
+    $buildings = & (Join-Path $PSScriptRoot 'New-DemoEnvironmentProps.ps1') -OutputDirectory $stage -LandingIntro -SolarPreview
     foreach ($directory in Get-ChildItem -LiteralPath $stage -Directory | Where-Object LinkType) {
         $target = Join-Path $output.FullName $directory.Name
         if (!(Test-Path -LiteralPath $target -PathType Container)) {
@@ -24,12 +24,11 @@ try {
     Copy-Item -LiteralPath $demo.FullName -Destination $classic
     [IO.File]::Move($classic, (Join-Path $output.FullName $demo.Name), $true)
 
-    foreach ($building in 'office.world.json', 'annex.world.json') {
-        [IO.File]::Move((Join-Path $stage $building), (Join-Path $output.FullName $building), $true)
+    foreach ($building in $buildings) {
+        $target = Join-Path $output.FullName (Split-Path -Leaf $building)
+        [IO.File]::Move($building, $target, $true)
+        $target
     }
-    $coastal = Join-Path $output.FullName 'coastal.world.json'
-    [IO.File]::Move($world, $coastal, $true)
-    $coastal
 }
 finally {
     if (Test-Path -LiteralPath $stage) {

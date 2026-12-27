@@ -30,6 +30,7 @@ public sealed class WorldDocument
     public string? StartLayer { get; set; }
     public string? LandingIntroModel { get; set; }
     public WorldLandingRamp? LandingIntroRamp { get; set; }
+    public List<string>? LandingIntroFittings { get; set; }
     public Dictionary<string, WorldTextureDefinition> Textures { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, WorldBlockDefinition> Blocks { get; set; } =

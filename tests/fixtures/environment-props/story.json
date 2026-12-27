@@ -79,101 +79,60 @@
     ],
     "columns": [[4.6, 3.5], [4.6, 7.5]]
   },
-  "research": {
-    "nodes": {
-      "level_0": [14.35, 1.65],
-      "level_1": [5.5, 10.5],
-      "level_2": [8.5, 11.5],
-      "level_3": [4.5, 10.5],
-      "level_4": [5.4, 10.6],
-      "level_5": [6.5, 11.6],
-      "level_final": [11.5, 2.5],
-      "level_service": [11.5, 6.4]
-    },
-    "stationActors": [
-      ["cyborg_guard", 6.5, 4.5, 90],
-      ["item_medikit", 1.6, 11.4, 0],
-      ["item_ammo_box", 7.4, 1.6, 0],
-      ["argine07", 3.5, 6.5, 90]
+  "rideSeconds": 16,
+  "transit": {
+    "id": "level_transit",
+    "name": "Maglev Tunnel",
+    "theme": "station",
+    "brightness": 0.8,
+    "depthShading": 190,
+    "playerStart": { "xCell": 10.6, "yCell": 8.6, "facingDegrees": 225 },
+    "backgroundMusic": { "file": "audio/maglev_ride.ogg", "enabled": true, "loop": true, "volumePercent": 45 },
+    "rows": [
+      "uuuuuuuuuuuuuuuu",
+      "uuuuuuuLttttttRu",
+      "uuuuuuuLttttttRu",
+      "uuuuuuuLtqnnrtRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtYccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtWccetRu",
+      "uuuuuuuLtyssztRu",
+      "uuuuuuuLttttttRu",
+      "uuuuuuuLttttttRu",
+      "uuuuuuuuuuuuuuuu"
     ],
-    "goal": { "layer": "level_station", "row": 8, "column": 10 },
-    "mission": {
-      "title": "ALIEN CONTAINMENT",
-      "briefing": [
-        "All communications with the facility have been lost. Multiple extraterrestrial life forms have been detected throughout the building.",
-        "",
-        "Your objectives:",
-        "- Explore all sectors of the facility.",
-        "- Locate and destroy the alien biological nodes.",
-        "- Identify the source of the infestation.",
-        "- Take the maglev to the headquarters once this building is clear.",
-        "",
-        "If you fall, you start again from the rooftop.",
-        "",
-        "I will assist you throughout the operation. Good luck, Commander."
-      ],
-      "nodeSpriteSet": "alien_node",
-      "exitName": "Maglev",
-      "exitObjective": "Board the maglev",
-      "completionTitle": "RESEARCH BUILDING SECURED",
-      "nextWorld": "office.world.json",
-      "nextWorldPrompt": "TAKE THE MAGLEV TO THE HEADQUARTERS",
-      "restartOnDeath": true
-    }
+    "lights": [[10.98, 5.6, 0.7], [10.98, 8.0, 0.7], [10.98, 10.4, 0.7]]
   },
   "annex": {
     "name": "demo - Research annex",
-    "goal": { "layer": "level_roof", "row": 7, "column": 9 },
-    "rideSeconds": 16,
+    "goal": { "layer": "level_station", "row": 6, "column": 10 },
     "mission": {
       "title": "THE BREACH",
       "briefing": [
-        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom, and the network leads back to its origin there.",
+        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom. This is where the creatures came in.",
         "",
         "Your objectives:",
         "- Find the blue key in the Security Block.",
-        "- Destroy the remaining nodes and the origin of the network.",
-        "- Reach the annex rooftop for extraction.",
-        "",
-        "The dropship will not take off until I confirm that the threat is neutralized.",
+        "- Destroy the nodes, down to the hall of the Breach.",
+        "- Take the maglev to the research building once the annex is clear.",
         "",
         "If you fall, you start again from the train."
       ],
       "nodeSpriteSet": "alien_node",
-      "exitName": "Extraction",
-      "exitObjective": "Board the dropship",
-      "completionTitle": "MISSION COMPLETE",
-      "firstWorld": "coastal.world.json",
+      "exitName": "Maglev",
+      "exitObjective": "Board the maglev",
+      "completionTitle": "ANNEX SECURED",
+      "nextWorld": "research.world.json",
+      "nextWorldPrompt": "TAKE THE MAGLEV TO THE RESEARCH BUILDING",
+      "firstWorld": "office.world.json",
       "restartOnDeath": true
     },
-    "transit": {
-      "id": "level_transit",
-      "name": "Maglev Tunnel",
-      "theme": "station",
-      "brightness": 0.8,
-      "depthShading": 190,
-      "playerStart": { "xCell": 10.6, "yCell": 8.6, "facingDegrees": 225 },
-      "backgroundMusic": { "file": "audio/maglev_ride.ogg", "enabled": true, "loop": true, "volumePercent": 45 },
-      "rows": [
-        "uuuuuuuuuuuuuuuu",
-        "uuuuuuuLttttttRu",
-        "uuuuuuuLttttttRu",
-        "uuuuuuuLtqnnrtRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtYccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtWccetRu",
-        "uuuuuuuLtyssztRu",
-        "uuuuuuuLttttttRu",
-        "uuuuuuuLttttttRu",
-        "uuuuuuuuuuuuuuuu"
-      ],
-      "lights": [[10.98, 5.6, 0.7], [10.98, 8.0, 0.7], [10.98, 10.4, 0.7]]
-    },
+
     "stationNodes": [[1.8, 1.7]],
     "stationActors": [
       ["soldier", 4.5, 2.5, 90],
@@ -329,9 +288,85 @@
           ["Workshop compressor", 12.2, 10.8, 200]
         ]
       }
+    ]
+  },
+  "research": {
+    "name": "demo - Research building",
+    "goal": { "layer": "level_station", "row": 8, "column": 10 },
+    "mission": {
+      "title": "ALIEN CONTAINMENT",
+      "briefing": [
+        "The Breach is closed, but its network still draws power from here. The staff carried the first samples into this building.",
+        "",
+        "Your objectives:",
+        "- Find the green key in the Armory, then the red key in the Laboratory.",
+        "- Destroy the alien nodes. The lift needs the red key to reach the Service Deck.",
+        "- Take the maglev to the archives once this building is clear.",
+        "",
+        "If you fall, you start again from the train."
+      ],
+      "nodeSpriteSet": "alien_node",
+      "exitName": "Maglev",
+      "exitObjective": "Board the maglev",
+      "completionTitle": "RESEARCH BUILDING SECURED",
+      "nextWorld": "archives.world.json",
+      "nextWorldPrompt": "TAKE THE MAGLEV TO THE ARCHIVES",
+      "firstWorld": "office.world.json",
+      "restartOnDeath": true
+    },
+    "stationActors": [
+      ["cyborg_guard", 6.5, 4.5, 90],
+      ["item_medikit", 1.6, 11.4, 0],
+      ["item_ammo_box", 7.4, 1.6, 0],
+      ["argine07", 3.5, 6.5, 90]
+    ],
+    "keep": [
+      { "id": "level_1", "nodes": [[5.5, 10.5]] },
+      { "id": "level_0", "nodes": [[14.35, 1.65]] },
+      { "id": "level_3", "nodes": [[4.5, 10.5]] },
+      { "id": "level_service", "requiredKey": "red", "nodes": [[11.5, 6.4]] }
+    ]
+  },
+  "archives": {
+    "name": "demo - Archives",
+    "goal": { "layer": "level_roof", "row": 7, "column": 9 },
+    "mission": {
+      "title": "THE BLUE VAULT",
+      "briefing": [
+        "Every branch of the network ends here. Its heart grows in the Blue Vault, under the archives of the company.",
+        "",
+        "Your objectives:",
+        "- Find the green key in the Forbidden Archives and the red key in the Legal Office.",
+        "- Take the blue key from the Library and open the vault.",
+        "- Destroy the remaining nodes and the heart of the network.",
+        "- Reach the rooftop for extraction.",
+        "",
+        "The dropship will not take off until I confirm that the threat is neutralized.",
+        "",
+        "If you fall, you start again from the train."
+      ],
+      "nodeSpriteSet": "alien_node",
+      "exitName": "Extraction",
+      "exitObjective": "Board the dropship",
+      "completionTitle": "MISSION COMPLETE",
+      "firstWorld": "office.world.json",
+      "restartOnDeath": true
+    },
+    "stationActors": [
+      ["missile_brute", 4.5, 2.5, 90],
+      ["argine07", 6.5, 5.5, 90],
+      ["item_weapon_pistol", 7.4, 9.5, 0],
+      ["item_medikit", 1.6, 11.4, 0],
+      ["item_ammo_box", 7.4, 1.6, 0]
+    ],
+    "keep": [
+      { "id": "level_5", "nodes": [[6.5, 11.6]], "actors": [["item_key_green", 12.5, 10.5, 0]] },
+      { "id": "level_4", "nodes": [[5.4, 10.6]], "actors": [["item_key_red", 13.5, 12.5, 0]] },
+      { "id": "level_2", "nodes": [[8.5, 11.5]] },
+      { "id": "level_final", "requiredKey": "blue", "nodes": [[11.5, 2.5, 0.95, 420]], "nodeLight": true }
     ],
     "roof": {
-      "name": "Annex Rooftop",
+      "name": "Archives Rooftop",
       "actors": [
         ["sheet_brute", 12.5, 4.5, 180],
         ["missile_brute", 10.5, 11.2, 270]

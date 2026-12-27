@@ -7,6 +7,7 @@
     "scaleCells": 1.1,
     "collision": true
   },
+  "pilot": { "xCell": 6.438, "yCell": 7.47, "facingDegrees": 180, "scaleCells": 0.616, "verticalOffsetCells": 0.312 },
   "playerStart": {
     "xCell": 9.68,
     "yCell": 7.25,

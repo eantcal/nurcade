@@ -93,14 +93,14 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 ### The mission
 
-The coastal demo tells a story in three buildings, **The Breach**. Aliens have taken over a research facility and planted biological nodes on its floors.
+The coastal demo tells a story in four buildings, **The Breach**. Aliens have taken over a company on the coast and planted biological nodes on its floors.
 
-1. The guide robot gives you your orders on the rooftop. Press **Enter** to begin.
-2. Destroy the eight nodes of the research building. The robot leads you to them. A node explodes, so shoot it from a distance.
-3. Take the lift to the **Maglev Terminal** and board the train. It does not leave while a node is alive. The score of the first building is counted here.
-4. The train takes you to the headquarters, an office building with a reception, an open space, meeting rooms and an executive floor. You keep your weapons and your score, while keys, maps and nodes start again from zero.
-5. Find the green key in the personnel office, destroy the five nodes and go back to the train. The boardroom and the server room are behind that key.
-6. The last stop is the annex. Destroy its five nodes, including the origin behind the blue key, and board the dropship on the annex rooftop.
+1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. Find the green key in the personnel office, because the boardroom and the server room are behind it.
+2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures came in.
+3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
+4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and board the dropship on the rooftop.
+
+The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero.
 
 There are no lives to count and no recovery stations. If you die, you start the building again from its entrance. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 
@@ -243,7 +243,7 @@ ctest --test-dir out/build/linux-x64
 ```
 
 The Linux build does not generate the coastal demo. Pass the path of the
-`coastal.world.json` produced by a Windows build, and keep `office.world.json`, `annex.world.json` and `props` beside it. On WSL, start the player with
+`office.world.json` produced by a Windows build, and keep `annex.world.json`, `research.world.json`, `archives.world.json` and `props` beside it. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -429,8 +429,8 @@ in the interior. The west and east rooms in Laboratory's south wing each have
 a ramp with a landing and a cool work light. Additional lights mark the north
 rooms. The courtyard ramp is still available.
 
-The elevator also serves **Service Deck (8)**, **Coastal Rooftop (9)** and the
-**Maglev Terminal**, the last in the list. All ten cabins use matching metal-lined walls and a single north-facing
+The elevator of the furnished demo also serves **Service Deck (8)** and **Coastal Rooftop (9)**. In
+the story, these floors are divided between the research building and the archives. All cabins use matching metal-lined walls and a single north-facing
 sliding door. The rooftop cabin has a concrete housing set into the deck.
 The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
 OpenGL samples it in the viewing direction as the player turns and looks up
@@ -438,10 +438,11 @@ or down. The panorama is a distant coastal city below the terrace, with the sea 
 
 #### Stories across worlds
 
-The player build also generates `office.world.json` and `annex.world.json`, the
-second and the third building. Their floors are drawn with symbols in
-`story-office.json` and `story.json`, both in `tests/fixtures/environment-props`,
-and built by `tests/Add-DemoStory.ps1`. Any world can use the same rules with
+The player build generates `office.world.json`, `annex.world.json`,
+`research.world.json` and `archives.world.json`, the four buildings in the order of
+the story. The plans are in `story-office.json` and `story.json`, both in
+`tests/fixtures/environment-props`, and `tests/Add-DemoStory.ps1` builds them. The floors
+of the first two are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
 an optional `mission` object next to `gameGoal`:
 
 | Field | Meaning |

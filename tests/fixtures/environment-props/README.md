@@ -76,7 +76,8 @@ share the `office-props` images. Each set has a color, a relief (`normal`) and a
 (`material`) image, and `office-furniture-glow` lights the screens and lamps.
 
 `story.json` holds the mission texts, the places of the nodes and the floor plans of the
-maglev terminal and the annex. `story-office.json` does the same for the headquarters, and
+maglev terminal and the annex. For the research building and the archives it lists the
+facility floors to `keep`. `story-office.json` describes the headquarters, and
 lists the office furniture with its size in cells and its images, and the surfaces with relief.
 
 The glTF scene transforms are baked into the static meshes. The largest meshes
@@ -217,6 +218,13 @@ uses opaque tinted glass with roughness-controlled reflections from the roof's
 360-degree panorama. `panoramaReflection` in the OpenGL material controls how
 much of the panorama contributes. The red channel of the packed map limits
 that contribution in sheltered areas such as the cargo bay.
+
+`dropship-cockpit.mesh.json` holds the instruments, the seats and the equipment racks, in the
+same units as the ship. `dropship-cockpit-glow.png` lights the screens and the buttons. The pilot,
+`cyborg-pilot.rig.json`, is the skin of the cyborg guard with a seated `idle` clip. These parts are
+original to nuRCADE. The world lists the models that descend with the ship in `landingIntroFittings`,
+and the player lifts the sprites that stand inside it. A walkway wall behind the seats keeps the
+player out of the cockpit.
 
 ## Rooftop daylight preview
 

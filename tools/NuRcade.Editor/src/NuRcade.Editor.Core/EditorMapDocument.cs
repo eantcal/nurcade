@@ -44,6 +44,7 @@ public sealed class EditorMapDocument
     public string? StartLayerId { get; set; }
     public string? LandingIntroModel { get; set; }
     public WorldLandingRamp? LandingIntroRamp { get; set; }
+    public List<string>? LandingIntroFittings { get; set; }
     public string? DefaultHorizonImage { get; set; }
     public string? RootHorizonImage { get; set; }
     public bool Panorama360 { get; set; }

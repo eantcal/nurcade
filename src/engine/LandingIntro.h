@@ -15,7 +15,9 @@
 #include <span>
 #include <stop_token>
 #include <string_view>
+#include <vector>
 
+class SpriteCollection;
 class WorldMap;
 
 inline constexpr std::string_view kDropshipAsset = "Tevy dropship";
@@ -39,6 +41,10 @@ public:
     // Moves the camera and the models to the current moment. The result is valid until the next call.
     std::span<const ModelPose> pose();
 
+    // The sprites that stand inside the model come down with it.
+    void carry(SpriteCollection& sprites, const WorldMap& map);
+    void setDown(SpriteCollection& sprites) const; // Puts them back in their places.
+
 private:
     struct Ramp {
         std::size_t modelIndex;
@@ -50,6 +56,13 @@ private:
         ModelPose pose(float angle, float lift) const noexcept;
     };
 
+    struct Passenger {
+        std::size_t spriteIndex;
+        double verticalOffset;
+    };
+
+    double lift() const noexcept;
+
     LandingIntro(const Player& camera, std::size_t modelIndex)
         : m_camera(camera)
         , m_modelIndex(modelIndex)
@@ -58,10 +71,12 @@ private:
 
     Player m_camera;
     std::size_t m_modelIndex;
+    std::vector<std::size_t> m_fittings; // Models fixed to the first one.
+    std::optional<std::vector<Passenger>> m_passengers;
     double m_descent = 0.0; // World units.
     std::optional<Ramp> m_ramp;
     double m_elapsed = 0.0;
     bool m_dropshipAudio = false;
     std::stop_source m_audioStop;
-    std::array<ModelPose, 2> m_poses{};
+    std::vector<ModelPose> m_poses;
 };

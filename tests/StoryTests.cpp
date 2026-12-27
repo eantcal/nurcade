@@ -190,6 +190,50 @@ TEST_F(LandingIntroTests, TheDropshipOpensItsRamp)
     EXPECT_EQ(sounds.size(), 3u);
 }
 
+TEST_F(LandingIntroTests, TheCabinComesDownWithTheShip)
+{
+    addModel(std::string(kDropshipAsset));
+    addModel("cabin");
+    addModel("lamp");
+    WorldModelWalkway walkway;
+    walkway.floors.push_back({ -1, 1, 0.5, 0.5, 0.3, 0.3 });
+    auto models = map.getModels();
+    auto ship = std::make_shared<WorldModelMesh>(*models[0].mesh);
+    ship->walkway = walkway;
+    ship->vertices.resize(3);
+    ship->indices = { 0, 1, 2 };
+    models[0].mesh = ship;
+    models[0].collision = true;
+    map.setModels(std::move(models));
+    ASSERT_GT(map.groundHeightAt(6 * kCell, 6 * kCell), 0.0);
+    SpriteCollection sprites;
+    Sprite pilot;
+    pilot.x = pilot.y = 6 * kCell;
+    pilot.verticalOffset = 5.0;
+    sprites.add(pilot);
+    pilot.x = 9 * kCell;
+    sprites.add(pilot);
+
+    auto intro = LandingIntro::create(nlohmann::json::parse(R"({ "landingIntroModel": "Tevy dropship",
+        "landingIntroFittings": [ "cabin", "missing" ] })"), map, player);
+    ASSERT_TRUE(intro);
+    const auto lift = 2.0 * kCell;
+    ASSERT_EQ(intro->pose().size(), 2u);
+    EXPECT_EQ(intro->pose()[1].modelIndex, 1u);
+    EXPECT_FLOAT_EQ(intro->pose()[1].transform[13], static_cast<float>(lift));
+    intro->carry(sprites, map);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0 + lift);
+    EXPECT_DOUBLE_EQ(sprites.get(1)->verticalOffset, 5.0); // Outside.
+    fly(*intro);
+    intro->carry(sprites, map);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0);
+
+    auto skipped = LandingIntro::create({ { "landingIntroModel", "Tevy dropship" } }, map, player);
+    skipped->carry(sprites, map);
+    skipped->setDown(sprites);
+    EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, 5.0);
+}
+
 TEST_F(FootstepsTests, RunningTakesLongerSteps)
 {
     const auto walking = walk(10.0, false);

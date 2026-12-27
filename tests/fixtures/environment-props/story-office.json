@@ -92,18 +92,19 @@
     "Fire alarm": { "id": "office-fire-alarm", "scaleCells": 0.0479, "images": "office-props" }
   },
   "goal": { "layer": "level_station", "row": 6, "column": 10 },
-  "rideSeconds": 16,
   "mission": {
-    "title": "THE HEADQUARTERS",
+    "title": "ALIEN INFESTATION",
     "briefing": [
-      "The nodes of the research building were only a branch. The network continues through the headquarters, where the alarm was switched off by hand.",
+      "All communications with the company have been lost. Multiple extraterrestrial life forms have been detected in its buildings, starting from the headquarters.",
       "",
       "Your objectives:",
       "- Find the green key in the personnel office of the Open Space.",
-      "- Destroy the nodes on every floor, up to the boardroom.",
+      "- Locate and destroy the alien nodes on every floor, up to the boardroom.",
       "- Take the maglev to the annex once this building is clear.",
       "",
-      "If you fall, you start again from the train."
+      "If you fall, you start again from the rooftop.",
+      "",
+      "I will assist you throughout the operation. Good luck, Commander."
     ],
     "nodeSpriteSet": "alien_node",
     "exitName": "Maglev",
@@ -111,14 +112,14 @@
     "completionTitle": "HEADQUARTERS SECURED",
     "nextWorld": "annex.world.json",
     "nextWorldPrompt": "TAKE THE MAGLEV TO THE ANNEX",
-    "firstWorld": "coastal.world.json",
     "restartOnDeath": true
   },
+  "roof": { "name": "Headquarters Rooftop", "landing": true },
   "stationNodes": [],
   "stationActors": [
     ["soldier", 4.5, 2.5, 90],
     ["argine07", 6.5, 5.5, 90],
-    ["item_weapon_pistol", 7.4, 9.5, 0],
+    ["item_weapon_submachine_gun", 7.4, 9.5, 0],
     ["item_medikit", 1.6, 11.4, 0],
     ["item_ammo_box", 7.4, 1.6, 0]
   ],

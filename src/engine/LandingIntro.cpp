@@ -5,6 +5,7 @@
 
 #include "JsonFields.h"
 #include "Lifts.h"
+#include "SpriteCollection.h"
 #include "WorldMap.h"
 
 #include <algorithm>
@@ -66,6 +67,14 @@ std::optional<LandingIntro> LandingIntro::create(
     intro.m_descent = 2.0 * map.getCellDy();
     intro.m_dropshipAudio = asset == kDropshipAsset;
     intro.m_camera.setCenterProj(1.05);
+    if (const auto fittings = world.find("landingIntroFittings"); fittings != world.end() && fittings->is_array()) {
+        for (const auto& name : *fittings) {
+            const auto part = name.is_string() ? find(name.get<std::string>()) : models.end();
+            if (part != models.end() && part != model) {
+                intro.m_fittings.push_back(static_cast<std::size_t>(part - models.begin()));
+            }
+        }
+    }
 
     const auto config = world.find("landingIntroRamp");
     if (config == world.end() || !config->is_object()) {
@@ -126,19 +135,58 @@ void LandingIntro::silence()
     m_audioStop = std::stop_source{};
 }
 
+double LandingIntro::lift() const noexcept
+{
+    return m_descent * (1.0 - eased(m_elapsed / kDescentSeconds));
+}
+
+void LandingIntro::carry(SpriteCollection& sprites, const WorldMap& map)
+{
+    if (!m_passengers) {
+        m_passengers.emplace();
+        const auto& model = map.getModels()[m_modelIndex];
+        for (std::size_t index = 0; index < sprites.all().size(); ++index) {
+            const auto& sprite = *sprites.get(index);
+            if (std::hypot(sprite.x - model.x, sprite.y - model.y) < 3.0 * model.height
+                && map.groundHeightAt(sprite.x, sprite.y) > map.modelBaseHeight(model)) {
+                m_passengers->push_back({ index, sprite.verticalOffset });
+            }
+        }
+    }
+    for (const auto& [index, offset] : *m_passengers) {
+        if (auto* sprite = sprites.get(index)) {
+            sprite->verticalOffset = offset + lift();
+        }
+    }
+}
+
+void LandingIntro::setDown(SpriteCollection& sprites) const
+{
+    for (const auto& [index, offset] : m_passengers.value_or(std::vector<Passenger>{})) {
+        if (auto* sprite = sprites.get(index)) {
+            sprite->verticalOffset = offset;
+        }
+    }
+}
+
 std::span<const ModelPose> LandingIntro::pose()
 {
     const auto remaining = 1.0 - eased(m_elapsed / kDescentSeconds);
-    const auto lift = static_cast<float>(m_descent * remaining);
+    const auto lift = static_cast<float>(this->lift());
     m_camera.setSlope(static_cast<int>(std::lround(0.52 * remaining * m_camera.getYProjRes())));
-    std::size_t count = 0;
+    m_poses.clear();
     if (lift > 0.0f) {
-        m_poses[count] = ModelPose{ m_modelIndex };
-        m_poses[count++].transform[13] = lift;
+        m_poses.push_back({ m_modelIndex });
+        for (const auto index : m_fittings) {
+            m_poses.push_back({ index });
+        }
+        for (auto& pose : m_poses) {
+            pose.transform[13] = lift;
+        }
     }
     if (m_ramp && m_elapsed < kRampStart + kRampSeconds) {
         const auto open = eased((m_elapsed - kRampStart) / kRampSeconds);
-        m_poses[count++] = m_ramp->pose(static_cast<float>((1.0 - open) * m_ramp->closedAngle), lift);
+        m_poses.push_back(m_ramp->pose(static_cast<float>((1.0 - open) * m_ramp->closedAngle), lift));
     }
-    return std::span(m_poses).first(count);
+    return m_poses;
 }

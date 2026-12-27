@@ -5386,7 +5386,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     private void LoadDefaultWorld()
     {
-        var worldPath = FindRepoFile("res", "worlds", "demo_embedded", "coastal.world.json")
+        var worldPath = FindRepoFile("res", "worlds", "demo_embedded", "office.world.json")
             ?? FindRepoFile("res", "worlds", "demo_embedded", "demo.world.json");
         if (worldPath is null) {
             ValidationMessages.Add("Could not locate the demo world package.");

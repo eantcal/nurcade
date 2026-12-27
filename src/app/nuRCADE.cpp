@@ -2607,7 +2607,7 @@ static
 bool LoadDefaultWorldIntoEngine()
 {
 	if (g_openGLRenderer) {
-		if (const auto path = findBundledDemoFile("coastal.world.json"); !path.empty()) {
+		if (const auto path = findBundledDemoFile("office.world.json"); !path.empty()) {
 			return LoadProjectOrWorldIntoEngine(path);
 		}
 	}
@@ -2761,6 +2761,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 static void finishLandingIntro()
 {
 	const bool disembark = g_landingIntro->hasRamp();
+	g_landingIntro->setDown(g_sceneSprites);
 	cancelLandingIntro();
 	if (disembark) {
 		pushEventMessage("Use the rear ramp to reach the rooftop.");
@@ -3601,6 +3602,9 @@ void Render3DEnvironment() {
 		using Ms = std::chrono::duration<double, std::milli>;
 
 		const auto poses = g_landingIntro ? g_landingIntro->pose() : std::span<const ModelPose>{};
+		if (g_landingIntro) {
+			g_landingIntro->carry(g_sceneSprites, *theWorldMap);
+		}
 		const RenderSceneView scene{
 			g_landingIntro ? g_landingIntro->camera() : *g_player,
 			*theWorldMap,

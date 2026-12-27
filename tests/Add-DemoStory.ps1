@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 
-# The Breach: alien nodes and a maglev terminal in the coastal facility, and the other buildings along the line.
+# The Breach: four buildings along the maglev line, with alien nodes to destroy. The headquarters and the annex are
+# drawn from rows of symbols. The research building and the archives share the floors of the coastal facility.
 
 function Copy-DemoValue($Value) {
     return $Value | ConvertTo-Json -Depth 100 -Compress | ConvertFrom-Json -AsHashtable
@@ -361,7 +362,7 @@ function Add-StoryTextures($World, $TextureKeys, $Textures, $Fixtures, $PropsDir
     }
 }
 
-# Adds the story to the coastal facility and returns the worlds of the other buildings by file name.
+# Returns the worlds of the buildings by file name, in the order of the story.
 function Add-DemoStory {
     param(
         [Parameter(Mandatory)] [System.Collections.IDictionary] $World,
@@ -410,32 +411,9 @@ function Add-DemoStory {
     $argine.health = $argine.maxHealth = 90
     $factory.Sprites['argine07'] = $argine
 
-    # The other buildings start from the facility as it was before the story.
-    $annex = Copy-DemoValue $World
+    # Every building starts from the facility as it was before the story.
     $headquarters = Copy-DemoValue $World
 
-    $research = $story.research
-    foreach ($id in $research.nodes.Keys) {
-        Add-StoryNodes $factory ($World.layers | Where-Object id -EQ $id) @(,$research.nodes[$id])
-    }
-    $station = ConvertTo-StoryLevel $factory $story.station
-    Add-StoryActors $factory $station $research.stationActors
-    Add-StoryGuide $station
-    $stops = [ordered]@{}
-    foreach ($link in $World.layerTransitions) {
-        $stops[$link.fromLayer] ??= @{ trigger = $link.trigger }
-    }
-    foreach ($link in $World.layerTransitions) {
-        $stops[$link.toLayer].arrival = $link.targetPlayerStart
-        if ($link.requiredKey) { $stops[$link.toLayer].requiredKey = $link.requiredKey }
-    }
-    $stops[$station.id] = Get-StoryStop $station
-    $World.layers += $station
-    Connect-StoryLifts $World $stops @($station.id)
-    $World.gameGoal = $research.goal
-    $World.mission = $research.mission
-
-    $office.transit = $story.annex.transit
     foreach ($id in $office.themes.Keys) { $story.themes[$id] = $office.themes[$id] }
     foreach ($name in $office.furniture.Keys) { $factory.ModelScales[$name] = $office.furniture[$name].scaleCells }
 
@@ -471,19 +449,24 @@ function Add-DemoStory {
 
     return [ordered]@{
         'office.world.json' = New-StoryBuilding $headquarters $story $factory $office
-        'annex.world.json' = New-StoryBuilding $annex $story $factory $story.annex
+        'annex.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.annex
+        'research.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.research
+        'archives.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.archives
     }
 }
 
-# A building at the next stop of the train. It keeps the rooftop of the facility only when its plan has one.
+# A stop of the train. It keeps the floors and the rooftop of the facility that its plan names.
 function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     $roof = $World.layers | Where-Object id -EQ 'level_roof'
     $roofStop = $World.layerTransitions | Where-Object fromLayer -EQ 'level_roof' | Select-Object -First 1
     $roofArrival = ($World.layerTransitions | Where-Object toLayer -EQ 'level_roof' | Select-Object -First 1).targetPlayerStart
 
-    # Only the rooftop keeps its blocks.
+    # Only the floors that stay keep their blocks.
     $blocks = @{}
-    $kept = if ($Plan.roof) { @($roof.cells | ForEach-Object { $_ }) + $roofStop.trigger.blockId }
+    $floors = [ordered]@{}
+    foreach ($floor in $Plan.keep) { $floors[$floor.id] = $World.layers | Where-Object id -EQ $floor.id }
+    $facilityLinks = $World.layerTransitions
+    $kept = @($floors.Values; if ($Plan.roof) { $roof }) | ForEach-Object { $_.cells } | ForEach-Object { $_ }
     foreach ($id in @($kept) + '00') {
         if ($World.blocks.ContainsKey($id)) { $blocks[$id] = $World.blocks[$id] }
     }
@@ -494,24 +477,30 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
         Where-Object { !$blocks.ContainsKey($_) }))
 
     $World.name = $Plan.name
-    foreach ($field in 'landingIntroModel', 'landingIntroRamp') { $World.Remove($field) }
+    $landing = [bool]$Plan.roof.landing
+    if (!$landing) {
+        foreach ($field in 'landingIntroModel', 'landingIntroRamp', 'landingIntroFittings') { $World.Remove($field) }
+    }
     $World.layers = @()
     $World.layerTransitions = @()
     $World.spriteInstances = @()
 
-    $transit = ConvertTo-StoryLevel $Factory $Plan.transit -Moving
-    Add-StoryGuide $transit
+    if (!$landing) {
+        $transit = ConvertTo-StoryLevel $Factory $Story.transit -Moving
+        Add-StoryGuide $transit
+        $World.layers += $transit
+    }
     $station = ConvertTo-StoryLevel $Factory $Story.station
     Add-StoryActors $Factory $station $Plan.stationActors
     Add-StoryNodes $Factory $station $Plan.stationNodes
     Add-StoryGuide $station
     $stops = [ordered]@{ $station.id = Get-StoryStop $station }
-    $World.layers = @($transit, $station)
-    foreach ($floor in $Plan.floors) {
-        $level = ConvertTo-StoryLevel $Factory $floor
+    $World.layers += $station
+    foreach ($floor in @($Plan.keep) + @($Plan.floors) | Where-Object { $_ }) {
+        $level = $floors[$floor.id] ?? (ConvertTo-StoryLevel $Factory $floor)
         Add-StoryActors $Factory $level $floor.actors
         Add-StoryNodes $Factory $level $floor.nodes
-        Add-StoryGuide $level
+        if (!$floors.Contains($floor.id)) { Add-StoryGuide $level }
         if ($floor.nodeLight) {
             # The origin lights up its hall.
             $level.models += @{
@@ -520,23 +509,34 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
                 light = @{ color = '#7CFF5A'; rangeCells = 4.2; intensity = 2.2; heightFraction = 0.0 }
             }
         }
-        $stops[$level.id] = Get-StoryStop $level $floor.requiredKey
+        $stops[$level.id] = if ($floors.Contains($floor.id)) {
+            @{
+                trigger = ($facilityLinks | Where-Object fromLayer -EQ $floor.id | Select-Object -First 1).trigger
+                arrival = ($facilityLinks | Where-Object toLayer -EQ $floor.id | Select-Object -First 1).targetPlayerStart
+                requiredKey = $floor.requiredKey
+            }
+        } else { Get-StoryStop $level $floor.requiredKey }
         $World.layers += $level
     }
 
     if ($Plan.roof) {
         $roof.name = $Plan.roof.name
-        $roof.spriteInstances = @()
-        $roof.playerStart = $roofArrival
-        Add-StoryActors $Factory $roof $Plan.roof.actors
-        Add-StoryGuide $roof
+        if (!$landing) {
+            # The dropship waits here with its pilot.
+            $roof.spriteInstances = @($roof.spriteInstances | Where-Object spriteSet -EQ 'cyborg_pilot')
+            $roof.playerStart = $roofArrival
+            Add-StoryActors $Factory $roof $Plan.roof.actors
+            Add-StoryGuide $roof
+        }
         $stops[$roof.id] = @{ trigger = $roofStop.trigger; arrival = $roofArrival }
         $World.layers += $roof
     }
     Connect-StoryLifts $World $stops @($stops.Keys)
-    $World.layerTransitions += @{ fromLayer = $transit.id; toLayer = $station.id; automaticSeconds = $Plan.rideSeconds }
+    if (!$landing) {
+        $World.layerTransitions += @{ fromLayer = $transit.id; toLayer = $station.id; automaticSeconds = $Story.rideSeconds }
+    }
 
-    $World.startLayer = $transit.id
+    $World.startLayer = $landing ? $roof.id : $transit.id
     # The root repeats a level without music of its own, because its music plays on all such levels.
     $World.activeLayer = $station.id
     $World.playerStart = $station.playerStart

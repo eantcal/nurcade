@@ -864,11 +864,11 @@ TEST(WorldJsonLoaderTests, ScannedSurfacesRequireSeparateMappedChannels)
     EXPECT_FALSE(map.usesSurfaceTexture(2));
 }
 
-#ifdef NURCADE_COASTAL_FILE
+#ifdef NURCADE_STORY_DIR
 TEST(WorldJsonLoaderTests, ArgineHasSkinnedGeometryAndAStableFinalPose)
 {
     WorldMap map;
-    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(NURCADE_COASTAL_FILE, map, "level_station").success);
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromFile(NURCADE_STORY_DIR "/research.world.json", map, "level_station").success);
     const auto model = map.spriteModel("argine07");
     ASSERT_TRUE(model && model->mesh && model->mesh->material && model->rig);
     const auto& mesh = *model->mesh;

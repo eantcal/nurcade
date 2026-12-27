@@ -69,9 +69,10 @@ public sealed class WorldFieldPreservationTests
     }
 
     [TestMethod]
-    [DataRow("coastal.world.json")]
     [DataRow("office.world.json")]
     [DataRow("annex.world.json")]
+    [DataRow("research.world.json")]
+    [DataRow("archives.world.json")]
     public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
     {
         var path = GeneratedWorld(file);
@@ -85,7 +86,7 @@ public sealed class WorldFieldPreservationTests
     [TestMethod]
     public void MovingArgineKeepsTheStationActorAndItsRig()
     {
-        var path = GeneratedWorld("coastal.world.json");
+        var path = GeneratedWorld("research.world.json");
         var source = File.ReadAllText(path);
         Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
             string.Join(Environment.NewLine, errors));

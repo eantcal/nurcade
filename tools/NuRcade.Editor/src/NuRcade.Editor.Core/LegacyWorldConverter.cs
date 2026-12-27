@@ -166,6 +166,7 @@ public static class LegacyWorldConverter
             }
             world.LandingIntroModel = map.LandingIntroModel;
             world.LandingIntroRamp = map.LandingIntroRamp;
+            world.LandingIntroFittings = map.LandingIntroFittings;
         }
 
         return world;
@@ -219,6 +220,7 @@ public static class LegacyWorldConverter
         map.Mission = world.Mission;
         map.LandingIntroModel = world.LandingIntroModel;
         map.LandingIntroRamp = world.LandingIntroRamp;
+        map.LandingIntroFittings = world.LandingIntroFittings;
         map.StartLayerId = world.StartLayer ?? map.ActiveLayerId;
         foreach (var (name, asset) in world.ModelAssets ?? []) {
             map.ModelAssets.Add(name, asset);

@@ -26,9 +26,15 @@ if ($LandingIntro) {
         }
     }
     $layout.assets += @{ name = 'Helipad marking'; id = 'helipad' }
+    $layout.assets += @{
+        name = 'Dropship cockpit'
+        id = 'dropship-cockpit'
+        material = @{ metallic = 0.25; roughness = 0.5; emissiveTexture = 'dropship-cockpit-glow' }
+    }
     $layout.textures += @(
         @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
-        @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' }
+        @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' },
+        @{ name = 'Dropship instruments'; id = 'dropship-cockpit-glow' }
     )
 }
 if ($SolarPreview) {
@@ -167,8 +173,9 @@ foreach ($entry in $modelEntries) {
         $mesh.material = @{
             metallic = $entry.material.metallic
             roughness = $entry.material.roughness
-            metallicRoughnessTexture = $textureKeys[$entry.material.metallicRoughnessTexture]
-            normalTexture = $textureKeys[$entry.material.normalTexture]
+        }
+        foreach ($map in 'metallicRoughnessTexture', 'normalTexture') {
+            if ($entry.material[$map]) { $mesh.material[$map] = $textureKeys[$entry.material[$map]] }
         }
         if ($entry.material.ContainsKey('panoramaReflection')) {
             $mesh.material.panoramaReflection = $entry.material.panoramaReflection
@@ -247,6 +254,15 @@ $world.spriteModels.cyborg_guard = @{
     )
 }
 $world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'
+if ($LandingIntro) {
+    # The pilot is the same cyborg, seated. Its sprite is empty, like the ship in the classic renderer.
+    $world.spriteModels.cyborg_pilot = @{
+        asset = 'Cyborg guard'
+        yawDegrees = -90
+        rig = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-pilot.rig.json') -Raw | ConvertFrom-Json -AsHashtable
+    }
+    $world.spriteSets += 'sprites/cyborg_pilot/cyborg_pilot.sprite.json'
+}
 
 Copy-Item -LiteralPath (Join-Path $fixtures 'coastal-roof.png') -Destination $textureDirectory.FullName
 . (Join-Path $PSScriptRoot 'Add-DemoUpperFloors.ps1')
@@ -525,6 +541,12 @@ if ($LandingIntro) {
         yCell = $landing.ship.yCell
         yawDegrees = $landing.ship.yawDegrees
         scaleCells = $landing.ship.scaleCells
+    }, @{
+        asset = 'Dropship cockpit'
+        xCell = $landing.ship.xCell
+        yCell = $landing.ship.yCell
+        yawDegrees = $landing.ship.yawDegrees
+        scaleCells = $landing.ship.scaleCells
     })
     $roof.playerStart = $landing.playerStart
     # The companion has its own movement controller, not an enemy patrol.
@@ -533,7 +555,9 @@ if ($LandingIntro) {
     $pistol.name = 'shuttle_pistol'
     $pistol.xCell = 10.73
     $pistol.yCell = 7.25
-    $roof.spriteInstances = @($roof.spriteInstances | Where-Object { $_ }) + @($pistol)
+    $pilot = @{ name = 'dropship_pilot'; spriteSet = 'cyborg_pilot'; visible = $true; chasePlayer = $false; passThroughWalls = $true }
+    foreach ($field in $landing.pilot.Keys) { $pilot[$field] = $landing.pilot[$field] }
+    $roof.spriteInstances = @($roof.spriteInstances | Where-Object { $_ }) + @($pistol, $pilot)
     foreach ($spawn in @(@(12.75, 4.75), @(7.5, 11.25))) {
         $enemy = ($allSprites | Where-Object spriteSet -eq 'sheet_brute' | Select-Object -First 1) | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
         $enemy.name = "roof_guard_$($roof.spriteInstances.Count)"
@@ -562,6 +586,7 @@ if ($LandingIntro) {
     }
     $world.startLayer = $roof.id
     $world.landingIntroModel = $landing.ship.asset
+    $world.landingIntroFittings = @('Dropship cockpit')
     $world.landingIntroRamp = @{
         asset = $rampName
         camera = $landing.introCamera
@@ -635,6 +660,9 @@ if ($LandingIntro) {
         $buildings[$file] | ConvertTo-Json -Depth 100 -Compress |
             Set-Content -LiteralPath (Join-Path $OutputDirectory $file) -Encoding utf8NoBOM
     }
+    # The story replaces the single facility.
+    Remove-Item -LiteralPath $worldPath
+    return $buildings.Keys | ForEach-Object { Join-Path $OutputDirectory $_ }
 }
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

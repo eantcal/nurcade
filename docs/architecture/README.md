@@ -241,7 +241,7 @@ Replacing the images of an enemy with a [`SpriteModel`](../../src/engine/SpriteM
 
 Debris depends only on the time since the object broke. When a level is loaded again, the pieces are already where they came to rest.
 
-Models placed in the level are different from sprites. They are part of the level mesh, they can block movement, and they cast shadows. The landing sequence moves the dropship and its ramp by passing a `ModelPose` with the scene.
+Models placed in the level are different from sprites. They are part of the level mesh, they can block movement, and they cast shadows. The landing sequence moves the dropship and its ramp by passing a `ModelPose` with the scene. The models in `landingIntroFittings`, such as the cockpit, move with the ship, and so do the sprites inside it.
 
 ## 9. Game rules
 
