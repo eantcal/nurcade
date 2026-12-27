@@ -79,6 +79,7 @@ public:
     void endBriefing();
     void toggleMissionStatus(); // Only in worlds with nodes.
     void toggleMap(); // The hologram of the guide.
+    void switchFlashlight();
     void toggleImmortality();
 
     // The other commands of the Game menu.

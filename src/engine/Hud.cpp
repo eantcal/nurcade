@@ -399,6 +399,11 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
             weapon->ammoInMagazine() > 0 ? kLabelColor : kAlarmColor, true);
         keyBottom -= lineHeight + 6;
     }
+    if (kit.flashlight) {
+        drawHudLabel(canvas, { right - panelWidth, keyBottom - lineHeight, right, keyBottom },
+            kit.flashlightOn ? "LIGHT ON" : "LIGHT OFF", kit.flashlightOn ? kAccentColor : kLabelColor, true);
+        keyBottom -= lineHeight + 6;
+    }
     constexpr int keySize = 26;
     constexpr int keySpacing = keySize + 4;
     const auto keyCount = static_cast<int>(kit.keys.size());

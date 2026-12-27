@@ -1824,6 +1824,17 @@ namespace {
 		}
 	}
 
+	void switchFlashlight()
+	{
+		if (!g_openGLRenderer || g_landingIntro || g_briefingOpen || !g_playerLife.alive() || g_gameCompleted) return;
+		if (g_playerKit.switchFlashlight()) {
+			playWorldSoundEffect(kFlashlightSound);
+		}
+		else {
+			pushEventMessage("You have no flashlight");
+		}
+	}
+
 	HudView currentHudView()
 	{
 		std::string performance;
@@ -2688,7 +2699,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	if (loadingDifferentProject) {
 		g_activeLayerId.clear();
 		g_combat.ledger = {};
-		g_playerKit.keys.clear();
+		g_playerKit = {};
 		g_autoCheckpoint = {};
 		g_playerLife.revive();
 		g_gameCompleted = false;
@@ -2737,6 +2748,8 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	}
 	if (loadingDifferentProject && !g_campaign.weapons.entries.empty()) {
 		g_arsenal.restore(g_campaign.weapons);
+		g_playerKit.flashlight = g_campaign.flashlight;
+		g_playerKit.flashlightOn = g_campaign.flashlightOn;
 	}
 	cancelLandingIntro();
 	closeBriefing();
@@ -2803,7 +2816,8 @@ static
 void ContinueStory()
 {
 	const auto next = g_currentWorldDir + g_mission.plan().nextWorld;
-	g_campaign = { g_missionSummary.totalScore(), g_missionSummary.totalSeconds(), g_arsenal.state() };
+	g_campaign = { g_missionSummary.totalScore(), g_missionSummary.totalSeconds(), g_arsenal.state(),
+		g_playerKit.flashlight, g_playerKit.flashlightOn };
 	LoadProjectIntoEngine(next);
 }
 
@@ -3612,7 +3626,8 @@ void Render3DEnvironment() {
 			g_sceneSprites.all(),
 			g_landingIntro ? nullptr : g_arsenal.active(),
 			poses,
-			g_landingIntro ? nullptr : g_guide.hologram()
+			g_landingIntro ? nullptr : g_guide.hologram(),
+			!g_landingIntro && g_playerKit.flashlightOn
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.
@@ -4034,6 +4049,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case 'M':
 			if ((HIWORD(lParam) & KF_REPEAT) == 0 && !g_missionSummary.enteringName()) {
 				toggleGuideProjection();
+			}
+			return 0L;
+
+		case 'F':
+			if ((HIWORD(lParam) & KF_REPEAT) == 0 && !g_missionSummary.enteringName()) {
+				switchFlashlight();
 			}
 			return 0L;
 

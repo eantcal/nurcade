@@ -467,6 +467,12 @@ function Add-DemoStory {
     $argine.attackBurstPauseSeconds = 1.6
     $argine.health = $argine.maxHealth = 90
     $factory.Sprites['argine07'] = $argine
+    $flashlight = Copy-DemoValue $factory.Sprites['item_medikit']
+    $flashlight.spriteSet = 'item_flashlight'
+    $flashlight.pickupHealth = 0
+    $flashlight.explosive = $flashlight.savePoint = $false
+    $flashlight.scaleCells = $office.furniture['Flashlight'].scaleCells
+    $factory.Sprites['item_flashlight'] = $flashlight
 
     # Every building starts from the facility as it was before the story.
     $headquarters = Copy-DemoValue $World
@@ -505,6 +511,8 @@ function Add-DemoStory {
         if ($TextureKeys["$images-glow"]) { $mesh.material.emissiveTexture = $TextureKeys["$images-glow"] }
         $headquarters.modelAssets[$name] = $mesh
     }
+    $headquarters.spriteModels.item_flashlight = @{ asset = 'Flashlight'; scale = 1.0 }
+    $headquarters.spriteSets += 'sprites/items/item_flashlight/item_flashlight.sprite.json'
 
     return [ordered]@{
         'office.world.json' = New-StoryBuilding $headquarters $story $factory $office

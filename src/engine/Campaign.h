@@ -10,4 +10,6 @@ struct CampaignProgress {
     int score = 0;
     double seconds = 0.0;
     Arsenal::State weapons;
+    bool flashlight = false;
+    bool flashlightOn = false;
 };

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -207,6 +208,40 @@ TEST_F(CombatTests, TheLedgerRemembersTheDeadAndTheDestroyed)
     EXPECT_FALSE(sprites.get(combat.props.back().spriteIndex)->visible);
     EXPECT_TRUE(sprites.get(combat.props.back().destroyedSpriteIndex)->visible);
     EXPECT_TRUE(combat.actorPositions(sprites).empty()); // The dead do not hold doors open.
+}
+
+TEST_F(CombatTests, AnEnemyWithDebrisLeavesItsPiecesWhereItFalls)
+{
+    auto pieces = std::make_shared<SpriteModel>();
+    auto body = std::make_shared<SpriteModel>();
+    body->debris = "pieces";
+    map.setSpriteModels({ { "enemy", body }, { "pieces", pieces } });
+    const auto index = spawn(enemy("cyborg", 4.5));
+    const auto remains = combat.props.front().destroyedSpriteIndex;
+    ASSERT_NE(sprites.get(remains), nullptr);
+    EXPECT_FALSE(sprites.get(remains)->visible);
+
+    sprites.get(index)->x = 6.0 * kCell; // It dies away from its post.
+    auto bomb = barrel("bomb", 6.0);
+    bomb.explosionDamage = 1000.0;
+    spawn(bomb);
+    combat.damageProp({ player, map, sprites }, combat.props.back(), 10.0);
+    const auto check = [&](std::size_t bodyIndex, std::size_t piecesIndex) {
+        EXPECT_TRUE(combat.actors.front().dead);
+        EXPECT_FALSE(sprites.get(bodyIndex)->visible);
+        EXPECT_TRUE(sprites.get(piecesIndex)->visible);
+        EXPECT_EQ(sprites.get(piecesIndex)->model, pieces);
+        EXPECT_DOUBLE_EQ(sprites.get(piecesIndex)->x, 6.0 * kCell);
+    };
+    check(index, remains);
+    EXPECT_DOUBLE_EQ(sprites.get(remains)->modelTimeSeconds, 0.0);
+    update();
+
+    combat.clear();
+    sprites.clear();
+    const auto back = spawn(enemy("cyborg", 4.5));
+    check(back, combat.props.front().destroyedSpriteIndex);
+    EXPECT_GT(sprites.get(combat.props.front().destroyedSpriteIndex)->modelTimeSeconds, 100.0); // Settled.
 }
 
 // The barrel plays the node. It is close enough to be noticed, but it hurts nobody.

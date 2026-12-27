@@ -87,6 +87,13 @@ std::optional<PickupNotice> take(
     if (isComputerPickup(info)) {
         return readComputer(kit, item, log);
     }
+    if (isFlashlightPickup(info)) {
+        if (kit.flashlight) {
+            return std::nullopt;
+        }
+        kit.flashlight = kit.flashlightOn = true;
+        return PickupNotice{ kFlashlightSound, "Flashlight on. Press F to switch it off and on." };
+    }
     if (isAmmoPickup(info)) {
         const auto* weapon = arsenal.refill();
         return weapon
@@ -119,6 +126,12 @@ bool PlayerKit::addKey(const std::string& key)
     return true;
 }
 
+bool PlayerKit::switchFlashlight() noexcept
+{
+    flashlightOn = flashlight && !flashlightOn;
+    return flashlight;
+}
+
 bool isKeyPickupIdentity(const std::string& name, const std::string& spriteSet)
 {
     return containsIgnoreCase(spriteSet, "item_key")
@@ -144,6 +157,11 @@ bool isAmmoPickup(const RuntimeSpriteInfo& info)
 bool isMedikitPickup(const RuntimeSpriteInfo& info)
 {
     return info.pickupHealth > 0.0 || identifiedAs(info, "medikit") || identifiedAs(info, "medic");
+}
+
+bool isFlashlightPickup(const RuntimeSpriteInfo& info)
+{
+    return identifiedAs(info, "flashlight");
 }
 
 std::vector<PickupNotice> collectPickups(

@@ -144,6 +144,15 @@ bool remembers(const std::map<std::string, bool>& ledger, const std::string& key
     return entry != ledger.end() && entry->second;
 }
 
+void leavePieces(const Sprite& body, Sprite& pieces)
+{
+    pieces.x = body.x;
+    pieces.y = body.y;
+    pieces.facingRadians = body.modelFacingRadians.value_or(body.facingRadians);
+    pieces.followsGround = body.followsGround;
+    pieces.visible = true;
+}
+
 RuntimeSpriteInfo describe(const SceneLoader::SpriteInstance& instance, bool isActor,
     const std::string& worldPath, const std::string& activeLayerId)
 {
@@ -327,6 +336,15 @@ std::optional<std::size_t> Combat::spawn(
         }
     }
 
+    const auto body = isActor && !info.breakable() && !info.carrier ? map.spriteModel(instance.spriteSet) : nullptr;
+    if (body && !body->debris.empty()) {
+        info.shatters = true;
+        info.destroyedSpriteIndex = add(*look, false, instance.scaleCells, 0.0);
+        auto& pieces = *sprites.get(info.destroyedSpriteIndex);
+        pieces.model = map.spriteModel(body->debris);
+        pieces.setAnimation("death"); // For the renderer without models.
+    }
+
     // Appending the effect sprites above may reallocate the collection.
     auto& sprite = *sprites.get(index);
     sprite.solidBody = info.blocksPlayer || isActor;
@@ -356,6 +374,10 @@ std::optional<std::size_t> Combat::spawn(
         sprite.idleOffsetSeconds = static_cast<double>(index % 7) * 0.43;
         if (const auto state = ledger.actors.find(actor.persistenceKey); state != ledger.actors.end()) {
             applyActorState(actor, sprite, state->second);
+        }
+        if (info.shatters && actor.dead) {
+            sprite.visible = false;
+            leavePieces(sprite, *sprites.get(info.destroyedSpriteIndex));
         }
         actors.push_back(std::move(actor));
     }
@@ -668,7 +690,10 @@ void Combat::killActor(const ActorScene& scene, SpriteActor& actor, Sprite& spri
     if (actor.deathAnimationStarted) {
         return;
     }
-    if (sprite.setAnimation("death")) {
+    if (shatter(scene, actor, sprite)) {
+        actor.deathAnimationStarted = true;
+    }
+    else if (sprite.setAnimation("death")) {
         actor.deathAnimationStarted = true;
         actor.soundStop = {};
         m_sounds.playEvent(scene, sprite, "death", actor.soundStop.get_token());
@@ -677,6 +702,25 @@ void Combat::killActor(const ActorScene& scene, SpriteActor& actor, Sprite& spri
         sprite.visible = false;
     }
     storeActorState(scene.sprites, actor);
+}
+
+bool Combat::shatter(const ActorScene& scene, SpriteActor& actor, Sprite& sprite)
+{
+    const auto info = std::find_if(props.begin(), props.end(), [&actor](const RuntimeSpriteInfo& candidate) {
+        return candidate.shatters && candidate.spriteIndex == actor.spriteIndex;
+    });
+    auto* pieces = info != props.end() ? scene.sprites.get(info->destroyedSpriteIndex) : nullptr;
+    if (!pieces) {
+        return false;
+    }
+    leavePieces(sprite, *pieces);
+    pieces->modelTimeSeconds = 0.0;
+    pieces->animationTimeSeconds = 0.0;
+    pieces->animationFrameIndex = 0;
+    sprite.visible = false;
+    actor.soundStop = {};
+    m_sounds.playEvent(scene, *pieces, "death", actor.soundStop.get_token());
+    return true;
 }
 
 void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)

@@ -30,6 +30,12 @@ double headingOf(const Player& player)
     return static_cast<double>(ray) / player.deg360() * std::numbers::pi * 2.0;
 }
 
+// How the robot moves, in cells and seconds.
+constexpr double kAcceleration = 14.0;
+constexpr double kBraking = 4.0;
+constexpr double kResponse = 9.0; // Evens out the speed when the destination moves with the player.
+constexpr double kTurnRate = 7.0; // Radians.
+
 // An enemy that can reach the player from close by.
 std::optional<WorldMap::Point2d> nearbyThreat(const GuideScene& scene, WorldMap::Point2d player)
 {
@@ -205,6 +211,11 @@ void Guide::offerTip(const GuideScene& scene)
         m_tips.weapons = true;
         say("Walk over weapons to collect them. Use the number keys to switch weapons.");
     }
+    else if (!m_tips.flashlight && !scene.kit.flashlight && std::any_of(scene.combat.props.begin(), scene.combat.props.end(),
+                 [](const auto& info) { return isFlashlightPickup(info); })) {
+        m_tips.flashlight = true;
+        say("It is dark here. Pick up a flashlight from the floor, and press F to switch it.");
+    }
     else if (!scene.kit.mapUnlocked && !m_tips.map) {
         m_tips.map = true;
         say("Walk up to a computer to unlock the floor map. It appears automatically.");
@@ -324,6 +335,9 @@ void Guide::update(const GuideScene& scene, double seconds)
         guide.cooldown = 0;
         guide.label.clear();
         guide.yield = GuideYield(scene.map.getCellDx());
+        guide.velocity = {};
+        guide.travelling = false;
+        robot->facingRadians = std::atan2(player.second - robot->y, player.first - robot->x);
     }
     guide.yield.observe(player, seconds);
     const WorldMap::Point2d here{ robot->x, robot->y };
@@ -345,12 +359,14 @@ void Guide::update(const GuideScene& scene, double seconds)
     guide.cooldown -= seconds;
     const bool refreshRoute = guide.cooldown <= 0.0;
     if (refreshRoute) {
-        guide.cooldown = 0.25;
+        guide.cooldown = 0.05;
+        guide.path.clear();
         const auto goal = target(scene);
         if (!goal) {
             guide.label.clear();
             guide.route.clear();
             guide.next = here;
+            guide.velocity = {};
             return;
         }
         const bool changed = goal->label != guide.label;
@@ -458,6 +474,7 @@ void Guide::update(const GuideScene& scene, double seconds)
             guide.behind = distance(here, lead);
             const auto path = guideRoute(scene.map, here, lead, robot->collisionRadius, lift);
             guide.next = path.empty() ? here : path.front();
+            guide.path = path;
         }
     }
     if (cabin && guide.cabinSide) {
@@ -531,48 +548,93 @@ void Guide::update(const GuideScene& scene, double seconds)
         else if (guide.hold > 0 && distance(here, player) < 0.9 * cell) next = here;
     }
 
-    const auto remaining = distance(here, next);
-    const bool walking = remaining > 0.035 * cell;
-    // The next turn of a longer way. Do not stop there until the regular refresh.
-    if (!walking && !guide.aside && guide.hold <= 0 && guide.behind > 0.1 * cell && guide.cooldown < 0.17) guide.cooldown = 0;
-    const auto facing = walking && !guide.aside ? next : player;
-    robot->facingRadians = std::atan2(facing.second - here.second, facing.first - here.first);
-    robot->setAnimationOrFallback(walking ? "walk" : "idle", "idle");
-    if (!walking) return;
+    // Turn toward the next waypoint but one as soon as the way there is free.
+    auto& path = guide.path;
+    const bool onRoute = !path.empty() && !guide.cabinSide && next == guide.next && next == path.front();
+    while (onRoute && path.size() > 1 && open(here, path[1])) {
+        path.erase(path.begin());
+        guide.next = next = path.front();
+    }
+    auto remaining = distance(here, next);
+    if (onRoute) {
+        for (std::size_t i = 1; i < path.size(); ++i) remaining += distance(path[i - 1], path[i]);
+    }
 
-    // Faster than the player, also when they run.
-    const auto speed = std::clamp(std::max(3.0 * guide.behind,
-        1.3 * guide.yield.playerSpeed() + (guide.aside ? 1.5 * cell : 0.0)), 2.5 * cell, 7.0 * cell);
-    const auto length = std::min(remaining, seconds * speed);
-    const auto heading = std::atan2(next.second - here.second, next.first - here.first);
-    const auto toward = [&](double turn) {
-        return WorldMap::Point2d{ here.first + length * std::cos(heading + turn), here.second + length * std::sin(heading + turn) };
-    };
+    // Small corrections can wait, unless the place matters.
+    const auto pace = std::hypot(guide.velocity.first, guide.velocity.second);
+    const bool precise = guide.cabinSide || guide.aside;
+    const bool walking = remaining > (precise || pace > 0.05 * cell ? 0.035 : 0.12) * cell;
+    // The next turn of a longer way. Do not stop there until the regular refresh.
+    if (!walking && !guide.aside && guide.hold <= 0 && guide.behind > 0.12 * cell && guide.cooldown < 0.02) guide.cooldown = 0;
+
     const auto crowds = [&](WorldMap::Point2d to) {
         return !guide.aside && !guide.cabinSide && guide.yield.inTheWay(to, radius)
             && guide.yield.clearance(to) < guide.yield.clearance(here);
     };
-    const auto step = [&](double turn) {
-        const auto to = toward(turn);
+    WorldMap::Point2d wanted{};
+    if (walking) {
+        const auto heading = std::atan2(next.second - here.second, next.first - here.first);
+        const auto ahead = [&](double turn, double reach) {
+            return WorldMap::Point2d{ here.first + reach * std::cos(heading + turn), here.second + reach * std::sin(heading + turn) };
+        };
+        // Look a little ahead. Only go around the player and moving bodies, and slow down before a closed door.
+        auto reach = std::min(distance(here, next), 0.25 * cell);
+        std::optional<double> turn;
+        for (int attempt = 0; attempt < 4 && !turn; ++attempt) {
+            const auto to = ahead(0, reach);
+            if (open(here, to) && !crowds(to)) turn = 0;
+            else if (bodyBetween(here, to) || crowds(to)) break;
+            else reach *= 0.4;
+        }
+        const bool closed = !turn && !bodyBetween(here, ahead(0, reach)) && !crowds(ahead(0, reach));
+        for (const double side : { std::numbers::pi / 6, std::numbers::pi / 3, std::numbers::pi / 2 }) {
+            if (turn || closed) break;
+            const auto to = ahead(guide.detour * side, reach);
+            if (open(here, to) && !crowds(to)) turn = guide.detour * side;
+        }
+        if (turn || closed) guide.stuckSeconds = 0;
+        else if ((guide.stuckSeconds += seconds) > 0.5) {
+            guide.stuckSeconds = 0;
+            guide.detour = -guide.detour;
+        }
+        if (turn) {
+            // Keep up with the player, also when they run, and brake in time for the end of the way.
+            const auto fastest = std::clamp(std::max(3.0 * guide.behind,
+                1.3 * guide.yield.playerSpeed() + (guide.aside ? 1.5 * cell : 0.0)), 2.5 * cell, 7.0 * cell);
+            const auto room = reach < 0.2 * cell && distance(here, next) > reach ? reach : remaining;
+            const auto company = precise ? 0.0 : guide.yield.playerSpeed() * std::min(1.0, room / (0.2 * cell));
+            const auto speed = std::min(fastest, company + std::sqrt(2 * kBraking * cell * room));
+            wanted = { speed * std::cos(heading + *turn), speed * std::sin(heading + *turn) };
+        }
+    }
+
+    // The robot has weight: it gathers speed, slows down and turns gradually.
+    const WorldMap::Point2d change{ wanted.first - guide.velocity.first, wanted.second - guide.velocity.second };
+    const auto effort = guide.aside ? 3.5 : 1.0;
+    const auto share = std::min({ 1.0, effort * kResponse * seconds,
+        effort * kAcceleration * cell * seconds / std::max(std::hypot(change.first, change.second), 1e-9) });
+    guide.velocity.first += share * change.first;
+    guide.velocity.second += share * change.second;
+    const auto move = [&](WorldMap::Point2d velocity) {
+        const WorldMap::Point2d to{ here.first + velocity.first * seconds, here.second + velocity.second * seconds };
         if (!open(here, to) || crowds(to)) return false;
+        guide.velocity = velocity;
         robot->x = to.first;
         robot->y = to.second;
         return true;
     };
-    if (step(0)) {
-        guide.stuckSeconds = 0;
-        return;
-    }
-    // Wait at a closed door. Only go around the player and moving bodies.
-    if (!bodyBetween(here, toward(0)) && !crowds(toward(0))) return;
-    for (const double turn : { std::numbers::pi / 6, std::numbers::pi / 3, std::numbers::pi / 2 }) {
-        if (step(guide.detour * turn)) return;
-    }
-    guide.stuckSeconds += seconds;
-    if (guide.stuckSeconds > 0.5) {
-        guide.stuckSeconds = 0;
-        guide.detour = -guide.detour;
-    }
+    // Slide along what it touches on the outside of a turn.
+    const auto drift = guide.velocity;
+    if (!move(drift) && !move({ drift.first, 0 }) && !move({ 0, drift.second }) && !move(wanted)) guide.velocity = {};
+
+    const auto speed = std::hypot(guide.velocity.first, guide.velocity.second);
+    guide.travelling = speed > (guide.travelling ? 0.3 : 0.8) * cell;
+    robot->setAnimationOrFallback(guide.travelling ? "walk" : "idle", "idle");
+    const auto facing = guide.travelling && !guide.aside
+        ? std::atan2(guide.velocity.second, guide.velocity.first)
+        : std::atan2(player.second - robot->y, player.first - robot->x);
+    const auto turn = std::remainder(facing - robot->facingRadians, 2 * std::numbers::pi);
+    robot->facingRadians += std::clamp(turn * std::min(1.0, 9.0 * seconds), -kTurnRate * seconds, kTurnRate * seconds);
 }
 
 // The map opens above the guide once a computer has unlocked it.

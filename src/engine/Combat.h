@@ -51,6 +51,7 @@ struct RuntimeSpriteInfo {
     std::string damageEffectSound;
     std::size_t explosionSpriteIndex = kInvalidSpriteIndex;
     std::size_t destroyedSpriteIndex = kInvalidSpriteIndex;
+    bool shatters = false; // An enemy that leaves pieces instead of a body.
     bool explosionActive = false;
     double explosionElapsedSeconds = 0.0;
     double explosionDurationSeconds = 0.0;
@@ -155,6 +156,8 @@ private:
     void damageActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite, double damage,
         std::pair<double, double> origin);
     void killActor(const ActorScene& scene, SpriteActor& actor, Sprite& sprite);
+    // Leaves the pieces of an enemy whose model has debris. False when it has none.
+    bool shatter(const ActorScene& scene, SpriteActor& actor, Sprite& sprite);
     void explode(const ActorScene& scene, RuntimeSpriteInfo& info);
     void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y);
     void shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const Sprite& shooterSprite);

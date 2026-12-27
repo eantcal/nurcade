@@ -52,7 +52,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 - **Sprites** — Doom-style eight-direction billboards with multi-frame animation clips (idle / walk / attack / death) and per-distance LOD (mip-map) selection.
 - **Actor AI** — sprites can patrol, detect, chase, return home, and attack; enemies have health, melee or ranged (burst-fire) attacks, and death animations. Weapon fire makes *noise* that temporarily widens nearby enemies' alert radius.
 - **Weapons** — first-person view weapons (pistol, super shotgun, automatic submachine gun) with magazines, reserve ammo, reloads, automatic/semi-auto fire, weapon bob, and per-weapon range/damage. Switch weapons with the number keys. Until you find a weapon you fight with a combat knife. It needs contact, but no other enemy hears it. When a weapon has no ammunition left, another loaded one replaces it, or the knife if there is none. An ammo box brings the empty weapon back. The bodies of some enemies give up their weapon: the two guards on the first rooftop carry the submachine gun.
-- **Pickups** — medikits (health), ammo boxes, key cards (open locked doors), and a computer that unlocks the minimap, plus decorative props.
+- **Pickups** — medikits (health), ammo boxes, key cards (open locked doors), a flashlight, and a computer that unlocks the minimap, plus decorative props.
 - **Interactive doors** — door blocks open on approach (optionally gated by a required key), animate through texture frames, play a sound, and auto-close.
 - **HUD** — an unlockable minimap with a player marker and compass heading, player status (health / weapon / ammo), and an event log for pickups and events.
 - **Photos and recordings** — save the scene as a PNG or record an animated GIF while you play (Windows).
@@ -73,6 +73,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `Space` | Fire the active weapon, or stab with the knife |
 | `M` | Show or hide the map that the guide robot projects |
 | `R` | Reload |
+| `F` | Switch the flashlight on or off, once you have found one (OpenGL renderer) |
 | `Tab` | Show or hide the mission status (coastal demo) |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
@@ -96,7 +97,7 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 The coastal demo tells a story in four buildings, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
 
-1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. You land with a combat knife: the two guards on the rooftop carry the first rifles. No alien has come this far, because the nodes here are still dormant. Find the green key in the personnel office, because the boardroom and the server room are behind it.
+1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. You land with a combat knife: the two guards on the rooftop carry the first rifles. No alien has come this far, because the nodes here are still dormant. The storage floor holds weapons, computers and safes. It is almost dark, so take one of the flashlights from the floor there and press **F** to switch it. You keep it in the next buildings. Find the green key in the personnel office, because the boardroom and the server room are behind it.
 2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures come in. From here on you meet berserk soldiers too, and the nodes are awake.
 3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
 4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and board the dropship on the rooftop.

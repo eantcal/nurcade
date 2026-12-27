@@ -75,6 +75,8 @@ desks, swivel chairs, tables, partitions, appliances and screens. Those share th
 baked contact shadows. The Poly Haven office models have fewer triangles than the originals and
 share the `office-props` images. Each set has a color, a relief (`normal`) and a finish
 (`material`) image, and `office-furniture-glow` lights the screens and lamps.
+The racks, boxes, safes and flashlights of the storage floor (`storage-*`, `flashlight.mesh.json`)
+were generated for nuRCADE too, and share the `storage-props` images.
 
 `story.json` holds the mission texts, the places of the nodes with their `portals`, in the same
 order, and the floor plans of the
@@ -121,6 +123,8 @@ The manifests record the upper floors, objects, lights, and ramp routes.
 The Cyborg guard is a separate ranged enemy in the Laboratory and Service Deck.
 Its `cyborg-guard.rig.json` is derived from Irondust's rig with new walk, attack, and
 death motions, and works like the other [rigged enemies](#rigged-enemies). The
+guard breaks when it dies: `cyborg-debris-models.json` holds 24 closed pieces of the same
+mesh and 16 splinters, each with the pose in which it lies on the floor. The
 directional sprites rendered from the same model serve the editor and classic
 renderer. `placements.json` holds the encounters. Its steel-blue coating is baked
 from the original Federal Soldier albedo. Neutral-white ceiling light strips

@@ -271,6 +271,18 @@ $world.spriteModels.cyborg_guard = @{
         @{ frame = 14; file = 'effects/enemies/cyborg/servo-2.ogg'; volume = 43 },
         @{ frame = 18; file = 'effects/enemies/cyborg/step-2.ogg'; volume = 72 }
     )
+    debris = 'cyborg_guard_debris'
+}
+# The guard breaks into pieces of its own model.
+$shards = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-debris-models.json') -Raw | ConvertFrom-Json -AsHashtable
+foreach ($name in $shards.assets.Keys) {
+    $shards.assets[$name].texture = $world.modelAssets['Cyborg guard'].texture
+    $shards.assets[$name].material = $world.modelAssets['Cyborg guard'].material
+    $world.modelAssets[$name] = $shards.assets[$name]
+}
+$world.spriteModels.cyborg_guard_debris = $shards.spriteModels.cyborg_guard_debris
+$world.spriteModels.cyborg_guard_debris.sounds = @{
+    death = @(, @{ file = 'effects/enemies/cyborg/shatter.wav'; volume = 100 })
 }
 $world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'
 if ($LandingIntro) {

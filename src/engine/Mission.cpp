@@ -14,7 +14,7 @@ namespace {
 bool isMissionItem(const RuntimeSpriteInfo& info)
 {
     return isKeyPickup(info) || !info.pickupWeapon.empty() || isComputerPickup(info)
-        || isAmmoPickup(info) || isMedikitPickup(info);
+        || isAmmoPickup(info) || isMedikitPickup(info) || isFlashlightPickup(info);
 }
 
 bool enemyKilled(const Combat& combat, const std::string& key)

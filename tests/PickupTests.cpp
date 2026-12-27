@@ -105,6 +105,22 @@ TEST_F(PickupTests, EveryComputerTellsMoreAboutTheFloor)
     EXPECT_TRUE(kit.mapShowsSupplies);
 }
 
+TEST_F(PickupTests, OneFlashlightIsEnough)
+{
+    EXPECT_FALSE(kit.switchFlashlight());
+    EXPECT_FALSE(kit.flashlightOn);
+    place("item_flashlight");
+    ASSERT_EQ(collect().size(), 1u);
+    EXPECT_TRUE(kit.flashlightOn);
+    place("item_flashlight");
+    EXPECT_TRUE(collect().empty());
+    EXPECT_FALSE(combat.props.back().consumed);
+    EXPECT_TRUE(kit.switchFlashlight());
+    EXPECT_FALSE(kit.flashlightOn);
+    EXPECT_TRUE(kit.switchFlashlight());
+    EXPECT_TRUE(kit.flashlightOn);
+}
+
 TEST_F(PickupTests, AmmunitionStaysWhereItIsWithoutAWeapon)
 {
     place("ammo_box");

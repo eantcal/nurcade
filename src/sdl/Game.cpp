@@ -130,6 +130,8 @@ void Game::start(const std::string& layer, bool intro)
     load(layer, {});
     if (!m_campaign.weapons.entries.empty()) {
         m_arsenal.restore(m_campaign.weapons);
+        m_kit.flashlight = m_campaign.flashlight;
+        m_kit.flashlightOn = m_campaign.flashlightOn;
     }
     m_life.stats.maxHealth = std::max(1.0, m_scene.playerStats.maxHealth);
     m_life.stats.health = std::clamp(m_scene.playerStats.health, 0.0, m_life.stats.maxHealth);
@@ -211,7 +213,8 @@ RenderSceneView Game::view()
         m_intro->carry(m_scene.sprites, *m_scene.map);
         return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses };
     }
-    return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram() };
+    return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram(),
+        m_kit.flashlightOn };
 }
 
 HudView Game::hud(std::string clock, std::string performance)
@@ -280,7 +283,8 @@ void Game::toggleMissionStatus()
 
 CampaignProgress Game::campaign() const
 {
-    return { m_summary.totalScore(), m_summary.totalSeconds(), m_arsenal.state() };
+    return { m_summary.totalScore(), m_summary.totalSeconds(), m_arsenal.state(),
+        m_kit.flashlight, m_kit.flashlightOn };
 }
 
 void Game::toggleMap()
@@ -293,6 +297,19 @@ void Game::toggleMap()
     }
     else {
         say("Find a computer to unlock the map");
+    }
+}
+
+void Game::switchFlashlight()
+{
+    if (m_intro || briefing() || m_completed || !m_life.alive()) {
+        return;
+    }
+    if (m_kit.switchFlashlight()) {
+        playSound(kFlashlightSound);
+    }
+    else {
+        say("You have no flashlight");
     }
 }
 

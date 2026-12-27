@@ -650,6 +650,9 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
     else if (key == SDLK_M) {
         game().toggleMap();
     }
+    else if (key == SDLK_F) {
+        game().switchFlashlight();
+    }
     else if (key == SDLK_F4) {
         nextTimeOfDay();
     }

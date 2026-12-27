@@ -21,11 +21,14 @@ struct PlayerKit {
     bool mapUnlocked = false;
     bool mapShowsActors = false;
     bool mapShowsSupplies = false;
+    bool flashlight = false;
+    bool flashlightOn = false;
 
     bool hasKey(const std::string& key) const;
     // Transitions without a key are open to everyone.
     bool opens(const std::string& requiredKey) const { return requiredKey.empty() || hasKey(requiredKey); }
     bool addKey(const std::string& key); // False when the player already has it.
+    bool switchFlashlight() noexcept; // False when the player has none.
     void forgetMap() noexcept { mapUnlocked = mapShowsActors = mapShowsSupplies = false; }
 };
 
@@ -34,6 +37,9 @@ bool isKeyPickup(const RuntimeSpriteInfo& info);
 bool isComputerPickup(const RuntimeSpriteInfo& info);
 bool isAmmoPickup(const RuntimeSpriteInfo& info);
 bool isMedikitPickup(const RuntimeSpriteInfo& info);
+bool isFlashlightPickup(const RuntimeSpriteInfo& info);
+
+inline constexpr const char* kFlashlightSound = "effects/pickups/flashlight.wav"; // Relative to the world.
 
 // One collected item, for the player's ears and eyes.
 struct PickupNotice {

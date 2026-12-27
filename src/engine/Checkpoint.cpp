@@ -27,6 +27,7 @@ std::string progressSignature(const PlayerKit& kit, const Arsenal& arsenal, int 
     signature += kit.mapUnlocked ? "|map:1" : "|map:0";
     signature += kit.mapShowsActors ? "|actors:1" : "|actors:0";
     signature += kit.mapShowsSupplies ? "|supplies:1" : "|supplies:0";
+    signature += kit.flashlight ? "|flashlight:1" : "|flashlight:0";
     signature += "|kills:" + std::to_string(killedEnemies) + "|weapons:";
     for (const auto& weapon : arsenal.entries()) {
         if (weapon.unlocked) {
@@ -100,6 +101,13 @@ void GameCheckpoint::restore(const GameProgress& progress, std::size_t guideSpri
         const auto state = ledger.actors.find(actor.persistenceKey);
         if (auto* sprite = sprites.get(actor.spriteIndex); sprite && state != ledger.actors.end()) {
             combat.applyActorState(actor, *sprite, state->second);
+            const auto info = std::find_if(combat.props.begin(), combat.props.end(),
+                [&actor](const auto& candidate) { return candidate.spriteIndex == actor.spriteIndex; });
+            if (auto* pieces = info != combat.props.end() && info->shatters && actor.dead
+                    ? sprites.get(info->destroyedSpriteIndex) : nullptr) {
+                sprite->visible = false;
+                pieces->visible = true;
+            }
         }
     }
     arsenal.restore(weapons);

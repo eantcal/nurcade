@@ -185,6 +185,18 @@ TEST_F(HudTests, ShowsTheLastTwoMessagesForFourSeconds)
     EXPECT_FALSE(canvas.shows("message 9"));
 }
 
+TEST_F(HudTests, ShowsTheFlashlightOnceFound)
+{
+    draw();
+    EXPECT_FALSE(canvas.shows("LIGHT OFF"));
+    kit.flashlight = true;
+    draw();
+    EXPECT_TRUE(canvas.shows("LIGHT OFF"));
+    kit.flashlightOn = true;
+    draw();
+    EXPECT_TRUE(canvas.shows("LIGHT ON"));
+}
+
 TEST_F(HudTests, CountsTheKeysThatDoNotFit)
 {
     for (int index = 0; index < 8; ++index) {

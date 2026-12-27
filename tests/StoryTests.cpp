@@ -15,9 +15,11 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -321,6 +323,39 @@ TEST_F(GuideTests, LeadsTowardTheGoal)
     EXPECT_FALSE(guide.label().empty());
     EXPECT_FALSE(messages.empty());
     EXPECT_EQ(guide.direction(player, map), "Straight ahead");
+}
+
+TEST_F(GuideTests, MovesAndTurnsGradually)
+{
+    constexpr double step = 1.0 / 60.0;
+    guide.update(scene(), step);
+    auto before = *guide.position(sprites);
+    const auto* robot = sprites.get(guide.spriteIndex());
+    auto facing = robot->facingRadians;
+    WorldMap::Point2d speed{};
+    double travelled = 0.0;
+    int stops = 0;
+    bool moving = false;
+    for (int tick = 0; tick < 240; ++tick) {
+        const auto [x, y] = player.getPosition();
+        const bool walks = tick < 90; // Then the player stops.
+        player.setPos({ x + (walks ? 2.2 * kCell * step : 0.0), y });
+        guide.update(scene(), step);
+        const auto now = *guide.position(sprites);
+        const WorldMap::Point2d next{ (now.first - before.first) / step, (now.second - before.second) / step };
+        const auto change = std::hypot(next.first - speed.first, next.second - speed.second) / kCell;
+        EXPECT_LT(change, 50.0 * step) << "A jerk at step " << tick;
+        EXPECT_LT(std::abs(std::remainder(robot->facingRadians - facing, 2 * std::numbers::pi)), 7.1 * step);
+        const auto pace = std::hypot(next.first, next.second) / kCell;
+        stops += moving && pace < 0.02;
+        moving = pace > (moving ? 0.02 : 0.3);
+        travelled += pace * step;
+        speed = next;
+        before = now;
+        facing = robot->facingRadians;
+    }
+    EXPECT_GT(travelled, 2.0);
+    EXPECT_LE(stops, 2);
 }
 
 TEST_F(GuideTests, LeadsToAlienNodesBeforeTheGoal)

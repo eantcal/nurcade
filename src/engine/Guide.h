@@ -83,6 +83,7 @@ private:
         bool supplies = false;
         bool health = false;
         bool weapons = false;
+        bool flashlight = false;
     };
     struct Body {
         std::optional<GuideLift> lift;
@@ -93,6 +94,9 @@ private:
         std::string label;
         WorldMap::Point2d lastPlayer{};
         WorldMap::Point2d next{};
+        std::vector<WorldMap::Point2d> path; // The way to the place where it should lead. Starts with the next waypoint.
+        WorldMap::Point2d velocity{};
+        bool travelling = false; // Fast enough to look where it goes.
         std::optional<WorldMap::Point2d> turn;
         std::vector<WorldMap::Point2d> route; // From the player to the destination.
         GuideYield yield;

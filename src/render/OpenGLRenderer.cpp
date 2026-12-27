@@ -586,6 +586,9 @@ uniform int shadowLightIndex;
 uniform samplerCube pointShadowMap;
 uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
+uniform float flashlight; // Zero when it is off.
+uniform vec4 flashlightPositionRange;
+uniform vec3 flashlightDirection;
 uniform sampler2D solarShadowDepth;
 uniform mat4 solarToClip;
 out vec4 color;
@@ -699,7 +702,8 @@ vec3 bodyAmbient(vec3 base, vec3 light) {
 // For scanned surfaces z also holds the number of repeats per cell.
 vec3 materialLight(vec3 base, out float cavity) {
     cavity = 1.0;
-    if (!rigged && modelMaterial.w < 1.5 && pointLightCount == 0 && panoramaReflection <= 0.0 && !solarActive) {
+    if (!rigged && modelMaterial.w < 1.5 && pointLightCount == 0 && flashlight <= 0.0
+        && panoramaReflection <= 0.0 && !solarActive) {
         return vec3(0.0);
     }
 
@@ -800,6 +804,21 @@ vec3 materialLight(vec3 base, out float cavity) {
                 contribution *= pi * pbrResponse(base, normal, direction, view, parameters.x, parameters.y, incidence);
             }
             result = min(vec3(255.0), result + contribution);
+        }
+    }
+    if (flashlight > 0.0) {
+        // A bright beam inside a wide, faint one. Nothing visible is in its shadow, because the player holds it.
+        vec3 delta = flashlightPositionRange.xyz - worldPosition;
+        float reach = length(delta) / flashlightPositionRange.w;
+        vec3 direction = delta / max(length(delta), 1.0e-2);
+        float aligned = dot(-direction, flashlightDirection);
+        float beam = 0.24 * smoothstep(0.76, 0.93, aligned) + 0.76 * smoothstep(0.925, 0.985, aligned);
+        float incidence = clamp(dot(normal, direction), 0.0, 1.0);
+        if (reach < 1.0 && beam * incidence > 0.0) {
+            float fade = 1.0 - reach * reach;
+            vec3 contribution = vec3(1.0, 0.95, 0.84) * flashlight * beam * incidence * fade * fade / (1.0 + 6.0 * reach);
+            if (pbr) contribution *= pi * pbrResponse(base, normal, direction, view, parameters.x, parameters.y, incidence);
+            result += contribution;
         }
     }
     return result;
@@ -1311,6 +1330,9 @@ struct OpenGLRenderer::Impl {
     GLint pointLightPositionRangeLocation = -1;
     GLint pointLightColorIntensityLocation = -1;
     GLint shadowLightIndexLocation = -1;
+    GLint flashlightLocation = -1;
+    GLint flashlightPositionRangeLocation = -1;
+    GLint flashlightDirectionLocation = -1;
     GLint shadowMatrixLocation = -1;
     GLint shadowSourceLocation = -1;
     GLint rayOffsetLocation = -1;
@@ -1361,6 +1383,9 @@ struct OpenGLRenderer::Impl {
         pointLightPositionRangeLocation = gl.getUniformLocation(worldProgram, "pointLightPositionRange[0]");
         pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
         shadowLightIndexLocation = gl.getUniformLocation(worldProgram, "shadowLightIndex");
+        flashlightLocation = gl.getUniformLocation(worldProgram, "flashlight");
+        flashlightPositionRangeLocation = gl.getUniformLocation(worldProgram, "flashlightPositionRange");
+        flashlightDirectionLocation = gl.getUniformLocation(worldProgram, "flashlightDirection");
         const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMap");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
@@ -1372,6 +1397,7 @@ struct OpenGLRenderer::Impl {
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
             || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
+            || flashlightLocation < 0 || flashlightPositionRangeLocation < 0 || flashlightDirectionLocation < 0
             || shadowLightIndexLocation < 0 || shadowMapLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
@@ -1881,6 +1907,28 @@ struct OpenGLRenderer::Impl {
         gl.uniform4fv(pointLightColorIntensityLocation, static_cast<GLsizei>(count), colors.data());
     }
 
+    // The beam meets the middle of the picture. The hand holds the lamp a little below and to the right of the eyes.
+    void setFlashlight(const RenderSceneView& scene, std::pair<float, float> heading, const CameraProjection& projection)
+    {
+        gl.uniform1f(flashlightLocation, scene.flashlight ? 4.8f : 0.0f);
+        if (!scene.flashlight) {
+            return;
+        }
+        const auto [forwardX, forwardZ] = heading;
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        const auto [x, z] = scene.camera.getPosition();
+        const auto eye = static_cast<float>(scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(x, z));
+        const auto climb = -projection.horizon / projection.focalY;
+        constexpr float aside = 0.10f, below = 0.12f, meeting = 2.5f; // In cells.
+        const std::array<GLfloat, 4> position{ static_cast<float>(x) - forwardZ * aside * cell, eye - below * cell,
+            static_cast<float>(z) + forwardX * aside * cell, 9.0f * cell };
+        const std::array<GLfloat, 3> toward{ static_cast<float>(x) + forwardX * meeting * cell - position[0],
+            eye + climb * meeting * cell - position[1], static_cast<float>(z) + forwardZ * meeting * cell - position[2] };
+        const auto length = std::hypot(toward[0], toward[1], toward[2]);
+        gl.uniform4fv(flashlightPositionRangeLocation, 1, position.data());
+        gl.uniform3f(flashlightDirectionLocation, toward[0] / length, toward[1] / length, toward[2] / length);
+    }
+
     void bindMaterial(const DrawMaterial& material)
     {
         const bool pbr = material.pbr[0] >= 0.0f;
@@ -2321,6 +2369,7 @@ struct OpenGLRenderer::Impl {
         const auto projection = cameraProjection(scene, wallProjectionScale, width, height, mode);
         const auto matrix = worldToClip(scene, heading, projection, backdropReach);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
+        setFlashlight(scene, heading, projection);
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ, shadingDistance] : worldDraws) {
             const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);

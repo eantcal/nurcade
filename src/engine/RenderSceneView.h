@@ -46,4 +46,5 @@ struct RenderSceneView {
     const ViewWeapon* viewWeapon = nullptr;
     std::span<const ModelPose> modelPoses{};
     const Hologram* hologram = nullptr; // Only the OpenGL renderer draws it.
+    bool flashlight = false; // The player lights the way. Only in the OpenGL renderer.
 };
