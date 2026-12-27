@@ -696,6 +696,57 @@ TEST(ActorSystemTests, BarriersStopHostileActorsAndSoundUntilDoorOpens)
     check(true);
 }
 
+TEST(ActorSystemTests, AnOpenDoorIsAsWideAsItLooks)
+{
+    using namespace nu::rcade;
+    const auto frame = std::make_shared<Texture>(64, 64);
+    frame->setHasAlpha(true);
+    for (uint32_t y = 0; y < 64; ++y) {
+        for (uint32_t x = 0; x < 64; ++x) {
+            frame->setPixel(x, y, y < 8 || x < 16 || x >= 48 ? 0xff808080 : 0);
+        }
+    }
+    EXPECT_FLOAT_EQ(0.25f, WorldMap::visibleFrameInset(*frame));
+    Texture glass(64, 64);
+    glass.setHasAlpha(true);
+    EXPECT_FLOAT_EQ(0.0f, WorldMap::visibleFrameInset(glass));
+
+    auto map = makeOpenMap();
+    map.setBlockId(1, 2, 1);
+    BlockDefinition door;
+    door.walls.emplace_back(1, 0, 64, WallSpanKind::Transparent, true);
+    door.door.enabled = true;
+    door.door.animationTextureKeys = { 1, 2 };
+    map.applyTextureToPanel(2, frame);
+    for (const bool thin : { true, false }) {
+        SCOPED_TRACE(thin);
+        door.walls.front().footprint = thin ? std::optional(WallFootprint{ 0.45f, 0, 0.55f, 1 }) : std::nullopt;
+        map.setBlockDefinition(1, door);
+        map.forceDoorClosingAt(1, 2, 5.0);
+        EXPECT_TRUE(map.blocksMovement({ 120, 96 }, { 200, 96 }, 8));
+        map.forceDoorOpenAt(1, 2);
+        // The cell goes from 64 to 128, its opening from 80 to 112.
+        for (const auto& [y, blocked] : { std::pair{ 70, true }, { 78, true }, { 90, false }, { 96, false }, { 102, false }, { 114, true } }) {
+            const auto line = static_cast<double>(y);
+            EXPECT_EQ(blocked, map.blocksMovement({ 118, line }, { 202, line }, 8)) << y;
+            EXPECT_EQ(blocked, map.blocksLineOfSight({ 100, line }, { 220, line })) << y;
+            EXPECT_EQ(blocked, map.blocksAttack({ 100, line }, { 220, line })) << y;
+        }
+        // Large enemies fit too.
+        EXPECT_FALSE(map.blocksMovement({ 100, 96 }, { 220, 96 }, 18));
+
+        // Whoever walks into the edge of the opening slides through it.
+        Player walker(110, 82, 60, 60, 40);
+        walker.faceDegrees(0);
+        for (int step = 0; step < 60; ++step) walker.moveTo(2, map);
+        EXPECT_GT(walker.getPosition().first, 200);
+        Player outside(110, 70, 60, 60, 40);
+        outside.faceDegrees(0);
+        for (int step = 0; step < 60; ++step) outside.moveTo(2, map);
+        EXPECT_LT(outside.getPosition().first, 160);
+    }
+}
+
 TEST(ActorSystemTests, OpeningDemoSoldiersCannotChaseThroughGalleryWall)
 {
     const auto path = std::string(NURCADE_REPO_DIR) + "/res/worlds/demo_embedded/demo.world.json";

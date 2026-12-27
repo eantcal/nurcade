@@ -150,18 +150,41 @@ namespace {
 		return cell;
 	}
 
-	// Leave room for the visible frame even when an animated door is fully open.
+	bool isOpening(const nu::rcade::BlockDefinition& block, const nu::rcade::WallSpan& wall) noexcept
+	{
+		return wall.kind == nu::rcade::WallSpanKind::Transparent && (block.door.enabled || !wall.collision);
+	}
+
+	// The image that shows the opening: the last frame of a door.
+	MapCell::TextureKey openingTexture(const nu::rcade::BlockDefinition& block, const nu::rcade::WallSpan& wall) noexcept
+	{
+		return block.door.enabled && !block.door.animationTextureKeys.empty()
+			? block.door.animationTextureKeys.back() : wall.textureKey;
+	}
+
+	// Large bodies must still fit through the opening.
+	double openingRadius(double radius, double width, double inset) noexcept
+	{
+		return std::min(radius, width * (0.5 - inset) * 0.4);
+	}
+
+	// Tests the visible frame of an open door. The insets are fractions of the image width, by texture.
 	// Thin panels have one passage axis. Full cells can be crossed on either axis.
-	bool guideHitsFrame(const CellBounds& cell, const nu::rcade::BlockDefinition& block,
-		Point2d from, Point2d to, double radius) noexcept
+	bool hitsFrame(const CellBounds& cell, const nu::rcade::BlockDefinition& block,
+		const std::array<float, 256>& insets, double defaultInset, bool squeeze,
+		Point2d from, Point2d to, double bodyRadius) noexcept
 	{
 		for (const auto& wall : block.walls) {
-			if (wall.kind != nu::rcade::WallSpanKind::Transparent) continue;
+			if (!isOpening(block, wall)) continue;
+			const double measured = insets[openingTexture(block, wall)];
+			const double inset = measured > 0.0 ? measured : defaultInset;
+			if (inset <= 0.0) continue;
 			const auto panel = wallBounds(cell, wall);
 			const auto width = panel.east - panel.west;
 			const auto depth = panel.south - panel.north;
-			const auto xInset = width >= depth ? width * 0.26 : width * 0.5;
-			const auto yInset = depth >= width ? depth * 0.26 : depth * 0.5;
+			const auto xInset = width >= depth ? width * inset : width * 0.5;
+			const auto yInset = depth >= width ? depth * inset : depth * 0.5;
+			const auto radius = squeeze ? openingRadius(bodyRadius, std::max(width, depth), inset) : bodyRadius;
 			for (double x : {panel.west, panel.east - xInset}) {
 				for (double y : {panel.north, panel.south - yInset}) {
 					if (CellBounds{x, x + xInset, y, y + yInset}.blocksPath(from, to, radius)) return true;
@@ -518,6 +541,64 @@ bool WorldMap::isSolidAtWorld(double x, double y) const noexcept
 			position, position, 0.0);
 }
 
+float WorldMap::visibleFrameInset(const Texture& texture) noexcept
+{
+	const auto width = texture.width(), height = texture.height();
+	if (!texture.hasAlpha() || width < 8 || height < 8) {
+		return 0.0f;
+	}
+	// The middle of the image, between the lintel and the sill.
+	const auto clear = [&](uint32_t x) {
+		uint32_t opaque = 0;
+		const uint32_t first = height * 35 / 100, last = height * 65 / 100;
+		for (auto y = first; y < last; ++y) {
+			opaque += (texture.getPixel(x, y) >> 24) >= 128;
+		}
+		return opaque * 20 <= last - first;
+	};
+	uint32_t left = width / 2, right = width / 2;
+	while (left > 0 && clear(left - 1)) --left;
+	while (right < width && clear(right)) ++right;
+	// A slit is not a passage.
+	return right - left < width / 5 ? 0.0f : static_cast<float>(std::min(left, width - right)) / static_cast<float>(width);
+}
+
+bool WorldMap::frameBlocks(int row, int column, Point2d from, Point2d to, double radius) const noexcept
+{
+	const auto* block = blockAtCell(row, column);
+	return block && block->hasAnyTransparentSpan
+		&& hitsFrame(cellBounds(*this, row, column), *block, m_frameInsets, 0.0, true, from, to, radius);
+}
+
+std::optional<WorldMap::Point2d> WorldMap::stepTowardsOpening(Point2d from, Point2d to, double radius) const noexcept
+{
+	const auto step = std::hypot(to.first - from.first, to.second - from.second);
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto* block = blockAtCell(row, col);
+			if (!block || !frameBlocks(row, col, from, to, radius)) continue;
+			for (const auto& wall : block->walls) {
+				const double inset = isOpening(*block, wall) ? m_frameInsets[openingTexture(*block, wall)] : 0.0;
+				if (inset <= 0.0) continue;
+				const auto panel = wallBounds(cellBounds(*this, row, col), wall);
+				// Across the way the mover is going.
+				const bool alongX = std::abs(to.second - from.second) > std::abs(to.first - from.first);
+				const auto width = alongX ? panel.east - panel.west : panel.south - panel.north;
+				const auto offset = alongX ? (panel.east + panel.west) / 2 - from.first
+					: (panel.south + panel.north) / 2 - from.second;
+				// Only a body that is partly inside the opening. Farther out the frame is a wall.
+				if (std::abs(offset) > width * (0.5 - inset) + radius * 0.5) continue;
+				const auto slide = std::clamp(offset, -step, step) * 0.7;
+				const Point2d next = alongX ? Point2d{ from.first + slide, from.second }
+					: Point2d{ from.first, from.second + slide };
+				if (!blocksMovement(from, next, radius)) return next;
+			}
+		}
+	}
+	return {};
+}
+
 bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept
 {
 	const auto* block = blockAtCell(row, column);
@@ -527,7 +608,7 @@ bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to,
 	}
 	const bool door = block->door.enabled;
 	if (door ? !block->door.blocksWhenClosed || isDoorOpenAt(row, column) : !block->hasAnyCollidingSpan) {
-		return false;
+		return frameBlocks(row, column, from, to, radius);
 	}
 	if (!block->hasBoundedWalls) {
 		return bounds.blocksPath(from, to, radius);
@@ -636,7 +717,7 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolic
 				const auto* block = blockAtCell(row, col);
 				if (block && block->door.enabled) {
 					if (policy != DoorPolicy::PlanRoute && block->hasAnyTransparentSpan
-						&& guideHitsFrame(cellBounds(*this, row, col), *block, from, to, radius)) return true;
+						&& hitsFrame(cellBounds(*this, row, col), *block, m_frameInsets, 0.26, false, from, to, radius)) return true;
 					if (policy != DoorPolicy::GuideStep && (block->door.requiredKey.empty()
 						|| doorKeyringContains(m_doorKeyring, block->door.requiredKey))) continue;
 				}
@@ -693,6 +774,7 @@ bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingG
 			if (block && block->hasBoundedWalls) {
 				const bool door = block->door.enabled;
 				if (door && (!block->door.blocksWhenClosed || isDoorOpenAt(row, col))) {
+					if (frameBlocks(row, col, from, to, 0.0)) return true;
 					continue;
 				}
 				const auto bounds = cellBounds(*this, row, col);
@@ -703,6 +785,10 @@ bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingG
 					}
 				}
 				continue;
+			}
+			if (block && block->door.enabled && (!block->door.blocksWhenClosed || isDoorOpenAt(row, col))
+				&& frameBlocks(row, col, from, to, 0.0)) {
+				return true;
 			}
 			if (originCell) {
 				continue;

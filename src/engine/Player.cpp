@@ -12,6 +12,7 @@
 #include "WorldMap.h"
 
 #include <algorithm>
+#include <tuple>
 
 
 /* -------------------------------------------------------------------------- */
@@ -56,6 +57,9 @@ Player::Cell Player::moveTo(int offset, WorldMap& wMap, int deg)
 		if (!wMap.blocksMovement({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))) {
 			m_x = nextX;
 			m_y = nextY;
+		}
+		else if (const auto step = wMap.stepTowardsOpening({ m_x, m_y }, { nextX, nextY }, playerCollisionRadius(wMap))) {
+			std::tie(m_x, m_y) = *step;
 		}
 	}
 	catch (...) {

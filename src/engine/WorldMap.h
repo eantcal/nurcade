@@ -19,6 +19,7 @@
 #pragma warning (disable: 4786)
 #include <math.h>
 #include <algorithm>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -237,8 +238,14 @@ public:
 	void applyTextureToPanel(
 		int panelKey,
 		std::shared_ptr<Texture> texture) noexcept {
-		applyTexture(MapCell::solidWallTexture(panelKey), std::move(texture));
+		const auto key = MapCell::solidWallTexture(panelKey);
+		m_frameInsets[key] = texture ? visibleFrameInset(*texture) : 0.0f;
+		applyTexture(key, std::move(texture));
 	}
+
+	// Width of the frame at each side of the opening of a see-through image, as a fraction of its width.
+	// Zero without an opening.
+	static float visibleFrameInset(const Texture& texture) noexcept;
 
 	void applyTexture(
 		MapCell::TextureResourceKey textureKey,
@@ -310,6 +317,8 @@ public:
 	// Test the actor's footprint along the whole move, including walls, doors, terrain edges and solid objects.
 	enum class DoorPolicy { Current, PlanRoute, GuidePlan, GuideStep };
 	bool blocksMovement(Point2d from, Point2d to, double radius, DoorPolicy policy = DoorPolicy::Current) const noexcept;
+	// Where to step next when the frame of an open door stops a mover beside its opening.
+	std::optional<Point2d> stepTowardsOpening(Point2d from, Point2d to, double radius) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
 	bool blocksAttack(Point2d from, Point2d to) const noexcept;
 	enum class ActorSound { Local, Speech, Shot };
@@ -525,6 +534,7 @@ public:
 private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
 	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept;
+	bool frameBlocks(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
 	bool objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop = 0.0) const noexcept;
@@ -577,6 +587,8 @@ private:
 
 	std::vector<std::shared_ptr<Texture>> m_textures =
 		std::vector<std::shared_ptr<Texture>>(256);
+
+	std::array<float, 256> m_frameInsets{};
 
 	TextureList m_textureList;
 	std::map<MapCell::TextureResourceKey, SurfaceMaterial> m_surfaceMaterials;

@@ -260,6 +260,8 @@ transparent walls, and billboard sprites with color-key cutouts or texture alpha
 Both renderers select the same directional view for the sprite's current animation frame.
 First-person weapons share the same animation, screen placement, and movement bob.
 Transparent wall faces show their interior material when viewed from behind.
+An open door is as wide as the opening in its last frame: the opaque frame stops bodies,
+shots and sight. The player reads the width from the texture alpha.
 Animated doors use the same opening state and texture frames as the ray caster.
 Locked door overlays follow the shared keyring.
 Walls, floors, ceilings, and sprites use the level's brightness and distance shading.
