@@ -37,6 +37,7 @@ public:
 		double health = 0.0;
 		double attackDamage = 0.0;
 		bool rangedAttack = false;
+		double projectileSpeedCells = 0.0; // Shoots plasma that flies. Zero for rounds that hit at once.
 		double attackRangeCells = 0.0;
 		double attackCooldownSeconds = 1.0;
 		double attackFovDegrees = 70.0;

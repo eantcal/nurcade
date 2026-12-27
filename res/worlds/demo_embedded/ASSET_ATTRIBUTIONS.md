@@ -40,6 +40,8 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
   http://soundbible.com/1952-Punch-Or-Whack.html. Copyright: Vladimir @
   SoundBible (2011). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
+- `audio/tension_specimens.ogg`, `audio/tension_machines.ogg` and `audio/tension_vaults.ogg` were composed and synthesised for nuRCADE.
+- The images and sounds of `weapons/plasma_gun` were generated for nuRCADE. The arms come from the submachine gun.
 - `audio/maglev_ride.ogg` and the `alien_node` and `time_rift` sprites, with the sound of the passage, were generated for nuRCADE.
 - The images of `sprites/items/item_flashlight` and `effects/pickups/flashlight.wav` were generated for nuRCADE.
 - The images of `weapons/combat_knife` and `weapons/combat_knife/sounds/swing.ogg` were generated for nuRCADE.

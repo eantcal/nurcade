@@ -3627,7 +3627,8 @@ void Render3DEnvironment() {
 			g_landingIntro ? nullptr : g_arsenal.active(),
 			poses,
 			g_landingIntro ? nullptr : g_guide.hologram(),
-			!g_landingIntro && g_playerKit.flashlightOn
+			!g_landingIntro && g_playerKit.flashlightOn,
+			&g_combat.plasma
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.

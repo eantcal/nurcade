@@ -591,6 +591,7 @@ public static class LegacyWorldConverter
             AttackFovDegrees = sprite.AttackFovDegrees,
             AttackBurstShots = sprite.AttackBurstShots,
             AttackBurstPauseSeconds = sprite.AttackBurstPauseSeconds,
+            ProjectileSpeedCells = sprite.ProjectileSpeedCells,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,

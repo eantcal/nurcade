@@ -414,6 +414,21 @@ public sealed class SpriteInstanceViewModel : INotifyPropertyChanged
         }
     }
 
+    public double ProjectileSpeedCells
+    {
+        get => Sprite.ProjectileSpeedCells;
+        set
+        {
+            var clamped = Math.Max(0.0, value);
+            if (Math.Abs(Sprite.ProjectileSpeedCells - clamped) < 0.001) {
+                return;
+            }
+
+            Sprite.ProjectileSpeedCells = clamped;
+            NotifyChanged();
+        }
+    }
+
     public bool Explosive
     {
         get => Sprite.Explosive;

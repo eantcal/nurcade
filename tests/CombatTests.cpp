@@ -171,6 +171,104 @@ TEST_F(CombatTests, APunchHurtsOnlyWhatIsCloseAndMakesNoNoise)
     EXPECT_GT(combat.actors.front().noiseAlertSecondsRemaining, 0.0);
 }
 
+TEST_F(CombatTests, PlasmaTakesTimeToArriveAndCanBeDodged)
+{
+    auto alien = gunner("alien", 6.5);
+    alien.projectileSpeedCells = 6.0;
+    spawn(alien);
+    update();
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    EXPECT_EQ(played, std::vector<std::string>{ Combat::plasmaFireSound });
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+
+    combat.actors.front().dead = true;
+    for (int step = 0; step < 40; ++step) update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 80.0) << "The distance does not weaken it.";
+    EXPECT_TRUE(combat.plasma.bolts.empty());
+
+    combat.actors.front().dead = false;
+    combat.actors.front().attackCooldownRemaining = 0.0;
+    combat.actors.front().attackBurstShotsRemaining = 0;
+    update();
+    combat.actors.front().dead = true;
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    player.setPos({ 1.5 * kCell, 2.5 * kCell });
+    for (int step = 0; step < 60; ++step) update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
+}
+
+TEST_F(CombatTests, ThePlayersPlasmaBurnsTheFirstBodyOnItsWay)
+{
+    auto first = enemy("first", 4.5);
+    first.maxHealth = first.health = 100.0;
+    spawn(first);
+    spawn(enemy("second", 6.5));
+    for (auto& actor : combat.actors) actor.speedCellsPerSecond = 0.0;
+    player.faceDegrees(0);
+    ViewWeapon weapon;
+    weapon.setDamage(90.0);
+    weapon.setRangeCells(20.0);
+    weapon.setProjectileSpeed(14.0);
+    EXPECT_FALSE(combat.firePlayerWeapon({ player, map, sprites }, weapon));
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    EXPECT_DOUBLE_EQ(combat.actors[0].health, 100.0);
+    for (int step = 0; step < 15; ++step) update();
+    EXPECT_DOUBLE_EQ(combat.actors[0].health, 10.0);
+    EXPECT_DOUBLE_EQ(combat.actors[1].health, 30.0);
+    EXPECT_TRUE(combat.plasma.bolts.empty());
+    EXPECT_TRUE(combat.plasma.marks.empty());
+}
+
+TEST_F(CombatTests, PlasmaLeavesABurnOnTheWallItHits)
+{
+    std::vector<Cell> cells(3 * 12, 0);
+    for (const int row : { 0, 1, 2 }) cells[row * 12 + 7] = 1;
+    ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+    player.faceDegrees(0);
+    ViewWeapon weapon;
+    weapon.setDamage(90.0);
+    weapon.setRangeCells(20.0);
+    weapon.setProjectileSpeed(14.0);
+    combat.firePlayerWeapon({ player, map, sprites }, weapon);
+    for (int step = 0; step < 30; ++step) update();
+    ASSERT_EQ(combat.plasma.marks.size(), 1U);
+    const auto& mark = combat.plasma.marks.front();
+    EXPECT_NEAR(mark.at[0], 7.0 * kCell, 1.0);
+    EXPECT_NEAR(mark.at[1], 0.5 * kCell, 0.1 * kCell);
+    EXPECT_DOUBLE_EQ(mark.normal[0], -1.0);
+    EXPECT_NEAR(mark.reach[0], mark.radius, 1e-9);
+    EXPECT_EQ(played.back(), Combat::plasmaImpactSound);
+
+    for (std::size_t i = 0; i < 2 * Plasma::kMaxMarks; ++i) combat.plasma.burn(mark);
+    EXPECT_EQ(combat.plasma.marks.size(), Plasma::kMaxMarks);
+    combat.clear();
+    EXPECT_TRUE(combat.plasma.marks.empty());
+}
+
+TEST_F(CombatTests, ABurnNearACornerStopsAtItsEdge)
+{
+    std::vector<Cell> cells(3 * 12, 0);
+    cells[1 * 12 + 7] = 1;
+    ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+    Plasma plasma;
+    const auto impact = plasma.trace(map, { 6.5 * kCell, 0.5 * kCell, 1.03 * kCell }, { 7.5 * kCell, 0.5 * kCell, 1.03 * kCell });
+    ASSERT_TRUE(impact && impact->mark);
+    const auto& mark = *impact->mark;
+    // One side ends with the wall. The other has the whole radius.
+    const auto [low, high] = std::minmax(mark.reach[0], mark.reach[1]);
+    EXPECT_LT(low, 0.04 * kCell);
+    EXPECT_NEAR(high, mark.radius, 1e-9);
+
+    const auto floor = plasma.trace(map, { 3.5 * kCell, 0.2 * kCell, 1.5 * kCell }, { 4.0 * kCell, -0.2 * kCell, 1.5 * kCell });
+    ASSERT_TRUE(floor && floor->mark);
+    EXPECT_NEAR(floor->share, 0.5, 1e-9);
+    EXPECT_DOUBLE_EQ(floor->mark->normal[1], 1.0);
+    const auto away = plasma.trace(map, { 11.8 * kCell, 0.5 * kCell, 1.5 * kCell }, { 12.2 * kCell, 0.5 * kCell, 1.5 * kCell });
+    ASSERT_TRUE(away);
+    EXPECT_TRUE(away->outside);
+    EXPECT_FALSE(away->mark);
+}
+
 TEST_F(CombatTests, ABarrelStopsTheShotAndHurtsWhoeverIsNear)
 {
     const auto gunnerSprite = spawn(gunner("gunner", 8.5));

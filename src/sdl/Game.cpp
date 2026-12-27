@@ -214,7 +214,7 @@ RenderSceneView Game::view()
         return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses };
     }
     return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram(),
-        m_kit.flashlightOn };
+        m_kit.flashlightOn, &m_combat.plasma };
 }
 
 HudView Game::hud(std::string clock, std::string performance)

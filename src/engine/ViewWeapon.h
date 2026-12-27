@@ -44,6 +44,10 @@ public:
     void setRangeCells(double value) noexcept;
     double rangeCells() const noexcept;
 
+    // Speed of a shot that flies. Zero for a weapon that hits at once.
+    void setProjectileSpeed(double cellsPerSecond) noexcept { m_projectileSpeed = cellsPerSecond > 0.0 ? cellsPerSecond : 0.0; }
+    double projectileSpeedCells() const noexcept { return m_projectileSpeed; }
+
     void setFireSoundPath(std::string path);
     const std::string& fireSoundPath() const noexcept;
 
@@ -130,6 +134,7 @@ private:
     double m_screenHeightFraction = 0.45;
     double m_damage = 0.0;
     double m_rangeCells = 8.0;
+    double m_projectileSpeed = 0.0;
     std::string m_fireSoundPath;
     std::string m_hitSoundPath;
     bool m_silent = false;

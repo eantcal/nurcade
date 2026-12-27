@@ -171,6 +171,7 @@ namespace {
 			sprite.health = readDouble(entry, "health", sprite.maxHealth);
 			sprite.attackDamage = readDouble(entry, "attackDamage", 0.0);
 			sprite.rangedAttack = readBool(entry, "rangedAttack", false);
+			sprite.projectileSpeedCells = readDouble(entry, "projectileSpeedCells", 0.0);
 			sprite.attackRangeCells = readDouble(entry, "attackRangeCells", 0.0);
 			sprite.attackCooldownSeconds = readDouble(entry, "attackCooldownSeconds", 1.0);
 			sprite.attackFovDegrees = readDouble(entry, "attackFovDegrees", 70.0);

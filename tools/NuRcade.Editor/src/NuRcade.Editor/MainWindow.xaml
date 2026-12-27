@@ -1405,6 +1405,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Text="Max health" />
@@ -1434,6 +1435,9 @@
                             <TextBlock Grid.Row="8" Text="Burst pause" />
                             <TextBox Grid.Row="8" Grid.Column="1" Width="72" HorizontalAlignment="Left"
                                      Text="{Binding AttackBurstPauseSeconds, UpdateSourceTrigger=LostFocus}" />
+                            <TextBlock Grid.Row="9" Text="Plasma speed" ToolTip="Cells per second. Zero for rounds that hit at once." />
+                            <TextBox Grid.Row="9" Grid.Column="1" Width="72" HorizontalAlignment="Left"
+                                     Text="{Binding ProjectileSpeedCells, UpdateSourceTrigger=LostFocus}" />
                         </Grid>
                         </StackPanel>
                     </StackPanel>

@@ -5,6 +5,7 @@
 
 #include "ActorSounds.h"
 #include "ActorSystem.h"
+#include "Plasma.h"
 #include "PlayerLife.h"
 #include "Portals.h"
 #include "SceneLoader.h"
@@ -99,6 +100,9 @@ public:
     static constexpr const char* rangedAttackSound =
         "weapons/submachine_gun/sounds/machine_gun_burst_dry_close.wav";
 
+    static constexpr const char* plasmaFireSound = "weapons/plasma_gun/sounds/fire.wav";
+    static constexpr const char* plasmaImpactSound = "weapons/plasma_gun/sounds/impact.wav";
+
     Combat(PlayerLife& player, ActorSounds& sounds) noexcept
         : m_player(player)
         , m_sounds(sounds)
@@ -110,6 +114,7 @@ public:
     std::vector<SpriteActor> actors;
     std::vector<RuntimeSpriteInfo> props;
     SpriteLedger ledger;
+    Plasma plasma; // Belongs to the current level.
 
     ActorSounds& sounds() noexcept { return m_sounds; }
 
@@ -137,7 +142,7 @@ public:
     void advanceAnimations(SpriteCollection& sprites, double deltaSeconds);
 
     void alertActors(const ActorScene& scene, const ViewWeapon& weapon);
-    // True when the shot hurts something.
+    // True when the shot hurts something at once. Plasma does it later.
     bool firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon);
 
     void damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage);
@@ -161,6 +166,16 @@ private:
     void explode(const ActorScene& scene, RuntimeSpriteInfo& info);
     void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y);
     void shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const Sprite& shooterSprite);
+    // The actor or the breakable prop under the sights.
+    struct Target {
+        SpriteActor* actor = nullptr;
+        RuntimeSpriteInfo* prop = nullptr;
+    };
+    Target aimedTarget(const ActorScene& scene, double range);
+    void hitActor(const ActorScene& scene, SpriteActor& actor, double damage);
+    void launchPlayerPlasma(const ActorScene& scene, const ViewWeapon& weapon);
+    void launchEnemyPlasma(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
+    void updatePlasma(const ActorScene& scene, double deltaSeconds);
     void updateMeleeAttacks(const ActorScene& scene);
     void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
 

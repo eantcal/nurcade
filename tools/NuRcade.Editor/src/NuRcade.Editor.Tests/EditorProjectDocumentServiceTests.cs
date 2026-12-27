@@ -53,6 +53,7 @@ public sealed class EditorProjectDocumentServiceTests
                 AttackFovDegrees = 80.0,
                 AttackBurstShots = 4,
                 AttackBurstPauseSeconds = 1.75,
+                ProjectileSpeedCells = 5.5,
                 SavePoint = true,
                 DamageResponse = new EditorSpriteDamageResponse {
                     Type = "break",
@@ -115,6 +116,7 @@ public sealed class EditorProjectDocumentServiceTests
             Assert.AreEqual(80.0, sprite.AttackFovDegrees, 1e-9);
             Assert.AreEqual(4, sprite.AttackBurstShots);
             Assert.AreEqual(1.75, sprite.AttackBurstPauseSeconds, 1e-9);
+            Assert.AreEqual(5.5, sprite.ProjectileSpeedCells, 1e-9);
             Assert.IsTrue(sprite.SavePoint);
             Assert.IsNotNull(sprite.DamageResponse);
             Assert.AreEqual("break", sprite.DamageResponse!.Type);
@@ -223,6 +225,7 @@ public sealed class EditorProjectDocumentServiceTests
             Assert.AreEqual(70.0, sprite.AttackFovDegrees, 1e-9);
             Assert.AreEqual(3, sprite.AttackBurstShots);
             Assert.AreEqual(1.2, sprite.AttackBurstPauseSeconds, 1e-9);
+            Assert.AreEqual(0.0, sprite.ProjectileSpeedCells, 1e-9);
         }
         finally {
             directory.Delete(recursive: true);

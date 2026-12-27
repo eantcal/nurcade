@@ -42,6 +42,8 @@ public sealed class EditorSpriteInstance
     public double AttackFovDegrees { get; set; } = 70.0;
     public int AttackBurstShots { get; set; } = 3;
     public double AttackBurstPauseSeconds { get; set; } = 1.2;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public double ProjectileSpeedCells { get; set; }
     public double PickupHealth { get; set; }
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }

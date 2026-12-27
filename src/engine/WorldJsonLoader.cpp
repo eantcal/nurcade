@@ -377,6 +377,9 @@ namespace {
 				rig.weapon.push_back(bone.get<std::size_t>());
 			}
 		}
+		if (const auto flash = node.find("flashColor"); flash != node.end() && !readNumbers(*flash, rig.flashColor)) {
+			return false;
+		}
 		rig.machine = readBool(node, "machine", false);
 		if (const auto occlusion = node.find("occlusion"); occlusion != node.end()) {
 			rig.occlusion.resize(vertexCount);

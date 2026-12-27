@@ -474,6 +474,8 @@ function Add-DemoStory {
     $flashlight.scaleCells = $office.furniture['Flashlight'].scaleCells
     $factory.Sprites['item_flashlight'] = $flashlight
 
+    Add-StoryPlasmaGun $World
+
     # Every building starts from the facility as it was before the story.
     $headquarters = Copy-DemoValue $World
 
@@ -522,6 +524,20 @@ function Add-DemoStory {
     }
 }
 
+# The aliens with a launcher shoot plasma. Their gun is the strongest weapon that the player can take.
+function Add-StoryPlasmaGun($World) {
+    $file = 'weapons/plasma_gun/plasma_gun.weapon.json'
+    $World.playerWeapons = @($World.playerWeapons) + @{ file = $file; visible = $true; unlocked = $false; screenHeightFraction = 0.4 }
+    foreach ($alien in $World.layers.spriteInstances | Where-Object spriteSet -EQ 'missile_brute') {
+        $alien.pickupWeapon = $file
+        $alien.projectileSpeedCells = 5.5
+        $alien.attackDamage = 16
+        $alien.attackBurstShots = 2
+        $alien.attackCooldownSeconds = 0.9
+        $alien.attackBurstPauseSeconds = 2.2
+    }
+}
+
 # A stop of the train. It keeps the floors and the rooftop of the facility that its plan names.
 function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     $roof = $World.layers | Where-Object id -EQ 'level_roof'
@@ -544,6 +560,11 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
         Where-Object { !$blocks.ContainsKey($_) }))
 
     $World.name = $Plan.name
+    # Each building has its own music. Only the levels with a piece of their own do not play it.
+    foreach ($floor in $World.layers) {
+        if ($floor.backgroundMusic.file -eq $World.backgroundMusic.file) { $floor.Remove('backgroundMusic') }
+    }
+    $World.backgroundMusic = $Plan.backgroundMusic
     $Factory.Stop = [string]$Plan.stop
     $landing = [bool]$Plan.roof.landing
     if (!$landing) {

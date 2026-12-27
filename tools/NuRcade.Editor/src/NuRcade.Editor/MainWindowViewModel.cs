@@ -3097,6 +3097,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         to.AttackFovDegrees = from.AttackFovDegrees;
         to.AttackBurstShots = from.AttackBurstShots;
         to.AttackBurstPauseSeconds = from.AttackBurstPauseSeconds;
+        to.ProjectileSpeedCells = from.ProjectileSpeedCells;
         to.PickupHealth = from.PickupHealth;
         to.UnlocksMap = from.UnlocksMap;
         to.SavePoint = from.SavePoint;
@@ -5249,6 +5250,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             AttackFovDegrees = sprite.AttackFovDegrees,
             AttackBurstShots = sprite.AttackBurstShots,
             AttackBurstPauseSeconds = sprite.AttackBurstPauseSeconds,
+            ProjectileSpeedCells = sprite.ProjectileSpeedCells,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,

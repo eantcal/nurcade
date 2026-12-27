@@ -1,6 +1,7 @@
 {
   "file": "office.world.json",
   "name": "demo - Headquarters",
+  "backgroundMusic": { "file": "audio/holst_mars_15s_no_fadein.ogg", "enabled": true, "loop": true, "volumePercent": 38 },
   "textures": {
     "office-wall": "Office wall",
     "office-wood": "Office wood panels",

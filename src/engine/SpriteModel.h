@@ -40,7 +40,7 @@ struct SpriteModelWalkSound {
 
 // Bones that deform a single mesh, so an animation needs no mesh of its own per pose.
 struct SpriteModelRig {
-    static constexpr std::size_t kMaxBones = 48;
+    static constexpr std::size_t kMaxBones = 50;
     using Bone = std::array<float, 12>; // Column-major 3x4 matrix from the rest pose to the animated one.
 
     struct Influence {
@@ -68,6 +68,7 @@ struct SpriteModelRig {
     std::optional<Joint> torso;
     std::optional<Joint> head;
     std::vector<std::size_t> weapon; // Bones that disappear when the player takes the weapon from the body.
+    std::array<float, 3> flashColor{ 1.0f, 0.66f, 0.32f }; // Light of the muzzle flash.
     bool machine = false; // Damage leaves soot instead of blood.
     std::vector<float> occlusion; // Ambient light that reaches each vertex, or empty.
 

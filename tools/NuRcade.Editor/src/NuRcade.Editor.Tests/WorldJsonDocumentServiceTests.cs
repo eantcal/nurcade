@@ -150,6 +150,7 @@ public sealed class WorldJsonDocumentServiceTests
                 AttackFovDegrees = 75.0,
                 AttackBurstShots = 4,
                 AttackBurstPauseSeconds = 1.6,
+                ProjectileSpeedCells = 6.5,
                 Explosive = true,
                 ExplosiveHitPoints = 45.0,
                 ExplosionRadiusCells = 2.2,
@@ -263,6 +264,7 @@ public sealed class WorldJsonDocumentServiceTests
             Assert.AreEqual(75.0, loaded.Document.SpriteInstances.Single().AttackFovDegrees, 1e-9);
             Assert.AreEqual(4, loaded.Document.SpriteInstances.Single().AttackBurstShots);
             Assert.AreEqual(1.6, loaded.Document.SpriteInstances.Single().AttackBurstPauseSeconds, 1e-9);
+            Assert.AreEqual(6.5, loaded.Document.SpriteInstances.Single().ProjectileSpeedCells, 1e-9);
             Assert.IsTrue(loaded.Document.SpriteInstances.Single().Explosive);
             Assert.AreEqual(45.0, loaded.Document.SpriteInstances.Single().ExplosiveHitPoints, 1e-9);
             Assert.AreEqual(2.2, loaded.Document.SpriteInstances.Single().ExplosionRadiusCells, 1e-9);

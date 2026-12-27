@@ -1,0 +1,62 @@
+{
+  "weapon": "plasma_gun",
+  "format": "PNG",
+  "frameWidth": 640,
+  "frameHeight": 440,
+  "screenHeightFraction": 0.4,
+  "damage": 90,
+  "rangeCells": 16,
+  "projectileSpeedCells": 13,
+  "anchor": {
+    "x": 0.5,
+    "y": 1
+  },
+  "baseOffset": {
+    "x": 0,
+    "y": 14
+  },
+  "bob": {
+    "enabled": true,
+    "amount": 0.4,
+    "amplitudeX": 7,
+    "amplitudeY": 4,
+    "frequencyHz": 2.6
+  },
+  "sounds": {
+    "fire": "sounds/fire.wav"
+  },
+  "animations": {
+    "idle": {
+      "frameDurationMs": 160,
+      "loop": true,
+      "files": [
+        "idle/idle_00.png"
+      ]
+    },
+    "fire": {
+      "frameDurationMs": 110,
+      "loop": false,
+      "files": [
+        "fire/fire_00.png",
+        "fire/fire_01.png",
+        "fire/fire_02.png"
+      ]
+    },
+    "reload": {
+      "frameDurationMs": 170,
+      "loop": false,
+      "files": [
+        "reload/reload_00.png",
+        "reload/reload_01.png",
+        "reload/reload_02.png",
+        "reload/reload_03.png",
+        "reload/reload_04.png"
+      ]
+    }
+  },
+  "ammo": {
+    "magazineSize": 4,
+    "maxAmmo": 16,
+    "initialAmmo": 12
+  }
+}

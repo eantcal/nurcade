@@ -155,6 +155,7 @@ it with the bones in its `*.rig.json` file:
 - `occlusion`, optional, holds one value per vertex that darkens folds and joints.
 - `machine` marks a robot: damage leaves soot instead of blood.
 - `weapon`, optional, lists the bones that disappear when the player takes the weapon from the body.
+- `flashColor`, optional, is the RGB light of the muzzle flash. The default is orange.
 - An all-zero matrix hides the vertices of a bone. The muzzle flashes use it.
 
 The renderer interpolates between frames and blends briefly when the animation
@@ -259,6 +260,13 @@ city lights. The 3D preview of the editor leaves it out.
 The death clips of the brutes and the soldier use extra bones for gore: a torn
 arm, wounds, blood, and the pools. These bones are all-zero in every other clip, which hides
 their triangles. Their colors come from a small patch in free atlas space.
+
+## Alien plasma gun
+
+The missile brute holds a plasma gun in its right claws. The gun was made for nuRCADE. It has its own
+bone, which follows the forearm and then the torn arm, and it disappears when the player takes it. Its four
+finishes are patches in free space of the `gunner` atlases. An enemy with `projectileSpeedCells` shoots
+plasma that flies at that speed, and a weapon file uses the same field.
 
 ## Rooftop rifleman
 

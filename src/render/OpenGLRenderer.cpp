@@ -5,6 +5,7 @@
 #include "OpenGLDaylight.h"
 #include "OpenGLSurface.h"
 #include "FrameBuffer.h"
+#include "Plasma.h"
 #include "Player.h"
 #include "RenderSceneView.h"
 #include "ViewWeapon.h"
@@ -560,6 +561,7 @@ in vec3 restPosition;
 in float occlusion;
 uniform bool rigged;
 uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
+uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Zero for everything else.
 uniform float contactShadow; // Opacity of a soft shadow on the floor. Zero for everything else.
 uniform float emissive;
 uniform sampler2D emissiveMap;
@@ -841,10 +843,42 @@ float distanceLight() {
     return min(1.0, projectedHeight * inverseDepthShading);
 }
 
+// The colour is already multiplied by its opacity, so that light adds and soot covers.
+vec4 plasmaColor() {
+    const vec3 glow = vec3(0.16, 1.0, 0.42);
+    float away = length(texcoord);
+    if (plasma.x < 1.5) {
+        float halo = pow(max(0.0, 1.0 - away), 2.2);
+        float core = smoothstep(0.42, 0.10, away);
+        return vec4(glow * halo * 1.1 + vec3(0.75, 1.0, 0.85) * core, core * 0.6);
+    }
+    if (plasma.x < 2.5) {
+        float angle = atan(texcoord.y, texcoord.x);
+        float ragged = 0.72 + 0.28 * valueNoise(vec3(cos(angle) * 3.5, sin(angle) * 3.5, plasma.z));
+        float reach = ragged * (0.35 + 0.65 * sqrt(plasma.y));
+        float fade = 1.0 - plasma.y;
+        float ball = smoothstep(reach, reach * 0.25, away);
+        return vec4((glow * ball + vec3(0.8, 1.0, 0.9) * ball * ball * fade) * fade * fade * 1.4, 0.0);
+    }
+    float grain = valueNoise(vec3(texcoord * 4.0, plasma.z)) * 0.6 + valueNoise(vec3(texcoord * 13.0, plasma.z)) * 0.4;
+    float shape = away + (grain - 0.5) * 0.45;
+    float soot = smoothstep(0.92, 0.30, shape) * 0.93;
+    float pit = smoothstep(0.34, 0.12, shape);
+    float rim = smoothstep(0.16, 0.0, abs(shape - 0.42));
+    float heat = exp(-plasma.y * 0.55);
+    vec3 soil = mix(vec3(0.045, 0.043, 0.04), vec3(0.012), pit);
+    vec3 embers = glow * (rim * heat * 1.1 + pit * exp(-plasma.y * 1.6) * 1.3);
+    return vec4(soil * soot + embers * step(away, 1.0), soot * smoothstep(1.0, 0.9, away));
+}
+
 void main() {
     if (contactShadow > 0.0) {
         float fade = max(0.0, 1.0 - dot(texcoord, texcoord));
         color = vec4(0.0, 0.0, 0.0, contactShadow * fade * fade);
+        return;
+    }
+    if (plasma.x > 0.0) {
+        color = plasmaColor();
         return;
     }
     if (hologram > 0.0) {
@@ -1312,6 +1346,7 @@ struct OpenGLRenderer::Impl {
     GLint hologramLocation = -1;
     GLint injuryLocation = -1;
     GLint contactShadowLocation = -1;
+    GLint plasmaLocation = -1;
     GLint cameraXZLocation = -1;
     GLint cameraHeightLocation = -1;
     GLint modelMaterialLocation = -1;
@@ -1363,6 +1398,7 @@ struct OpenGLRenderer::Impl {
         hologramLocation = gl.getUniformLocation(worldProgram, "hologram");
         injuryLocation = gl.getUniformLocation(worldProgram, "injury");
         contactShadowLocation = gl.getUniformLocation(worldProgram, "contactShadow");
+        plasmaLocation = gl.getUniformLocation(worldProgram, "plasma");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
         cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
@@ -1390,7 +1426,7 @@ struct OpenGLRenderer::Impl {
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0
-            || injuryLocation < 0 || contactShadowLocation < 0 || overlayLocation < 0
+            || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
             || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
@@ -1841,12 +1877,27 @@ struct OpenGLRenderer::Impl {
                 continue;
             }
             const auto at = SpriteModelRig::transform(bones[flash.bone], flash.center);
-            GpuPointLight light{ { 0, 0, 0, map.getCellDx() * 2.4f }, { 1.0f, 0.66f, 0.32f, 1.5f }, false };
+            const auto& [red, green, blue] = sprite.model->rig->flashColor;
+            GpuPointLight light{ { 0, 0, 0, map.getCellDx() * 2.4f }, { red, green, blue, 1.5f }, false };
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 light.positionRange[axis] = transform[axis] * at[0] + transform[4 + axis] * at[1]
                     + transform[8 + axis] * at[2] + transform[12 + axis];
             }
             lights.push_back(light);
+        }
+    }
+
+    static void addPlasmaLights(const WorldMap& map, const Plasma& plasma, std::vector<GpuPointLight>& lights)
+    {
+        const auto add = [&](const Plasma::Point& at, float cells, float intensity) {
+            lights.push_back({ { static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2]),
+                map.getCellDx() * cells }, { 0.22f, 1.0f, 0.46f, intensity }, false });
+        };
+        for (const auto& bolt : plasma.bolts) {
+            add(bolt.at, 1.8f, 1.1f);
+        }
+        for (const auto& burst : plasma.bursts) {
+            add(burst.at, 2.4f, 1.8f * static_cast<float>(1.0 - burst.age / Plasma::kBurstSeconds));
         }
     }
 
@@ -1871,6 +1922,9 @@ struct OpenGLRenderer::Impl {
                 && !scene.map.blocksLineOfSight({ static_cast<double>(x), static_cast<double>(z) }, { sprite.x, sprite.y })) {
                 addMuzzleLights(scene.map, sprite, lights);
             }
+        }
+        if (scene.plasma) {
+            addPlasmaLights(scene.map, *scene.plasma, lights);
         }
         const auto count = std::min(lights.size(), kMaxPointLights);
         gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
@@ -2261,6 +2315,67 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
+    void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading)
+    {
+        const auto* plasma = scene.plasma;
+        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty())) {
+            return;
+        }
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        bindSpriteBuffers();
+        const auto draw = [&](float kind, double age, const Plasma::Point& at, const Plasma::Point& side,
+                              const Plasma::Point& up, const std::array<double, 4>& reach, double radius) {
+            const auto corner = [&](double across, double along) {
+                const auto place = [&](std::size_t axis) {
+                    return static_cast<float>(at[axis] + side[axis] * across + up[axis] * along);
+                };
+                return WorldMeshVertex{ place(0), place(1), place(2),
+                    static_cast<float>(across / radius), static_cast<float>(along / radius) };
+            };
+            gl.uniform3f(plasmaLocation, kind, static_cast<float>(age),
+                static_cast<float>(std::fmod(std::abs(at[0] + at[1] + at[2]), 97.0)));
+            drawBillboard({ { corner(-reach[0], -reach[2]), corner(reach[1], -reach[2]),
+                corner(-reach[0], reach[3]), corner(reach[1], reach[3]) } });
+        };
+
+        // The burns lie on the surfaces themselves.
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -2.0f);
+        for (const auto& mark : plasma->marks) {
+            auto at = mark.at;
+            for (std::size_t axis = 0; axis < at.size(); ++axis) {
+                at[axis] += mark.normal[axis] * 0.3;
+            }
+            draw(3.0f, mark.age, at, mark.side, mark.up, mark.reach, mark.radius);
+        }
+        glDisable(GL_POLYGON_OFFSET_FILL);
+
+        const Plasma::Point right{ -heading.second, 0.0, heading.first };
+        const auto light = [&](float kind, double age, const Plasma::Point& at, double radius) {
+            draw(kind, age, at, right, { 0.0, 1.0, 0.0 }, { radius, radius, radius, radius }, radius);
+        };
+        const auto cell = static_cast<double>(scene.map.getCellDx());
+        for (const auto& bolt : plasma->bolts) {
+            const auto speed = std::hypot(bolt.velocity[0], bolt.velocity[1], bolt.velocity[2]);
+            constexpr int tail = 5;
+            for (int i = tail; i >= 0; --i) {
+                auto at = bolt.at;
+                for (std::size_t axis = 0; axis < at.size(); ++axis) {
+                    at[axis] -= speed > 0.0 ? bolt.velocity[axis] / speed * cell * 0.045 * i : 0.0;
+                }
+                light(1.0f, 0.0, at, cell * 0.11 * (1.0 - 0.14 * i));
+            }
+        }
+        for (const auto& burst : plasma->bursts) {
+            light(2.0f, burst.age / Plasma::kBurstSeconds, burst.at, cell * 0.32);
+        }
+        gl.uniform3f(plasmaLocation, 0.0f, 0.0f, 0.0f);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
     void drawHologram(const RenderSceneView& scene, std::pair<float, float> heading)
     {
         const auto* hologram = scene.hologram;
@@ -2424,6 +2539,7 @@ struct OpenGLRenderer::Impl {
         drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        drawPlasma(scene, heading);
         drawHologram(scene, heading);
         gl.bindSampler(0, 0);
         resources.resolveWorldTarget();

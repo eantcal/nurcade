@@ -67,6 +67,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/MissionSummary.cpp
     src/engine/OggVorbisDecoder.cpp
     src/engine/Pickups.cpp
+    src/engine/Plasma.cpp
     src/engine/Player.cpp
     src/engine/RayCaster.cpp
     src/engine/RaycastEngine.cpp
