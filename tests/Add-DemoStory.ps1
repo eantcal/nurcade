@@ -259,7 +259,8 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
 function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
-    $walls = '#PSwdDGMOBbJKQ'
+    # Partitions run up to these, the solid sides of the tunnel included. A partition that stops short shows the sky.
+    $walls = '#PSwdDGMOBbJKQuLR123'
     $cells = @(foreach ($row in 0..15) {
         if ($Plan.rows[$row].Length -ne 16) { throw "Row $row of '$($Plan.id)' does not have 16 cells." }
         ,@(foreach ($column in 0..15) {

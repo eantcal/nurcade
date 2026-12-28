@@ -586,6 +586,13 @@ $world.name = 'demo - Coastal facility'
 $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
 if ($SolarPreview) {
     $roof.solarSkyMask = $textureKeys['city-sky-mask']
+    # Our own building meets the deck, which ends 6 cells from the middle. It must neither stand clear nor sink.
+    $rim = @($world.modelAssets['City blocks'].vertices | Where-Object {
+        [Math]::Max([Math]::Abs($_[0]), [Math]::Abs($_[2])) -lt 8.5 -and $_[1] -eq 0 } | ForEach-Object {
+        [Math]::Max([Math]::Abs($_[0]), [Math]::Abs($_[2])) } | Measure-Object -Minimum)
+    if (!$rim.Count -or [Math]::Abs($rim.Minimum - 6) -gt 0.01) {
+        throw 'The walls of our building do not meet the edge of its roof.'
+    }
     # The towers of the nearest streets. The panorama continues the same street grid.
     $roof.models = @($roof.models) + @('City blocks', 'City streets' | ForEach-Object {
         @{ asset = $_; xCell = 8.0; yCell = 8.0; yawDegrees = 0; scaleCells = 1.0; backdrop = $true }
