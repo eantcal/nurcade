@@ -130,7 +130,13 @@
     "nextWorldPrompt": "TAKE THE MAGLEV TO THE ANNEX",
     "restartOnDeath": true
   },
-  "roof": { "name": "Headquarters Rooftop", "landing": true },
+  "roof": {
+    "name": "Headquarters Rooftop",
+    "landing": true,
+    "actors": [
+      ["item_medikit", 10.2, 6.95, 0, { "verticalOffsetCells": 0.304 }]
+    ]
+  },
   "stationNodes": [],
   "stationActors": [
     ["rifleman", 4.5, 2.5, 90],

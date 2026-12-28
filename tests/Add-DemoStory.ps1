@@ -708,7 +708,9 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
             # The dropship waits here with its pilot.
             $roof.spriteInstances = @($roof.spriteInstances | Where-Object spriteSet -EQ 'cyborg_pilot')
             $roof.playerStart = $roofArrival
-            Add-StoryActors $Factory $roof $Plan.roof.actors
+        }
+        Add-StoryActors $Factory $roof $Plan.roof.actors
+        if (!$landing) {
             Add-StoryGuide $roof
             if ($Plan.captive) { Add-StoryCompanion $roof $Plan.captive }
         }
