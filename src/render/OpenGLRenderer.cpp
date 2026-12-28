@@ -1476,6 +1476,8 @@ struct OpenGLRenderer::Impl {
     DrawResources resources{ gl };
     FrameBuffer frame;
     const WorldMap* world = nullptr;
+    std::vector<ModelPose> poses;
+    std::vector<ModelPose> solarPoses; // As they were in the cached shadow of the sun.
     std::vector<std::size_t> movingModels;
     std::vector<WorldDraw> worldDraws;
     std::vector<const WorldDraw*> shadowCasters;
@@ -1500,7 +1502,6 @@ struct OpenGLRenderer::Impl {
     };
     std::map<MapCell::TextureKey, LiveImage> liveImages;
     std::optional<int> cachedSolarMinute;
-    bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
     GLint solarShadowMatrixLocation = -1;
     GLint solarShadowModelLocation = -1;
@@ -1947,7 +1948,24 @@ struct OpenGLRenderer::Impl {
         world = &map;
     }
 
-    void updatePointShadow(std::span<const ModelPose> poses)
+    // The poses of the scene, and those of the leaves of the doors.
+    void collectPoses(const RenderSceneView& scene)
+    {
+        poses.assign(scene.modelPoses.begin(), scene.modelPoses.end());
+        const auto& models = scene.map.getModels();
+        for (std::size_t index = 0; index < models.size(); ++index) {
+            const auto& leaf = models[index];
+            if (leaf.swingDegrees == 0.0) continue;
+            const auto angle = scene.map.leafAngle(leaf) * std::numbers::pi / 180.0;
+            const auto c = static_cast<float>(std::cos(angle));
+            const auto s = static_cast<float>(std::sin(angle));
+            const auto x = static_cast<float>(leaf.x);
+            const auto z = static_cast<float>(leaf.y);
+            poses.push_back({ index, { c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x - c * x + s * z, 0, z - s * x - c * z, 1 } });
+        }
+    }
+
+    void updatePointShadow()
     {
         movingModels.clear();
         for (const auto& pose : poses) {
@@ -1967,18 +1985,20 @@ struct OpenGLRenderer::Impl {
         glEnable(GL_CULL_FACE);
     }
 
-    const ModelPose* findPose(const RenderSceneView& scene, const WorldMeshSurface& surface) const
+    const ModelPose* findPose(const WorldMeshSurface& surface) const
     {
-        if (!surface.modelIndex || scene.modelPoses.empty()) return nullptr;
-        const auto pose = std::find_if(scene.modelPoses.begin(), scene.modelPoses.end(),
+        if (!surface.modelIndex) return nullptr;
+        const auto pose = std::find_if(poses.begin(), poses.end(),
             [&](const auto& entry) { return entry.modelIndex == *surface.modelIndex; });
-        return pose == scene.modelPoses.end() ? nullptr : &*pose;
+        return pose == poses.end() ? nullptr : &*pose;
     }
 
     void updateSolarShadow(const RenderSceneView& scene, int minute, const solar::Sun& sun)
     {
-        const bool posed = !scene.modelPoses.empty();
-        if (cachedSolarMinute == minute && !posed && !cachedSolarPosed) return;
+        if (cachedSolarMinute == minute && std::equal(poses.begin(), poses.end(), solarPoses.begin(), solarPoses.end(),
+                [](const auto& a, const auto& b) { return a.modelIndex == b.modelIndex && a.transform == b.transform; })) {
+            return;
+        }
 
         gl.activeTexture(kTexture8);
         if (!resources.solarShadowDepth) {
@@ -2020,14 +2040,14 @@ struct OpenGLRenderer::Impl {
                 || (surface.wallFace && surface.wallFace->door) || isBackdrop(scene.map, surface)) {
                 continue;
             }
-            const auto* pose = findPose(scene, surface);
+            const auto* pose = findPose(surface);
             if (pose) gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, pose->transform.data());
             drawSurface(surface);
             if (pose) gl.uniformMatrix4fv(solarShadowModelLocation, 1, GL_FALSE, kIdentityModelTransform.data());
         }
         glEnable(GL_CULL_FACE);
         cachedSolarMinute = minute;
-        cachedSolarPosed = posed;
+        solarPoses = poses;
     }
 
     void prepareShadowMaps(GLsizei lamps)
@@ -2735,14 +2755,15 @@ struct OpenGLRenderer::Impl {
             throw std::invalid_argument("OpenGL frame dimensions must be positive.");
         }
         surface->activate();
-        const auto samePoses = std::equal(scene.modelPoses.begin(), scene.modelPoses.end(),
+        collectPoses(scene);
+        const auto samePoses = std::equal(poses.begin(), poses.end(),
             movingModels.begin(), movingModels.end(), [](const auto& pose, auto index) { return pose.modelIndex == index; });
         const bool changedWorld = world != &scene.map;
         if (changedWorld) {
             uploadWorld(scene.map);
         }
         if (changedWorld || !samePoses) {
-            updatePointShadow(scene.modelPoses);
+            updatePointShadow();
         }
         if (frame.width() != static_cast<std::uint32_t>(width)
             || frame.height() != static_cast<std::uint32_t>(height)) {
@@ -2833,7 +2854,7 @@ struct OpenGLRenderer::Impl {
                 }
             }
             bindMaterial(material);
-            const auto* pose = findPose(scene, quad);
+            const auto* pose = findPose(quad);
             if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, pose->transform.data());
             }

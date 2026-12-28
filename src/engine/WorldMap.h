@@ -109,6 +109,9 @@ struct WorldModel {
 	std::optional<WorldModelLight> light;
 	double elevation = 0.0;
 	bool backdrop = false; // Distant scenery: no shadows, and its lights come on at dusk.
+	// The leaf of a hinged door turns around its origin, by this angle, with the door of its cell.
+	// The angle is for a push from the south or the east. From the other side the leaf turns the other way.
+	double swingDegrees = 0.0;
 };
 
 class WorldMap
@@ -333,6 +336,9 @@ public:
 	bool isDoorOpenAt(int row, int column) const noexcept;
 
 	double doorOpenAmountAt(int row, int column) const noexcept;
+
+	// How far a leaf is turned now, in degrees.
+	double leafAngle(const WorldModel& leaf) const noexcept;
 
 	void setDoorKeyring(const std::vector<std::string>& keys)
 	{
@@ -563,6 +569,7 @@ private:
 	struct DoorRuntimeState {
 		double openAmount = 0.0;
 		double closeDelay = 0.0;
+		double push = 1.0; // 1 from the south or the east, -1 from the other side.
 	};
 
 	using Row = std::vector<Cell>;

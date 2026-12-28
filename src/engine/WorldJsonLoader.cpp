@@ -1532,6 +1532,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				|| (instance.contains("elevationCells") && !instance["elevationCells"].is_number())
 				|| (instance.contains("collision") && !instance["collision"].is_boolean())
 				|| (instance.contains("backdrop") && !instance["backdrop"].is_boolean())
+				|| (instance.contains("swingDegrees") && !instance["swingDegrees"].is_number())
 				|| !std::isfinite(yaw) || !(height > 0.0 && elevation >= 0.0
 					&& height + elevation <= (std::numeric_limits<float>::max)())) {
 				result.errors.push_back("Invalid model placement or transform.");
@@ -1548,7 +1549,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				return result;
 			}
 			models.push_back({ mesh, x * cellWidth, y * cellDepth, yaw, height,
-				readBool(instance, "collision", false), light, elevation, readBool(instance, "backdrop", false) });
+				readBool(instance, "collision", false), light, elevation, readBool(instance, "backdrop", false),
+				std::clamp(readDouble(instance, "swingDegrees", 0.0), -180.0, 180.0) });
 		}
 	}
 

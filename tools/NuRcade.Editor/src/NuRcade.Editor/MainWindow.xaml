@@ -2658,6 +2658,7 @@
                                     <DataGridTextColumn Header="Elevation" Binding="{Binding ElevationCells, StringFormat=0.###, ValidatesOnExceptions=True}" />
                                     <DataGridCheckBoxColumn Header="Collision" Binding="{Binding Collision, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                     <DataGridCheckBoxColumn Header="Backdrop" Binding="{Binding Backdrop, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <DataGridTextColumn Header="Door swing" Binding="{Binding SwingDegrees, StringFormat=0.###, ValidatesOnExceptions=True}" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

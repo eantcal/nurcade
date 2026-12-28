@@ -36,7 +36,7 @@ public sealed class WorldFieldPreservationTests
           },
           "spriteModels": { "robot": { "asset": "Robot", "scale": 0.5, "growSeconds": 1.5 } },
           "models": [ { "asset": "Robot", "xCell": 0.5, "yCell": 0.5, "yawDegrees": 15, "scaleCells": 0.8,
-                        "elevationCells": 0.1, "collision": true, "backdrop": true,
+                        "elevationCells": 0.1, "collision": true, "backdrop": true, "swingDegrees": 88,
                         "light": { "enabled": true, "color": "#FFDDA6", "rangeCells": 2.4, "intensity": 0.95, "heightFraction": 0.8 } } ],
           "blocks": {
             "00": { "name": "Empty",

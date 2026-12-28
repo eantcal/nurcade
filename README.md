@@ -483,6 +483,10 @@ level takes over. After a lost life the player starts again from there.
 An entry of `playerWeapons` may set `initialAmmo`, the rounds found with the weapon.
 A model with `backdrop` is scenery around the map, so its middle may be outside it.
 
+A door may have leaves that turn on hinges instead of an animated image. The door has one frame, an image with an
+opening, and each leaf is a model placed at its hinge with `swingDegrees`, the angle for a push from the south or
+the east. From the other side the leaf turns the other way. The classic renderer does not draw models, so it shows only the opening.
+
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)
 channels. The model's optional material stores texture IDs and scalar factors

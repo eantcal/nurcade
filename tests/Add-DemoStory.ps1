@@ -201,9 +201,17 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
                 ($Theme.window ? (& $texture $Theme.window) : $glass) @($side[1]))
             return $room
         }
-        { $_ -cin 'd', 'x', 'D', 'b', 'J', 'K', 'Q' } {
+        { $_ -cin 'd', 'p', 'x', 'D', 'b', 'J', 'K', 'Q' } {
             $block = Copy-DemoValue $Factory.CorridorDoor
-            if ($Symbol -cnotin 'd', 'x') {
+            if ($Theme.doorway) {
+                # Only the doorway is an image. The leaves are models that turn on their hinges.
+                $opening = New-StorySpan 0 0.48 1 0.52 (& $texture ($Symbol -ceq 'p' ? $Theme.doorway.narrow : $Theme.doorway.wide))
+                $opening.kind = 'transparent'
+                $block.walls = @($opening)
+                $block.door.frames = @($opening.texture)
+                $block.door.openSound = $Theme.doorway.sound
+                $block.door.openTimeSeconds = 0.8
+            } elseif ($Symbol -cnotin 'd', 'x') {
                 $images = $Symbol -ceq 'D' ? 'office-door' : 'prison-gate'
                 $block.door.frames = @(0..7 | ForEach-Object { & $texture "$images-$_" })
                 foreach ($wall in $block.walls) {
@@ -224,12 +232,19 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
             $block.walls = @($block.walls | Where-Object bottom -LT 512)
             $along = $Arms.Contains('e') -and $Arms.Contains('w')
             foreach ($wall in $block.walls) {
-                $wall.footprint = if ($along) { @{ minX = 0; maxX = 1; minZ = 0.45; maxZ = 0.55 } }
-                    else { @{ minX = 0.45; maxX = 0.55; minZ = 0; maxZ = 1 } }
+                $half = $Theme.doorway ? 0.02 : 0.05
+                $wall.footprint = if ($along) { @{ minX = 0; maxX = 1; minZ = 0.5 - $half; maxZ = 0.5 + $half } }
+                    else { @{ minX = 0.5 - $half; maxX = 0.5 + $half; minZ = 0; maxZ = 1 } }
             }
             if ($Symbol -ceq 'x') {
                 # The far end of a passage never opens on this side.
                 foreach ($wall in $block.walls) { if ($wall.kind -eq 'transparent') { $wall.kind = 'solid'; $wall.texture = $block.door.frames[0] } }
+                if ($Theme.doorway) {
+                    # Behind the leaves there is a wall, thinner than they are.
+                    $sealed = New-StorySpan 0 0.495 1 0.505 (& $texture $Theme.wall)
+                    if (!$along) { $sealed.footprint = @{ minX = 0.495; maxX = 0.505; minZ = 0; maxZ = 1 } }
+                    $block.walls = @($sealed)
+                }
                 $block.Remove('door')
             }
             return $block
@@ -296,7 +311,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
     # Partitions run up to these, the solid sides of the tunnel included. A partition that stops short shows the sky.
-    $walls = '#PSwdDGMOBbJKQuLR123xFvf'
+    $walls = '#PSwdpDGMOBbJKQuLR123xFvf'
     $size = $Factory.World.grid.rows
     $last = $size - 1
     $cells = @(foreach ($row in 0..$last) {
@@ -304,7 +319,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         ,@(foreach ($column in 0..$last) {
             $symbol = $Plan.rows[$row][$column].ToString()
             $arms = ''
-            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'F', 'f') {
+            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'p', 'F', 'f') {
                 foreach ($side in @('n', -1, 0), @('e', 0, 1), @('s', 1, 0), @('w', 0, -1)) {
                     $r = $row + $side[1]; $c = $column + $side[2]
                     if ($r -in 0..$last -and $c -in 0..$last -and $walls.Contains($Plan.rows[$r][$c])) { $arms += $side[0] }
@@ -358,6 +373,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         $model = @{ asset = $asset; xCell = $item[1]; yCell = $item[2]; yawDegrees = $item[3]; scaleCells = $scale; collision = $asset -notin $Factory.Decorations }
         # Pictures and screens hang on a wall, out of the way.
         if ($item[4]) { $model.elevationCells = $item[4]; $model.collision = $false }
+        if ($item[5]) { $model.swingDegrees = $item[5] }
         $model
     }) + @(foreach ($scenery in $Plan.backdrop) {
         @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = $scenery[3] ?? 0; scaleCells = 1.0; collision = $false; backdrop = $true }

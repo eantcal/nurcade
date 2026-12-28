@@ -1002,6 +1002,20 @@ MapCell::TextureKey WorldMap::transparentWallTextureAt(
 
 /* -------------------------------------------------------------------------- */
 
+double WorldMap::leafAngle(const WorldModel& leaf) const noexcept
+{
+	const auto row = static_cast<int>(std::floor(leaf.y / getCellDy()));
+	const auto column = static_cast<int>(std::floor(leaf.x / getCellDx()));
+	const auto open = doorOpenAmountAt(row, column);
+	if (leaf.swingDegrees == 0.0 || open <= 0.0) {
+		return 0.0;
+	}
+	return leaf.swingDegrees * m_doorStates[row][column].push * open * open * (3.0 - 2.0 * open);
+}
+
+
+/* -------------------------------------------------------------------------- */
+
 void WorldMap::updateDoors(
 	double playerX,
 	double playerY,
@@ -1039,6 +1053,7 @@ void WorldMap::updateDoors(
 				};
 			const auto playerIsNear = checkNear(playerX, playerY);
 			auto isNear = false;
+			Point2d opener{ playerX, playerY };
 
 			if (!block->door.requiredKey.empty()) {
 				isNear = playerIsNear
@@ -1047,7 +1062,10 @@ void WorldMap::updateDoors(
 			else {
 				isNear = playerIsNear;
 				for (const auto& actor : actorPositions) {
-					isNear = isNear || checkNear(actor.first, actor.second);
+					if (!isNear && checkNear(actor.first, actor.second)) {
+						isNear = true;
+						opener = actor;
+					}
 					if (isNear) {
 						break;
 					}
@@ -1058,6 +1076,13 @@ void WorldMap::updateDoors(
 			const auto openTime = std::max(0.01, block->door.openTimeSeconds);
 			const auto previousOpenAmount = state.openAmount;
 			if (isNear) {
+				if (previousOpenAmount <= 0.0) {
+					// The leaves swing away from whoever pushes them.
+					const auto* panel = !block->walls.empty() && block->walls.front().footprint
+						? &*block->walls.front().footprint : nullptr;
+					const bool alongX = !panel || panel->maxX - panel->minX >= panel->maxZ - panel->minZ;
+					state.push = (alongX ? opener.second >= doorY : opener.first >= doorX) ? 1.0 : -1.0;
+				}
 				state.closeDelay = std::max(0.0, block->door.closeDelaySeconds);
 				state.openAmount = std::min(1.0, state.openAmount + deltaSeconds / openTime);
 				if (events != nullptr

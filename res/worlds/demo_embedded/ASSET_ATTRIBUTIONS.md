@@ -41,6 +41,7 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
   SoundBible (2011). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
 - `audio/tension_specimens.ogg`, `audio/tension_machines.ogg`, `audio/tension_vaults.ogg` and `audio/tension_prison.ogg` were composed and synthesised for nuRCADE.
+- `effects/door_hinged.ogg` was generated for nuRCADE.
 - The images and sounds of `weapons/plasma_gun` were generated for nuRCADE. The arms come from the submachine gun.
 - `audio/maglev_ride.ogg` and the `alien_node` and `time_rift` sprites, with the sound of the passage, were generated for nuRCADE.
 - The images of `sprites/items/item_flashlight` and `effects/pickups/flashlight.wav` were generated for nuRCADE.

@@ -87,7 +87,8 @@ lists the office furniture with its size in cells and its images, and the surfac
 
 `story-school.json` describes the school. `stages` are its levels in order, each with the `passage` to the next one and
 the `backdrop` around it. `initialAmmo` sets the rounds found with a weapon. The furniture, the trees and the
-neighbourhood (`school-*`) were generated for this project. The neighbourhood uses the images of the city blocks.
+neighbourhood (`school-*`) were generated for this project, and so was the sound of the hinged doors. `doorway` of a theme names the images
+of the openings, and the models of the doors carry the angle of the leaves after the elevation. The neighbourhood uses the images of the city blocks.
 
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.

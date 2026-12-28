@@ -149,6 +149,9 @@ public sealed record WorldModelInstance
     public bool Collision { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Backdrop { get; set; }
+    // The leaf of a hinged door turns by this angle with the door of its cell.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double SwingDegrees { get; set; }
     public WorldModelLight? Light { get; set; }
 }
 

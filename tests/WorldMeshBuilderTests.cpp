@@ -816,3 +816,35 @@ TEST(WorldMeshBuilderTests, LoadsAnimatedActorPosesAndTheirTextures)
     invalidCue.replace(invalidCue.find("\"frame\":1"), std::string("\"frame\":1").size(), "\"frame\":2");
     EXPECT_FALSE(loader.loadFromString(invalidCue, map).success);
 }
+
+TEST(WorldMeshBuilderTests, DoorLeavesSwingAwayFromWhoeverPushesThem)
+{
+    const std::string world = R"({
+        "format": "nurcade.world", "version": 3, "grid": {"columns": 1, "rows": 3, "cellWidth": 100, "cellDepth": 100},
+        "textures": {"01": {"name": "stone"}},
+        "modelAssets": {"leaf": {"texture": "01", "indices": [0, 1, 2], "vertices": [
+            [0, 0, 0, 0, 0, 1, 0, 1], [1, 0, 0, 0, 0, 1, 1, 1], [1, 1, 0, 0, 0, 1, 1, 0]]}},
+        "blocks": {"00": {}, "02": {"door": {"enabled": true, "openTimeSeconds": 1, "closeDelaySeconds": 0, "triggerDistanceCells": 0.8},
+            "walls": [{"kind": "transparent", "texture": "01", "bottom": 0, "top": 100,
+                "footprint": {"minX": 0, "maxX": 1, "minZ": 0.48, "maxZ": 0.52}}]}},
+        "layers": [{"id": "hall", "cells": [["00"], ["02"], ["00"]], "models": [
+            {"asset": "leaf", "xCell": 0.2, "yCell": 1.5, "swingDegrees": 88},
+            {"asset": "leaf", "xCell": 0.5, "yCell": 2.5}]}]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map, "hall");
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    const auto& leaf = map.getModels()[0];
+    EXPECT_EQ(map.leafAngle(leaf), 0.0);
+    map.updateDoors(50, 210, {}, 0.5);
+    EXPECT_NEAR(map.leafAngle(leaf), 44.0, 1e-6);
+    map.updateDoors(50, 210, {}, 1.0);
+    EXPECT_NEAR(map.leafAngle(leaf), 88.0, 1e-6);
+    // Who walks through does not turn it over.
+    map.updateDoors(50, 100, {}, 0.1);
+    EXPECT_NEAR(map.leafAngle(leaf), 88.0, 1e-6);
+    map.updateDoors(50, 290, {}, 2.0);
+    map.updateDoors(50, 290, { { 50, 90 } }, 1.0); // An actor from the north.
+    EXPECT_NEAR(map.leafAngle(leaf), -88.0, 1e-6);
+    EXPECT_EQ(map.leafAngle(map.getModels()[1]), 0.0);
+}

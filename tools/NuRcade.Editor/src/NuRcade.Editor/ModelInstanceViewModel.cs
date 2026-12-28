@@ -96,6 +96,14 @@ public sealed class ModelInstanceViewModel(WorldModelInstance model, EditorMapDo
         }
     }
 
+    public double SwingDegrees {
+        get => model.SwingDegrees;
+        set {
+            model.SwingDegrees = double.IsFinite(value) ? Math.Clamp(value, -180, 180) : 0;
+            changed();
+        }
+    }
+
     public bool LightEnabled {
         get => model.Light?.Enabled == true;
         set {
