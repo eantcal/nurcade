@@ -843,7 +843,14 @@ vec3 materialLight(vec3 base, out float cavity) {
         float grazing = pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 5.0);
         vec3 fresnel = mix(f0, vec3(1.0), grazing);
         float strength = panoramaReflection * reflectionOcclusion * (1.0 - 0.70 * parameters.y);
-        result = reflectedPanorama(reflect(-view, normal), parameters.y) * fresnel * strength;
+        vec3 mirrored = reflect(-view, normal);
+        vec3 seen = reflectedPanorama(mirrored, parameters.y);
+        if (normal.y > 0.9) {
+            // Whatever stands around a puddle hides the low sky, and with it the colors of the sunset.
+            seen = mix(dot(seen, vec3(0.21, 0.72, 0.07)) * vec3(0.72, 0.95, 1.30), seen, smoothstep(0.5, 0.95, mirrored.y));
+            strength *= 0.35 + 0.65 * smoothstep(0.15, 0.75, mirrored.y);
+        }
+        result = seen * fresnel * strength;
     }
     if (solarActive) {
         float incidence = max(0.0, dot(normal, sunDirection));

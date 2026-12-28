@@ -360,7 +360,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         if ($item[4]) { $model.elevationCells = $item[4]; $model.collision = $false }
         $model
     }) + @(foreach ($scenery in $Plan.backdrop) {
-        @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = 0; scaleCells = 1.0; collision = $false; backdrop = $true }
+        @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = $scenery[3] ?? 0; scaleCells = 1.0; collision = $false; backdrop = $true }
     })
     return $level
 }
@@ -510,6 +510,7 @@ function Add-StoryOutfit($World, $Factory, $Plan, $Fixtures, $PropsDirectory) {
             metallic = 1.0; roughness = 1.0
             normalTexture = $keys["$images-normal"]; metallicRoughnessTexture = $keys["$images-material"]
         }
+        if ($Plan.furniture[$name].reflection) { $mesh.material.panoramaReflection = $Plan.furniture[$name].reflection }
         if ($keys["$images-glow"]) { $mesh.material.emissiveTexture = $keys["$images-glow"] }
         $World.modelAssets[$name] = $mesh
     }
