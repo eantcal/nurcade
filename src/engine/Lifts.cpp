@@ -234,6 +234,34 @@ std::optional<LayerTransition> Lifts::travel(const std::string& currentLayer, co
     return arrival;
 }
 
+void Lifts::measure(const std::string& currentLayer, InstrumentReadings& readings) const
+{
+    using enum InstrumentReadings::Signal;
+    const auto journey = std::find_if(m_journeys.begin(), m_journeys.end(),
+        [&currentLayer](const auto& transition) { return transition.fromLayer == currentLayer; });
+    readings[Progress] = 1.0;
+    readings[Speed] = readings[Distance] = 0.0;
+    readings[Power] = 0.1;
+    if (journey == m_journeys.end()) {
+        return;
+    }
+    // Speeds up for a third of the way and brakes at the end. The distance is the area below the speed.
+    constexpr double departure = 40.0, cruise = 320.0, arrival = 25.0; // Kilometres per hour.
+    constexpr double accelerating = 0.35, braking = 0.70;
+    const auto total = journey->automaticSeconds;
+    const auto moment = std::clamp(m_journeySeconds / total, 0.0, 1.0);
+    const auto leg = [&](double from, double to, double before, double after) {
+        const auto inside = std::clamp(moment, from, to) - from;
+        return inside * (before + 0.5 * (after - before) * inside / (to - from));
+    };
+    readings[Progress] = moment;
+    readings[Speed] = moment < accelerating ? std::lerp(departure, cruise, moment / accelerating)
+        : moment < braking ? cruise : std::lerp(cruise, arrival, (moment - braking) / (1.0 - braking));
+    readings[Distance] = (leg(0.0, accelerating, departure, cruise) + leg(accelerating, braking, cruise, cruise)
+        + leg(braking, 1.0, cruise, arrival)) * total / 3.6;
+    readings[Power] = moment < accelerating ? 0.95 : moment < braking ? 0.6 : 0.25;
+}
+
 Lifts::Update Lifts::update(const std::string& currentLayer, Player& player, WorldMap& map,
     double deltaSeconds, bool passengersBoarding)
 {

@@ -33,12 +33,13 @@ if ($LandingIntro) {
     $layout.assets += @{
         name = 'Dropship cockpit'
         id = 'dropship-cockpit'
-        material = @{ metallic = 0.25; roughness = 0.5; emissiveTexture = 'dropship-cockpit-glow' }
+        material = @{ metallic = 0.25; roughness = 0.5; emissiveTexture = 'dropship-cockpit-glow'; instruments = 'dropship-cockpit' }
     }
     $layout.textures += @(
         @{ name = 'Dropship surface properties'; id = 'tevy-dropship-orm' },
         @{ name = 'Dropship normal map'; id = 'tevy-dropship-normal' },
         @{ name = 'Dropship instruments'; id = 'dropship-cockpit-glow' },
+        @{ name = 'Dropship moving instruments'; id = 'dropship-cockpit-parts' },
         @{ name = 'Helipad lights'; id = 'helipad-glow' }
     )
 }
@@ -46,11 +47,27 @@ if ($SolarPreview) {
     $layout.assets += @{
         name = 'City blocks'
         id = 'city-blocks'
-        material = @{ metallic = 0.0; roughness = 0.85; emissiveTexture = 'city-blocks-glow' }
+        material = @{
+            metallic = 1.0
+            roughness = 1.0
+            metallicRoughnessTexture = 'city-blocks-material'
+            normalTexture = 'city-blocks-normal'
+            emissiveTexture = 'city-blocks-glow'
+            panoramaReflection = 0.6
+        }
+    }
+    $layout.assets += @{
+        name = 'City streets'
+        id = 'city-streets'
+        material = @{ metallic = 0.0; roughness = 0.9; emissiveTexture = 'city-streets-glow'; instruments = 'city-streets' }
     }
     $layout.textures += @(
         @{ name = 'City sky and lights'; id = 'city-sky-mask' },
-        @{ name = 'City block lights'; id = 'city-blocks-glow' }
+        @{ name = 'City block lights'; id = 'city-blocks-glow' },
+        @{ name = 'City block surface properties'; id = 'city-blocks-material' },
+        @{ name = 'City block normal map'; id = 'city-blocks-normal' },
+        @{ name = 'City street lights'; id = 'city-streets-glow' },
+        @{ name = 'City traffic and signs'; id = 'city-streets-parts' }
     )
 }
 # These objects replace their sprites with meshes. Breakable ones add flying pieces and settled debris.
@@ -207,6 +224,11 @@ foreach ($entry in $modelEntries) {
         }
         if ($entry.material.emissiveTexture) {
             $mesh.material.emissiveTexture = $textureKeys[$entry.material.emissiveTexture]
+        }
+        if ($entry.material.instruments) {
+            $panel = Get-Content -LiteralPath (Join-Path $fixtures "$($entry.material.instruments)-instruments.json") -Raw | ConvertFrom-Json -AsHashtable
+            $panel.texture = $textureKeys["$($entry.material.instruments)-parts"]
+            $mesh.material.instruments = $panel
         }
     }
     $world.modelAssets[$entry.name] = $mesh
@@ -565,8 +587,8 @@ $roof = $world.layers | Where-Object { $_.id -eq 'level_roof' }
 if ($SolarPreview) {
     $roof.solarSkyMask = $textureKeys['city-sky-mask']
     # The towers of the nearest streets. The panorama continues the same street grid.
-    $roof.models = @($roof.models) + @(@{
-        asset = 'City blocks'; xCell = 8.0; yCell = 8.0; yawDegrees = 0; scaleCells = 1.0; backdrop = $true
+    $roof.models = @($roof.models) + @('City blocks', 'City streets' | ForEach-Object {
+        @{ asset = $_; xCell = 8.0; yCell = 8.0; yawDegrees = 0; scaleCells = 1.0; backdrop = $true }
     })
 }
 if ($LandingIntro) {

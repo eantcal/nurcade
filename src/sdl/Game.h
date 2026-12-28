@@ -161,4 +161,5 @@ private:
     std::pair<int, int> m_lastDoor{ -1, -1 };
     double m_lastDoorSeconds = 0.0;
     double m_playedSeconds = 0.0;
+    InstrumentReadings m_instruments;
 };

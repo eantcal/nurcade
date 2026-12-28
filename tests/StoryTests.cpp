@@ -286,6 +286,16 @@ TEST_F(LandingIntroTests, TheFlightIsSeenFromTheCabin)
     EXPECT_NEAR(x, 40 * kCell, 0.1);
     EXPECT_NEAR(z, 6 * kCell, 0.1);
 
+    // The instruments follow the flight: 30 cells of 3 metres in 4 seconds, 6 cells down, toward the west.
+    InstrumentReadings readings;
+    intro->measure(readings);
+    EXPECT_NEAR(readings[InstrumentReadings::Heading], 270.0, 0.5);
+    EXPECT_NEAR(readings[InstrumentReadings::Progress], 0.0, 0.01);
+    EXPECT_GT(readings[InstrumentReadings::Altitude], 6 * 3.0);
+    EXPECT_GT(readings[InstrumentReadings::Speed], 1.0);
+    EXPECT_LT(readings[InstrumentReadings::Climb], 0.0);
+    EXPECT_DOUBLE_EQ(readings[InstrumentReadings::Ramp], 0.0);
+
     // The pilot travels in the cabin, then is back where the level has them.
     intro->carry(sprites, map);
     EXPECT_NEAR(sprites.get(0)->x, 40 * kCell, 0.1);
@@ -308,6 +318,10 @@ TEST_F(LandingIntroTests, TheFlightIsSeenFromTheCabin)
 
     EXPECT_NEAR(fly(*intro), 0.5 + 7.55, 4 * kStep);
     EXPECT_FALSE(intro->flying());
+    intro->measure(readings);
+    EXPECT_NEAR(readings[InstrumentReadings::Altitude], 0.0, 0.01);
+    EXPECT_DOUBLE_EQ(readings[InstrumentReadings::Speed], 0.0);
+    EXPECT_NEAR(readings[InstrumentReadings::Ramp], 1.0, 0.01);
     EXPECT_DOUBLE_EQ(intro->camera().getX(), 8 * kCell);
     intro->pose(map);
     intro->carry(sprites, map);

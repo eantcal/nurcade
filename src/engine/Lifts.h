@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Instruments.h"
 #include "Pickups.h"
 #include "SceneLoader.h"
 
@@ -89,6 +90,9 @@ public:
     // Call it at every simulation step. Passengers that are still boarding delay the ride a little.
     Update update(const std::string& currentLayer, Player& player, WorldMap& map,
         double deltaSeconds, bool passengersBoarding = false);
+
+    // What the instruments of a train show. A level without a journey is a stop.
+    void measure(const std::string& currentLayer, InstrumentReadings& readings) const;
 
     // Opens the lift door at the destination. The shake goes on around the new view.
     void arrive(const LayerTransition& transition, WorldMap& map) noexcept;

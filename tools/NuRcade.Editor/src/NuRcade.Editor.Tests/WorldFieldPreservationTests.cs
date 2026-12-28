@@ -27,7 +27,9 @@ public sealed class WorldFieldPreservationTests
             "Robot": {
               "texture": "04",
               "material": { "metallic": 0.4, "roughness": 0.6, "panoramaReflection": 0.2,
-                            "metallicRoughnessTexture": "03", "normalTexture": "02", "emissiveTexture": "04" },
+                            "metallicRoughnessTexture": "03", "normalTexture": "02", "emissiveTexture": "04",
+                            "instruments": { "texture": "01", "displays": [ { "window": [0,0,8,8],
+                              "layers": [ { "source": [0,0,4,4], "x": { "signal": "speed", "scale": 0.5 } } ] } ] } },
               "vertices": [[0,0,0,0,1,0,0,0],[1,0,0,0,1,0,1,0],[0,1,1,0,1,0,0,1]],
               "indices": [0,1,2]
             }
@@ -82,6 +84,19 @@ public sealed class WorldFieldPreservationTests
             string.Join(Environment.NewLine, errors));
         var saved = LegacyWorldConverter.FromEditorMap(LegacyWorldConverter.ToEditorMap(world!, path), world!.Name);
         AssertPreserved(source, WorldJsonDocumentService.Serialize(saved), compareValues: true);
+    }
+
+    [TestMethod]
+    [DataRow("\"texture\": \"01\", \"displays\"", "\"texture\": \"09\", \"displays\"")]
+    [DataRow("\"texture\": \"01\", \"displays\"", "\"displays\"")]
+    [DataRow("\"texture\": \"01\", \"displays\"", "\"texture\": 1, \"displays\"")]
+    [DataRow("\"displays\": [", "\"displays\": [], \"other\": [")]
+    [DataRow("\"emissiveTexture\": \"04\",", "")]
+    public void InvalidInstrumentsAreReported(string valid, string invalid)
+    {
+        Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(World, out _, out _));
+        Assert.IsFalse(WorldJsonDocumentService.TryParseAndValidate(World.Replace(valid, invalid), out _, out var errors));
+        StringAssert.Contains(string.Join(' ', errors), "PBR material");
     }
 
     [TestMethod]

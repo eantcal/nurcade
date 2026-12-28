@@ -203,6 +203,7 @@ std::unique_ptr<WorldMap> theWorldMap;
 std::unique_ptr<Player> g_player;
 
 static std::optional<LandingIntro> g_landingIntro;
+static InstrumentReadings g_instruments; // On board the ship or the train.
 static Footsteps g_footsteps;
 static std::string g_bundledFootstepDir;
 
@@ -538,6 +539,7 @@ namespace {
 	{
 		auto renderer = std::make_unique<OpenGLRenderer>(SCALE);
 		renderer->setAntialiasing(g_sceneQuality == SceneQuality::High ? 4 : 1);
+		renderer->setAmbientOcclusion(g_sceneQuality == SceneQuality::High);
 		const auto driver = "nuRCADE OpenGL " + renderer->driverDescription() + "\n";
 		OutputDebugStringA(driver.c_str());
 		return renderer;
@@ -2856,6 +2858,7 @@ static void finishLandingIntro()
 
 static void updateLandingIntro(double deltaSeconds)
 {
+	g_instruments[InstrumentReadings::Time] += deltaSeconds;
 	if (!g_landingIntro->advance(deltaSeconds, playWorldSoundEffect)) {
 		finishLandingIntro();
 		return;
@@ -3511,6 +3514,7 @@ static void companionSays(const std::string& message)
 static
 void UpdateActors(double deltaSeconds)
 {
+	g_instruments[InstrumentReadings::Time] += deltaSeconds;
 	if (!g_player || !theWorldMap) {
 		return;
 	}
@@ -3821,6 +3825,10 @@ void Render3DEnvironment() {
 		const auto poses = g_landingIntro ? g_landingIntro->pose(*theWorldMap) : std::span<const ModelPose>{};
 		if (g_landingIntro) {
 			g_landingIntro->carry(g_sceneSprites, *theWorldMap);
+			g_landingIntro->measure(g_instruments);
+		}
+		else {
+			g_lifts.measure(g_activeLayerId, g_instruments);
 		}
 		const RenderSceneView scene{
 			g_landingIntro ? g_landingIntro->camera() : *g_player,
@@ -3830,7 +3838,8 @@ void Render3DEnvironment() {
 			poses,
 			g_landingIntro ? nullptr : g_guide.hologram(),
 			!g_landingIntro && g_playerKit.flashlightOn,
-			&g_combat.plasma
+			&g_combat.plasma,
+			&g_instruments
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.
@@ -4029,6 +4038,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			g_sceneQuality = wmId == ID_VIEW_QUALITY_HIGH ? SceneQuality::High : SceneQuality::Fast;
 			if (g_openGLRenderer) {
 				g_openGLRenderer->setAntialiasing(g_sceneQuality == SceneQuality::High ? 4 : 1);
+				g_openGLRenderer->setAmbientOcclusion(g_sceneQuality == SceneQuality::High);
 			}
 			updateRendererMenuAndTitle();
 			return 0L;

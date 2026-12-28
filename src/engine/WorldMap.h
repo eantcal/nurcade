@@ -13,6 +13,7 @@
 #include "MapCell.h"
 #include "Player.h"
 #include "SpriteModel.h"
+#include "Instruments.h"
 #include "Texture.h"
 #include "WorldBlock.h"
 
@@ -63,6 +64,7 @@ struct WorldModelMaterial {
 	MapCell::TextureKey normalTexture = 0;
 	MapCell::TextureKey emissiveTexture = 0; // Color added regardless of the lighting.
 	float panoramaReflection = 0;
+	std::shared_ptr<const InstrumentPanel> instruments; // Moves parts of the emissive image, also for other models that use it.
 };
 
 struct WorldModelWalkway {

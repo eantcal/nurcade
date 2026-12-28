@@ -475,6 +475,7 @@ void PlayerApp::setFast(bool fast)
 {
     m_fast = fast;
     m_renderer.setAntialiasing(samplesFor(fast));
+    m_renderer.setAmbientOcclusion(!fast);
 }
 
 // Jumps to the next of morning, noon and sunset. Time keeps running from there.
@@ -884,6 +885,7 @@ int main(int argc, char* argv[])
 
         OpenGLRenderer renderer(SceneAssets::wallProjectionScale);
         renderer.setAntialiasing(samplesFor(options.fast));
+        renderer.setAmbientOcclusion(!options.fast);
         std::cout << "OpenGL " << renderer.driverDescription() << std::endl;
         if (options.screenshot.empty()) {
             PlayerApp(options, std::move(session), audio, renderer, clock).run();

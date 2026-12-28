@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -298,7 +299,8 @@ public static class WorldJsonDocumentService
                     || !(material.PanoramaReflection is >= 0 and <= 1)
                     || !IsOptionalMaterialTexture(document, material.MetallicRoughnessTexture)
                     || !IsOptionalMaterialTexture(document, material.NormalTexture)
-                    || !IsOptionalMaterialTexture(document, material.EmissiveTexture))) {
+                    || !IsOptionalMaterialTexture(document, material.EmissiveTexture)
+                    || !IsValidInstruments(document, material))) {
                 errors.Add($"Model asset '{name}' has an invalid PBR material.");
             }
             if (asset?.Walkway is { } walkway && !IsValidWalkway(walkway)) {
@@ -306,6 +308,13 @@ public static class WorldJsonDocumentService
             }
         }
     }
+
+    private static bool IsValidInstruments(WorldDocument document, WorldModelMaterial material) =>
+        material.Instruments is not { } instruments
+        || (!string.IsNullOrEmpty(material.EmissiveTexture)
+            && instruments["texture"] is JsonValue parts && parts.TryGetValue(out string? key)
+            && !string.IsNullOrEmpty(key) && IsOptionalMaterialTexture(document, key)
+            && instruments["displays"] is JsonArray { Count: > 0 });
 
     public static bool IsValidWalkway(WorldModelWalkway walkway) =>
         walkway.Floors is { Length: > 0 } && walkway.Walls is not null

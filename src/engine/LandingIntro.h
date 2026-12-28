@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Instruments.h"
 #include "Player.h"
 #include "RenderSceneView.h"
 #include "Voice.h"
@@ -50,6 +51,9 @@ public:
     };
     const Line* line() const noexcept; // Now, or null.
     const Line* startedLine() const noexcept; // The line that began in the latest advance(), or null.
+
+    // What the instruments on board show. Leaves the time alone.
+    void measure(InstrumentReadings& readings) const;
 
     bool flying() const noexcept { return m_approach && m_approach->elapsed < m_approach->seconds; }
     // Moves the camera and the models to the current moment. The result is valid until the next call.
@@ -101,6 +105,8 @@ private:
         double step = 0.0; // How far the passenger has walked to the windscreen, from 0 to 1.
 
         void move();
+        double travelled(double moment) const noexcept; // Share of the path.
+        Vector at(double moment) const noexcept; // The origin of the model.
         Vector place(double forward, double height, double right) const;
     };
 
@@ -122,6 +128,7 @@ private:
     std::vector<std::size_t> m_fittings; // Models fixed to the first one.
     std::optional<Approach> m_approach;
     Vector m_origin{}; // Of the model at rest.
+    double m_metre = 1.0; // World units.
     double m_heading = 0.0; // Where its nose points at rest, in radians.
     std::optional<std::vector<Passenger>> m_passengers;
     double m_descent = 0.0; // World units.

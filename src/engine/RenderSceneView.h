@@ -10,6 +10,7 @@
 #include <span>
 
 class Plasma;
+struct InstrumentReadings;
 class Player;
 class ViewWeapon;
 class WorldMap;
@@ -49,4 +50,5 @@ struct RenderSceneView {
     const Hologram* hologram = nullptr; // Only the OpenGL renderer draws it.
     bool flashlight = false; // The player lights the way. Only in the OpenGL renderer.
     const Plasma* plasma = nullptr; // Shots in flight and burns. Only the OpenGL renderer draws them.
+    const InstrumentReadings* instruments = nullptr; // For the displays of vehicles. Only in the OpenGL renderer.
 };

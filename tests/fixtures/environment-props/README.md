@@ -121,8 +121,11 @@ These objects and their debris do not cast shadows.
 
 The city around the rooftop is original to nuRCADE and generated from one
 fictional street plan. `city-panorama.jpg` holds the far streets and the sea,
-and `city-blocks` the towers of the two nearest rings of blocks, with their lit
-windows in `city-blocks-glow.jpg`. The rooftop glass texture is original too.
+and `city-blocks` the towers of the two nearest rings of blocks: eight kinds of
+facade, shops and roof equipment, with lit windows (`-glow`), relief (`-normal`)
+and glass that reflects the sky (`-material`). `city-streets` holds the ground, the
+signs and the warning lights, and its [instrument panel](#instrument-panels) moves
+the traffic. The rooftop glass texture is original too.
 
 The manifests record the upper floors, objects, lights, and ramp routes.
 
@@ -250,12 +253,29 @@ uses opaque tinted glass with roughness-controlled reflections from the roof's
 much of the panorama contributes. The red channel of the packed map limits
 that contribution in sheltered areas such as the cargo bay.
 
-`dropship-cockpit.mesh.json` holds the instruments, the seats and the equipment racks, in the
+`dropship-cockpit.mesh.json` holds the instruments, the seats, the equipment racks and the lining of the cabin, in the
 same units as the ship. `dropship-cockpit-glow.png` lights the screens and the buttons. The pilot,
 `cyborg-pilot.rig.json`, is the skin of the cyborg guard with a seated `idle` clip. These parts are
 original to nuRCADE. The world lists the models that descend with the ship in `landingIntroFittings`,
 and the player lifts the sprites that stand inside it. A walkway wall behind the seats keeps the
 player out of the cockpit.
+
+## Instrument panels
+
+`dropship-cockpit`, `maglev-fittings` and `city-streets` have two more files. `*-parts.png` holds the
+moving pieces, and `*-instruments.json` says how they move over the `-glow` image. The world stores
+the description in the material of the model, as `instruments`, with the ID of the parts in `texture`.
+
+- Each entry of `displays` has a `window` of the glow image, `[x, y, width, height]`, and its `layers`.
+- A layer copies its `source` rectangle of the parts with its `pivot` on the point `at`. `clip` limits it
+  to a part of the window, `tiles` repeats it sideways, and `fromGlow` takes it from the glow image.
+- `x`, `y` and `turn` (degrees) are numbers, or follow a `signal`: value × `scale` + `offset`, with
+  optional `min`, `max`, `wrap`, `magnitude`, and a slow `sway` every `swaySeconds`.
+- `frame` chooses one of `frames` pieces, each `frameStep` away from the one before, as for digits.
+- `blink` turns a layer or a window on for the share `lit` of its `seconds`. `phase` delays it.
+
+The signals are `time`, `altitude` (metres), `speed` (km/h), `heading`, `climb` (m/s), `pitch`, `power`,
+`progress`, `distance` (metres) and `ramp`. The images are original to nuRCADE.
 
 ## Rooftop daylight preview
 

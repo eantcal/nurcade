@@ -1,9 +1,11 @@
+#include "Instruments.h"
 #include "Lifts.h"
 #include "Player.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -138,10 +140,25 @@ TEST_F(LiftTests, ATrainArrivesByItselfAndKeepsThePlayerInPlace)
     stand(3);
     Lifts::Update result;
     int steps = 0;
+    InstrumentReadings readings;
+    double fastest = 0.0, distance = 0.0, summed = 0.0;
     while (!result.arrival && steps < 100) {
         result = update();
         ++steps;
+        if (result.arrival) {
+            break;
+        }
+        lifts.measure(layer, readings);
+        EXPECT_GE(readings[InstrumentReadings::Distance], distance);
+        distance = readings[InstrumentReadings::Distance];
+        summed += readings[InstrumentReadings::Speed] / 3.6 * kStep;
+        fastest = std::max(fastest, readings[InstrumentReadings::Speed]);
     }
+    EXPECT_NEAR(fastest, 320.0, 1.0);
+    EXPECT_NEAR(distance, summed, 0.05 * summed); // The distance agrees with the speed.
+    lifts.measure("station", readings);
+    EXPECT_DOUBLE_EQ(readings[InstrumentReadings::Speed], 0.0);
+    EXPECT_DOUBLE_EQ(readings[InstrumentReadings::Progress], 1.0);
     EXPECT_NEAR(steps * kStep, 3.0, kStep * 1.5);
     ASSERT_TRUE(result.arrival);
     EXPECT_EQ(result.arrival->toLayer, "station");

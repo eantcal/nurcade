@@ -167,9 +167,9 @@ It also flips the image. OpenGL reads the bottom row first, and the presenters e
 | 0 | Base color | Finished world image |
 | 1 | Door or animation overlay | Sky or panorama |
 | 2 | | Weapon |
-| 3 | Point light shadow cube | |
+| 3 | Point light shadow maps, six layers per light | |
 | 4 | Occlusion, roughness, metallic | |
-| 5 | Normal map or wall detail | |
+| 5 | Normal map or wall detail | Ambient occlusion |
 | 6 | Panorama for reflections | |
 | 7 | Sky mask | Sky mask |
 | 8 | Sun shadow map | |
@@ -191,14 +191,22 @@ One shader draws every surface of the world. Uniforms select the features that a
 
 ### Shadows
 
-| | Sun | First light of the level |
+| | Sun | Point lights |
 |---|---|---|
-| Map | 1536 × 1536 depth texture | Cube map, 512 × 512 per face |
-| Covers | The whole level | The range of the light |
+| Map | 2048 × 2048 depth texture | Six layers of 384 × 384 per light |
+| Covers | The whole level | The range of each light |
 | Updated | When the game minute changes, or every frame while a placed model moves | When the level loads, or when a placed model starts or stops moving |
-| Edges | Softened over 9 samples | Hard |
+| Edges | Softened over 9 filtered samples | Softened over 9 filtered samples |
 
 Doors, walls with holes, sprites and sprite models cast no shadow. Rigged models darken the floor under the body and feet with soft patches instead. Their muzzle flashes add a short-lived light, without shadows.
+
+### Corners and contacts
+
+With High quality, the panoramic mode measures how much of the space around each pixel is closed by other surfaces. A pass at half size reads the depth of the frame, and the final pass darkens the corners, the feet of the furniture and the undersides of the shelves. Lamps then add a small, soft share of light that ignores walls, as if it came back from the room.
+
+### Instruments
+
+[`Instruments.h`](../../src/engine/Instruments.h) animates displays, gauges and signal lights. A model material may describe a panel: windows of its emissive image, and pieces of a second image that move, turn, repeat or change with a reading. `LandingIntro` and `Lifts` measure the flight and the train ride, and `RenderSceneView` carries the readings. The renderer draws only the windows that changed, at most 20 times per second and near the player, and uploads those parts of the texture. The city uses the same mechanism for traffic, signs and warning lights.
 
 ### Surface materials
 
@@ -341,7 +349,7 @@ On Linux, `nuRCADEPlayer --screenshot=file.bmp` draws one frame of any level wit
 
 - **The image travels through memory.** Reading each frame back costs time, and it grows with the resolution. In return, both renderers, the screenshots and the recordings share one path to the window.
 - **Every surface of the level is drawn at every frame.** There is no visibility test per room and no batching by texture. This suits the small levels of today. Large levels would need both.
-- **Only one lamp per level casts shadows,** and moving characters only darken the floor beneath them.
+- **Moving characters cast no real shadow.** They only darken the floor beneath them.
 - **The Windows player keeps its state in global variables** in one large file. The Linux player puts the same state in a `Game` class. Moving the Windows player to that class would remove most of the duplicated loading and step code.
 - **There is a single saved game.** Changing a world may move or rename its sprites, and an older save then forgets what happened to them.
 - **Linux has no speech, captures or MP3 sound yet.**

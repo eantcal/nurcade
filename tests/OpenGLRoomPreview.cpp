@@ -877,7 +877,79 @@ void verifyDistanceShading()
     if (shadowed.pixel(kCenter, middle + distanceRows) != unlitFloor) {
         throw std::runtime_error("The column did not block the lamp on the floor sample.");
     }
-    std::cout << "Verified point-light color, range and a column shadow on OpenGL world surfaces.\n";
+    // A second lamp beside the first one reaches the same place, and every lamp has a shadow of its own.
+    WorldModel other{ lightFixture, floorX, 224.0 - 30.0, 0.0, 32.0 };
+    other.light = WorldModelLight{ { 0.0f, 0.5f, 1.0f }, 60.0, 1.0, 1.0 };
+    map.setModels({ fixture, other });
+    opengl.invalidateWorld();
+    const auto secondLamp = opengl.render({ camera, map }, kWidth, kHeight, lighting).pixel(kCenter, middle + distanceRows);
+    if (blue(secondLamp) <= blue(unlitFloor) + 15 || red(secondLamp) != red(unlitFloor)) {
+        throw std::runtime_error("The lamps did not cast separate shadows.");
+    }
+    map.setColumns({ WorldColumn{ floorX + 15.0, 224.0, 5, 28, 0x02 }, WorldColumn{ floorX, 224.0 - 15.0, 5, 28, 0x02 } });
+    opengl.invalidateWorld();
+    if (opengl.render({ camera, map }, kWidth, kHeight, lighting).pixel(kCenter, middle + distanceRows) != unlitFloor) {
+        throw std::runtime_error("The second column did not block the second lamp.");
+    }
+    map.setColumns({});
+    map.setModels({});
+    std::cout << "Verified point-light color, range and the shadows of two lamps on OpenGL world surfaces.\n";
+
+    // Corners are darker with the ambient occlusion, and open surfaces are not.
+    camera.setPos({ 300.0, 224.0 });
+    const auto sample = [&](bool occlusion) {
+        opengl.setAmbientOcclusion(occlusion);
+        opengl.invalidateWorld();
+        const auto& frame = opengl.render({ camera, map }, kWidth, kHeight, {}, OpenGLProjection::Panoramic);
+        int corner = 255;
+        for (int y = middle; y < kHeight; ++y) {
+            corner = std::min(corner, static_cast<int>(red(frame.pixel(kCenter, y))));
+        }
+        return std::pair{ corner, static_cast<int>(red(frame.pixel(kCenter, middle))) };
+    };
+    const auto [plainCorner, plainWall] = sample(false);
+    const auto [darkCorner, openWall] = sample(true);
+    if (darkCorner > plainCorner - 8 || std::abs(openWall - plainWall) > 6) {
+        throw std::runtime_error(std::format("Unexpected ambient occlusion: corner {} -> {}, wall {} -> {}.",
+            plainCorner, darkCorner, plainWall, openWall));
+    }
+    opengl.setAmbientOcclusion(false);
+
+    // A display on the wall shows another piece of its parts when the speed grows.
+    const auto paint = [&](MapCell::TextureResourceKey key, Color left, Color right) {
+        auto texture = std::make_shared<Texture>(8, 4);
+        for (int i = 0; i < 32; ++i) texture->setPixel(i % 8, i / 8, colorKeyRoom::withAlpha(i % 8 < 4 ? left : right, 255));
+        map.applyTexture(key, std::move(texture));
+    };
+    constexpr MapCell::TextureKey desk = 0x31, glow = 0x32, parts = 0x33;
+    paint(desk, makeColor(0, 0, 0), makeColor(0, 0, 0));
+    paint(glow, makeColor(0, 0, 0), makeColor(0, 0, 0));
+    paint(parts, makeColor(220, 0, 0), makeColor(0, 220, 0));
+    auto panel = InstrumentPanel::read(nlohmann::json::parse(R"({ "displays": [ { "window": [0, 0, 8, 4], "layers": [
+        { "source": [0, 0, 4, 4], "tiles": true, "frame": { "signal": "speed", "scale": 0.01 }, "frames": 2, "frameStep": [4, 0] } ] } ] })"));
+    panel->partsTexture = parts;
+    auto screen = std::make_shared<WorldModelMesh>();
+    screen->textureKey = desk;
+    screen->material = WorldModelMaterial{ .emissiveTexture = glow, .instruments = std::make_shared<InstrumentPanel>(*panel) };
+    for (const auto& [y, z] : { std::pair{ 1.0f, -1.0f }, { -1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f } }) {
+        screen->vertices.push_back({ { 0, y, z }, { -1, 0, 0 }, { (z + 1) / 2, (1 - y) / 2 } });
+    }
+    screen->indices = { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+    map.setModels({ WorldModel{ screen, 400.0, 224.0, 0.0, 60.0 } });
+    opengl.invalidateWorld();
+    InstrumentReadings readings;
+    for (const bool fast : { false, true }) {
+        readings[InstrumentReadings::Time] += 1.0;
+        readings[InstrumentReadings::Speed] = fast ? 150.0 : 0.0;
+        RenderSceneView view{ camera, map };
+        view.instruments = &readings;
+        const auto pixel = opengl.render(view, kWidth, kHeight, {}, OpenGLProjection::Panoramic).pixel(kCenter, middle);
+        const int first = colorRed(pixel), second = colorGreen(pixel); // Of the parts, which keep their byte order.
+        if (fast ? second < first + 60 : first < second + 60) {
+            throw std::runtime_error(std::format("The display did not follow the speed: {}, {}.", first, second));
+        }
+    }
+    std::cout << "Verified ambient occlusion and a moving instrument.\n";
 }
 
 void verifyDirectionalSprites()

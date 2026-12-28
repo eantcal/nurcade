@@ -58,6 +58,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/GifWriter.cpp
     src/engine/Guide.cpp
     src/engine/Hud.cpp
+    src/engine/Instruments.cpp
     src/engine/LandingIntro.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
@@ -111,6 +112,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/GuideYield.h
     src/engine/HudCanvas.h
     src/engine/JsonFields.h
+    src/engine/Instruments.h
     src/engine/LandingIntro.h
     src/engine/Lifts.h
     src/engine/MapHologram.h

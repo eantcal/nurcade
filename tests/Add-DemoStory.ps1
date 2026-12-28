@@ -518,6 +518,11 @@ function Add-DemoStory {
         }
     }
 
+    # All the displays share one image, so one model carries the instruments.
+    $panel = & $read 'maglev-fittings-instruments.json'
+    $panel.texture = $TextureKeys['maglev-fittings-parts']
+    $World.modelAssets['Maglev interior'].material.instruments = $panel
+
     $factory = Get-StoryBlockFactory $World $story $TextureKeys (Get-FreeDemoBlocks $World)
     $factory.SkyMask = ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
     $factory.Lamp = $World.layers.models | Where-Object asset -EQ 'Street lamp' | Select-Object -First 1
@@ -560,12 +565,22 @@ function Add-DemoStory {
         foreach ($name in $plan.furniture.Keys) { $factory.ModelScales[$name] = $plan.furniture[$name].scaleCells }
     }
 
-    # Nobody arrives here by train, so the tunnel does not move.
-    $still = $TextureKeys.Keys | Where-Object { $_ -notmatch '^maglev-(tunnel-|ahead-\d)[1-7]$' }
-    Remove-UnusedStoryTextures $headquarters @(
-        $still | ForEach-Object { $TextureKeys[$_] }; $story.themes.Values.Values; $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
-        ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
-    )
+    # The aliens are in the buildings between these two, so their images make room for others.
+    $human = $TextureKeys.Keys | Where-Object { $_ -notmatch '^(brute|gunner)(-|$)' }
+    # Nobody arrives at the headquarters by train, so the tunnel does not move.
+    $still = $human | Where-Object { $_ -notmatch '^maglev-(tunnel-|ahead-\d)[1-7]$' }
+    $aliens = $TextureKeys['brute'], $TextureKeys['gunner']
+    foreach ($building in @{ world = $headquarters; images = $still }, @{ world = $penitentiary; images = $human }) {
+        foreach ($name in 'sheet_brute', 'missile_brute') { $building.world.spriteModels.Remove($name) }
+        foreach ($name in @($building.world.modelAssets.Keys)) {
+            if ($building.world.modelAssets[$name].texture -in $aliens) { $building.world.modelAssets.Remove($name) }
+        }
+        Remove-UnusedStoryTextures $building.world @(
+            $building.images | ForEach-Object { $TextureKeys[$_] }; $story.themes.Values.Values
+            $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
+            ($World.layers | Where-Object id -EQ 'level_roof').solarSkyMask
+        )
+    }
     Add-StoryOutfit $headquarters $factory $office $Fixtures $PropsDirectory
     foreach ($frame in 0..7) {
         $headquarters.textures[$TextureKeys["office-door-$frame"]].surfaceMaterial = @{

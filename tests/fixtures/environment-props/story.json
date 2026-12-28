@@ -31,7 +31,8 @@
     "maglev-ahead-32": "Maglev tunnel ahead 3, frame 3",
     "maglev-ahead-33": "Maglev tunnel ahead 3, frame 4",
     "maglev-fittings": "Maglev fittings",
-    "maglev-fittings-glow": "Maglev lights and screens"
+    "maglev-fittings-glow": "Maglev lights and screens",
+    "maglev-fittings-parts": "Maglev moving instruments"
   },
   "node": {
     "scaleCells": 0.6,

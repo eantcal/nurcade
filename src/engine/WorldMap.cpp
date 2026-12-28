@@ -623,7 +623,8 @@ bool WorldMap::usesModelTexture(MapCell::TextureResourceKey key) const noexcept
 {
 	const auto uses = [key](const std::shared_ptr<const WorldModelMesh>& mesh) {
 		return mesh && (mesh->textureKey == key || (mesh->material && (mesh->material->metallicRoughnessTexture == key
-			|| mesh->material->normalTexture == key || mesh->material->emissiveTexture == key)));
+			|| mesh->material->normalTexture == key || mesh->material->emissiveTexture == key
+			|| (mesh->material->instruments && mesh->material->instruments->partsTexture == key))));
 	};
 	return key != 0 && (std::any_of(m_models.begin(), m_models.end(), [&](const auto& model) { return uses(model.mesh); })
 		|| std::any_of(m_spriteModels.begin(), m_spriteModels.end(), [&](const auto& entry) {

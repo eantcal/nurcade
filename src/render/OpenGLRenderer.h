@@ -31,6 +31,8 @@ public:
         OpenGLLighting lighting = {}, OpenGLProjection projection = OpenGLProjection::Legacy);
     // Samples per pixel for the panoramic projection. One disables antialiasing.
     void setAntialiasing(int samples);
+    // In the panoramic projection, darkens corners and contacts and lets the light of lamps bounce. Off at first.
+    void setAmbientOcclusion(bool enabled) noexcept;
     void invalidateWorld() noexcept;
     std::string driverDescription() const;
 

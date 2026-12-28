@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace NuRcade.Editor.Core;
@@ -128,6 +129,9 @@ public sealed record WorldModelMaterial
     public string? EmissiveTexture { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double PanoramaReflection { get; init; }
+    // Moving displays painted over the emissive texture. The editor only keeps them.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonObject? Instruments { get; init; }
 }
 
 public sealed record WorldModelInstance

@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -74,12 +75,17 @@ constexpr GLenum kTexture6 = 0x84C6;
 constexpr GLenum kTexture7 = 0x84C7;
 constexpr GLenum kTexture8 = 0x84C8;
 constexpr GLenum kTexture9 = 0x84C9;
-constexpr GLenum kTextureCubeMap = 0x8513;
-constexpr GLenum kCubePositiveX = 0x8515;
-constexpr GLenum kTextureWrapR = 0x8072;
+constexpr GLenum kTexture2DArray = 0x8C1A;
+constexpr GLenum kTextureCompareMode = 0x884C;
+constexpr GLint kCompareRefToTexture = 0x884E;
+constexpr GLenum kRg16f = 0x822F;
+constexpr GLenum kRg = 0x8227;
 constexpr GLenum kClampToEdge = 0x812F;
-constexpr int kShadowSize = 512;
-constexpr int kSolarShadowSize = 1536;
+constexpr double kInstrumentSeconds = 0.05;
+constexpr double kInstrumentReach = 7.0; // In cells.
+constexpr int kShadowSize = 384;
+constexpr float kShadowMargin = 6.0f / kShadowSize; // Every face sees a little beyond its edges, for the soft filter.
+constexpr int kSolarShadowSize = 2048;
 
 template<class Result, class... Args>
 using GlProc = Result (APIENTRY*)(Args...);
@@ -145,6 +151,11 @@ struct OpenGLFunctions {
         load<decltype(bindFramebuffer)>("glBindFramebuffer");
     GlProc<void, GLenum, GLenum, GLenum, GLuint, GLint> framebufferTexture2D =
         load<decltype(framebufferTexture2D)>("glFramebufferTexture2D");
+    GlProc<void, GLenum, GLenum, GLuint, GLint, GLint> framebufferTextureLayer =
+        load<decltype(framebufferTextureLayer)>("glFramebufferTextureLayer");
+    GlProc<void, GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*> texImage3D =
+        load<decltype(texImage3D)>("glTexImage3D");
+    GlProc<void, GLint, GLsizei, const GLint*> uniform1iv = load<decltype(uniform1iv)>("glUniform1iv");
     GlProc<GLenum, GLenum> checkFramebufferStatus =
         load<decltype(checkFramebufferStatus)>("glCheckFramebufferStatus");
     GlProc<void, GLsizei, const GLuint*> deleteFramebuffers =
@@ -190,7 +201,8 @@ enum class ShadingDistance : GLint {
 struct GpuPointLight {
     std::array<GLfloat, 4> positionRange;
     std::array<GLfloat, 4> colorIntensity;
-    bool castsShadow;
+    GLint shadow = -1; // Which shadow map, or none.
+    std::size_t emitter = 0; // The model that holds the lamp.
 };
 
 struct WorldDraw {
@@ -198,6 +210,7 @@ struct WorldDraw {
     float centerX;
     float centerZ;
     ShadingDistance shadingDistance;
+    std::array<float, 4> sphere{}; // Around the surface: center and radius.
 };
 
 using Billboard = std::array<WorldMeshVertex, 4>;
@@ -267,7 +280,7 @@ struct DrawResources {
     ShaderProgram worldProgram;
     ShaderProgram shadowProgram;
     GLuint shadowFramebuffer = 0;
-    GLuint shadowCube = 0;
+    GLuint shadowMaps = 0; // Six layers for each lamp.
     ShaderProgram solarShadowProgram;
     GLuint solarShadowFramebuffer = 0;
     GLuint solarShadowDepth = 0;
@@ -275,6 +288,9 @@ struct DrawResources {
     GLuint worldFramebuffer = 0;
     GLuint worldColor = 0;
     GLuint worldDepth = 0;
+    ShaderProgram occlusionProgram;
+    GLuint occlusionFramebuffer = 0;
+    GLuint occlusion = 0; // Half the size of the frame: open share and distance.
     // The finished frame. A hidden window owns no pixels that could be read back reliably.
     GLuint frameFramebuffer = 0;
     GLuint frameColor = 0;
@@ -327,10 +343,16 @@ struct DrawResources {
         gl.bindFramebuffer(kFramebuffer, worldFramebuffer);
         glBindTexture(GL_TEXTURE_2D, worldColor);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        gl.bindRenderbuffer(kRenderbuffer, worldDepth);
-        gl.renderbufferStorage(kRenderbuffer, kDepthComponent24, width, height);
+        glBindTexture(GL_TEXTURE_2D, worldDepth);
+        glTexImage2D(GL_TEXTURE_2D, 0, kDepthComponent24, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
         if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
             throw std::runtime_error("Could not allocate the OpenGL world framebuffer.");
+        }
+        gl.bindFramebuffer(kFramebuffer, occlusionFramebuffer);
+        glBindTexture(GL_TEXTURE_2D, occlusion);
+        glTexImage2D(GL_TEXTURE_2D, 0, kRg16f, (width + 1) / 2, (height + 1) / 2, 0, kRg, GL_FLOAT, nullptr);
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL occlusion framebuffer.");
         }
         gl.bindFramebuffer(kFramebuffer, frameFramebuffer);
         gl.bindRenderbuffer(kRenderbuffer, frameColor);
@@ -343,13 +365,13 @@ struct DrawResources {
         gl.bindFramebuffer(kFramebuffer, samples > 1 ? multisampleFramebuffer : worldFramebuffer);
     }
 
-    void resolveWorldTarget() const
+    void resolveWorldTarget(bool depth) const
     {
         if (targetSamples > 1) {
             gl.bindFramebuffer(kReadFramebuffer, multisampleFramebuffer);
             gl.bindFramebuffer(kDrawFramebuffer, worldFramebuffer);
             gl.blitFramebuffer(0, 0, targetWidth, targetHeight, 0, 0, targetWidth, targetHeight,
-                GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                GL_COLOR_BUFFER_BIT | (depth ? GL_DEPTH_BUFFER_BIT : 0), GL_NEAREST);
         }
     }
 
@@ -391,7 +413,10 @@ struct DrawResources {
         gl.deleteFramebuffers(1, &multisampleFramebuffer);
         gl.deleteRenderbuffers(static_cast<GLsizei>(multisampleBuffers.size()), multisampleBuffers.data());
         gl.deleteSamplers(1, &surfaceSampler);
-        gl.deleteRenderbuffers(1, &worldDepth);
+        glDeleteTextures(1, &worldDepth);
+        gl.deleteFramebuffers(1, &occlusionFramebuffer);
+        glDeleteTextures(1, &occlusion);
+        occlusionProgram.release(gl);
         glDeleteTextures(1, &worldColor);
         gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
         gl.deleteVertexArrays(1, &vertexArray);
@@ -403,7 +428,7 @@ struct DrawResources {
         worldProgram.release(gl);
         shadowProgram.release(gl);
         gl.deleteFramebuffers(1, &shadowFramebuffer);
-        glDeleteTextures(1, &shadowCube);
+        glDeleteTextures(1, &shadowMaps);
         solarShadowProgram.release(gl);
         gl.deleteFramebuffers(1, &solarShadowFramebuffer);
         glDeleteTextures(1, &solarShadowDepth);
@@ -447,6 +472,13 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
     };
 }
 
+constexpr float kNearPlane = 2.0f; // About a centimetre. Closer would cost depth precision far away.
+
+float farPlaneOf(const WorldMap& map, float backdropReach)
+{
+    return 2.0f * std::hypot(static_cast<float>(map.getMaxX()), static_cast<float>(map.getMaxY())) + backdropReach;
+}
+
 std::array<GLfloat, 16> worldToClip(
     const RenderSceneView& view, std::pair<float, float> heading, const CameraProjection& projection,
     float backdropReach)
@@ -460,9 +492,8 @@ std::array<GLfloat, 16> worldToClip(
     const auto y = view.map.getCellDy() * camera.getCenterProj() + view.map.groundHeightAt(x, z);
     const auto along = static_cast<float>(forwardX * x + forwardZ * z);
     const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
-    constexpr float nearPlane = 2.0f; // About a centimetre. Closer would cost depth precision far away.
-    const auto farPlane = 2.0f * std::hypot(
-        static_cast<float>(view.map.getMaxX()), static_cast<float>(view.map.getMaxY())) + backdropReach;
+    constexpr auto nearPlane = kNearPlane;
+    const auto farPlane = farPlaneOf(view.map, backdropReach);
     const auto depthScale = (farPlane + nearPlane) / (farPlane - nearPlane);
     const auto depthOffset = -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
 
@@ -584,14 +615,16 @@ uniform float inverseDepthShading;
 uniform float projectionScale;
 uniform float minWallDistance;
 uniform int pointLightCount;
-uniform int shadowLightIndex;
-uniform samplerCube pointShadowMap;
+uniform int pointLightShadow[MAX_POINT_LIGHTS]; // Which shadow map, or -1.
+uniform sampler2DArrayShadow pointShadowMaps;
+uniform float bounce; // Share of the light of a lamp that comes back from the room.
+uniform float pointShadowScale; // The faces see a little beyond their edges.
 uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
 uniform float flashlight; // Zero when it is off.
 uniform vec4 flashlightPositionRange;
 uniform vec3 flashlightDirection;
-uniform sampler2D solarShadowDepth;
+uniform sampler2DShadow solarShadowDepth;
 uniform mat4 solarToClip;
 out vec4 color;
 )" + solar::panoramaShader + R"(
@@ -630,8 +663,7 @@ vec3 reflectedPanorama(vec3 reflection, float roughness) {
 float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
     vec3 projected = (solarToClip * vec4(worldPosition, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThan(projected, vec3(0.0))) || any(greaterThan(projected, vec3(1.0)))) return 1.0;
-    ivec2 size = textureSize(solarShadowDepth, 0);
-    ivec2 nearest = ivec2(projected.xy * vec2(size));
+    vec2 texel = 1.0 / vec2(textureSize(solarShadowDepth, 0));
     float bias = max(0.00055, 0.0010 * (1.0 - incidence));
     // Offset each comparison along the receiver plane so filtering does not shadow a sloped surface by itself.
     vec3 dx = (solarToClip * vec4(worldDx, 0.0)).xyz;
@@ -643,13 +675,50 @@ float solarVisibility(float incidence, vec3 worldDx, vec3 worldDy) {
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            ivec2 tap = clamp(nearest + ivec2(x, y), ivec2(0), size - 1);
-            vec2 offset = (vec2(tap) + 0.5) / vec2(size) - projected.xy;
-            float stored = texelFetch(solarShadowDepth, tap, 0).r;
-            lit += step(projected.z + dot(depthSlope, offset) - bias, stored);
+            vec2 offset = vec2(x, y) * 1.25 * texel;
+            lit += texture(solarShadowDepth, vec3(projected.xy + offset, projected.z + dot(depthSlope, offset) - bias));
         }
     }
     return lit / 9.0;
+}
+
+// The share of a lamp that a point sees. The edge of the shadow is soft.
+float lampVisibility(int map, vec3 fromLamp, vec3 normal, float range) {
+    float texel = 2.0 / (pointShadowScale * float(textureSize(pointShadowMaps, 0).x)); // At distance one.
+    float away = length(fromLamp);
+    // Step off the surface, by more where the light only grazes it.
+    float incidence = clamp(-dot(normal, fromLamp) / away, 0.0, 1.0);
+    vec3 d = fromLamp + normal * away * texel * (1.0 + 3.0 * (1.0 - incidence));
+    vec3 size = abs(d);
+    int face;
+    vec3 projected; // Right, up and forward.
+    if (size.x >= size.y && size.x >= size.z) {
+        face = d.x > 0.0 ? 0 : 1;
+        projected = vec3(d.x > 0.0 ? -d.z : d.z, -d.y, size.x);
+    } else if (size.y >= size.z) {
+        face = d.y > 0.0 ? 2 : 3;
+        projected = vec3(d.x, d.y > 0.0 ? d.z : -d.z, size.y);
+    } else {
+        face = d.z > 0.0 ? 4 : 5;
+        projected = vec3(d.z > 0.0 ? d.x : -d.x, -d.y, size.z);
+    }
+    vec2 uv = projected.xy / projected.z * pointShadowScale * 0.5 + 0.5;
+    float depth = (length(d) - max(0.75, away * texel * 1.5)) / range;
+    float layer = float(map * 6 + face);
+    vec2 reach = vec2(1.9 / float(textureSize(pointShadowMaps, 0).x));
+    float corners = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 side = vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0);
+        corners += texture(pointShadowMaps, vec4(uv + side * reach, layer, depth));
+    }
+    if (corners < 0.001 || corners > 3.999) return corners * 0.25;
+    float middle = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        float side = float(i & 1) * 2.0 - 1.0;
+        vec2 offset = i < 2 ? vec2(side, 0.0) : vec2(0.0, side);
+        middle += texture(pointShadowMaps, vec4(uv + offset * reach, layer, depth));
+    }
+    return (corners + 2.0 * middle + 4.0 * texture(pointShadowMaps, vec4(uv, layer, depth))) / 16.0;
 }
 
 vec2 surfaceUv; // Scanned surfaces can repeat inside a cell.
@@ -720,6 +789,7 @@ vec3 materialLight(vec3 base, out float cavity) {
     if (dot(smoothNormal, smoothNormal) > 0.25 && (rigged || dot(smoothNormal, normal) > 0.0)) {
         normal = normalize(smoothNormal);
     }
+    vec3 flatNormal = normal;
     bool pbr = modelMaterial.x >= 0.0;
     vec2 parameters = modelMaterial.xy;
     float reflectionOcclusion = 1.0;
@@ -793,12 +863,9 @@ vec3 materialLight(vec3 base, out float cavity) {
             float incidence = clamp(dot(normal, delta) * inversesqrt(max(dot(delta, delta), 1.0e-4)), 0.0, 1.0);
             float attenuation = 1.0 - fractionSquared;
             vec4 tint = pointLightColorIntensity[i];
-            if (i == shadowLightIndex && incidence > 0.0) {
-                float bias = max(0.75, source.w * 0.0015 * (2.0 - incidence));
-                float storedDistance = texture(pointShadowMap, -delta).r * source.w;
-                if (sqrt(dot(delta, delta)) - bias > storedDistance) {
-                    continue;
-                }
+            result += tint.rgb * (tint.w * bounce * attenuation * attenuation) * (pbr ? base : vec3(1.0));
+            if (pointLightShadow[i] >= 0 && incidence > 0.0) {
+                incidence *= lampVisibility(pointLightShadow[i], -delta, flatNormal, source.w);
             }
             // Nonzero 8-bit texels already saturate at this multiplier.
             vec3 contribution = (tint.rgb * incidence * attenuation * attenuation) * tint.w;
@@ -986,14 +1053,15 @@ std::array<GLfloat, 16> shadowFaceMatrix(const std::array<GLfloat, 4>& source, s
     const auto& u = up[face];
     const auto farPlane = source[3];
     const auto nearPlane = std::min(1.0f, farPlane * 0.25f);
+    constexpr auto zoom = 1.0f / (1.0f + 2.0f * kShadowMargin);
     const auto nearRatio = nearPlane / farPlane;
     const auto depthScale = (1.0f + nearRatio) / (1.0f - nearRatio);
     const auto depthOffset = -2.0f * nearPlane / (1.0f - nearRatio);
     return {
-        r[0], u[0], f[0] * depthScale, f[0],
-        r[1], u[1], f[1] * depthScale, f[1],
-        r[2], u[2], f[2] * depthScale, f[2],
-        offset(r), offset(u), offset(f) * depthScale + depthOffset, offset(f)
+        r[0] * zoom, u[0] * zoom, f[0] * depthScale, f[0],
+        r[1] * zoom, u[1] * zoom, f[1] * depthScale, f[1],
+        r[2] * zoom, u[2] * zoom, f[2] * depthScale, f[2],
+        offset(r) * zoom, offset(u) * zoom, offset(f) * depthScale + depthOffset, offset(f)
     };
 }
 
@@ -1012,6 +1080,71 @@ void main() {}
     linkProgram(resources.gl, resources.solarShadowProgram, vertexSource, fragmentSource);
 }
 
+// Corners and contacts get less of the light that comes from everywhere.
+void linkOcclusionProgram(DrawResources& resources)
+{
+    constexpr auto vertexSource = R"(#version 330 core
+const vec2 corners[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
+void main() {
+    gl_Position = vec4(corners[gl_VertexID], 0, 1);
+}
+)";
+    constexpr auto fragmentSource = R"(#version 330 core
+uniform sampler2D depthMap;
+uniform vec2 depthRange; // Near and far planes.
+uniform vec3 lens; // Horizontal and vertical focal lengths and the horizon.
+uniform float reach; // World units.
+out vec2 result;
+
+float distanceAt(ivec2 pixel) {
+    float z = texelFetch(depthMap, pixel, 0).r * 2.0 - 1.0;
+    return 2.0 * depthRange.x * depthRange.y / (depthRange.y + depthRange.x - z * (depthRange.y - depthRange.x));
+}
+
+vec3 placeAt(ivec2 pixel, vec2 size) {
+    float away = distanceAt(pixel);
+    vec2 screen = (vec2(pixel) + 0.5) / size * 2.0 - 1.0;
+    return vec3(screen.x / lens.x, (screen.y - lens.z) / lens.y, 1.0) * away;
+}
+
+vec3 slope(ivec2 pixel, ivec2 stepTo, vec3 here, vec2 size) {
+    vec3 after = placeAt(min(pixel + stepTo, ivec2(size) - 1), size) - here;
+    vec3 before = here - placeAt(max(pixel - stepTo, ivec2(0)), size);
+    return abs(after.z) < abs(before.z) ? after : before;
+}
+
+void main() {
+    vec2 size = vec2(textureSize(depthMap, 0));
+    ivec2 pixel = min(ivec2(gl_FragCoord.xy) * 2, ivec2(size) - 1);
+    vec3 here = placeAt(pixel, size);
+    float radius = reach * lens.x * size.x * 0.5 / here.z; // In pixels.
+    if (radius < 2.0) {
+        result = vec2(1.0, here.z);
+        return;
+    }
+    radius = min(radius, size.y * 0.25);
+    vec3 normal = normalize(cross(slope(pixel, ivec2(1, 0), here, size), slope(pixel, ivec2(0, 1), here, size)));
+    if (dot(normal, here) > 0.0) normal = -normal;
+    // A different turn for each pixel of a 4x4 tile. The final pass averages one tile.
+    ivec2 tile = ivec2(gl_FragCoord.xy) & 3;
+    float turn = float((tile.x * 5 + tile.y * 3 + (tile.x ^ tile.y) * 7) & 15) / 16.0 * 6.28318530718;
+    const int taps = 12;
+    float sum = 0.0;
+    for (int i = 0; i < taps; ++i) {
+        float part = (float(i) + 0.5) / float(taps);
+        float angle = turn + part * 7.0 * 6.28318530718;
+        ivec2 at = pixel + ivec2(vec2(cos(angle), sin(angle)) * radius * part);
+        if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, ivec2(size)))) continue;
+        vec3 toward = placeAt(at, size) - here;
+        float squared = dot(toward, toward);
+        float fall = max(0.0, 1.0 - squared / (reach * reach));
+        sum += fall * fall * max(0.0, dot(toward, normal) - 0.012 * here.z * 0.2 - 0.02 * reach) / sqrt(squared + 0.01);
+    }
+    result = vec2(clamp(1.0 - 4.2 * sum / float(taps), 0.0, 1.0), here.z);
+})";
+    linkProgram(resources.gl, resources.occlusionProgram, vertexSource, fragmentSource);
+}
+
 void linkCompositeProgram(DrawResources& resources)
 {
     constexpr auto vertexSource = R"(#version 330 core
@@ -1022,6 +1155,8 @@ void main() {
 )";
     const auto fragmentSource = std::string(R"(#version 330 core
 uniform sampler2D worldColor;
+uniform sampler2D occlusionMap;
+uniform bool occluded;
 uniform sampler2D panorama;
 uniform sampler2D weaponFrame;
 uniform ivec4 weaponRect;
@@ -1055,6 +1190,21 @@ void main() {
         column = clamp(int(sourceX), 0, frameSize.x - 1);
     }
     vec4 world = texelFetch(worldColor, ivec2(column, pixel.y), 0);
+    if (occluded && world.a > 0.0) {
+        ivec2 last = textureSize(occlusionMap, 0) - 1;
+        ivec2 middle = min(ivec2(column, pixel.y) / 2, last);
+        float away = texelFetch(occlusionMap, middle, 0).g;
+        float open = 0.0, weights = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            vec2 near = texelFetch(occlusionMap, clamp(middle + ivec2(i & 3, i >> 2) - 2, ivec2(0), last), 0).rg;
+            float weight = max(0.001, 1.0 - abs(near.g - away) / (0.03 * away));
+            open += near.r * weight;
+            weights += weight;
+        }
+        // Lamps, screens and other bright places keep their light.
+        float bright = max(world.r, max(world.g, world.b));
+        world.rgb *= mix(open / weights, 1.0, smoothstep(0.55, 1.0, bright) * 0.8);
+    }
 
     vec3 background = vec3(0.06, 0.08, 0.1);
     if (world.a < 1.0 && hasPanorama != 0 && panorama360) {
@@ -1320,8 +1470,9 @@ struct OpenGLRenderer::Impl {
     FrameBuffer frame;
     const WorldMap* world = nullptr;
     std::vector<std::size_t> movingModels;
-    std::optional<std::size_t> shadowEmitter;
     std::vector<WorldDraw> worldDraws;
+    std::vector<const WorldDraw*> shadowCasters;
+    GLsizei shadowLamps = 0;
     std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
     SolarUniforms worldSolarUniforms;
@@ -1333,6 +1484,14 @@ struct OpenGLRenderer::Impl {
     std::map<const WorldModelMesh*, WorldMeshSurface> spriteMeshes;
     std::map<const WorldModelMesh*, WorldMeshSurface> riggedMeshes;
     std::map<const WorldModelMesh*, ShadowPatches> shadowPatches;
+    // An image with instruments, as it looks now.
+    struct LiveImage {
+        std::shared_ptr<const InstrumentPanel> panel;
+        Texture canvas;
+        std::vector<InstrumentPanel::Look> looks;
+        double drawnAt = -1.0;
+    };
+    std::map<MapCell::TextureKey, LiveImage> liveImages;
     std::optional<int> cachedSolarMinute;
     bool cachedSolarPosed = false;
     GLint solarToClipLocation = -1;
@@ -1365,7 +1524,11 @@ struct OpenGLRenderer::Impl {
     GLint pointLightCountLocation = -1;
     GLint pointLightPositionRangeLocation = -1;
     GLint pointLightColorIntensityLocation = -1;
-    GLint shadowLightIndexLocation = -1;
+    GLint pointLightShadowLocation = -1;
+    bool ambientOcclusion = false;
+    GLint occludedLocation = -1;
+    GLint bounceLocation = -1;
+    std::array<GLint, 3> occlusionLocations{}; // Depth range, lens and reach.
     GLint flashlightLocation = -1;
     GLint flashlightPositionRangeLocation = -1;
     GLint flashlightDirectionLocation = -1;
@@ -1419,11 +1582,12 @@ struct OpenGLRenderer::Impl {
         pointLightCountLocation = gl.getUniformLocation(worldProgram, "pointLightCount");
         pointLightPositionRangeLocation = gl.getUniformLocation(worldProgram, "pointLightPositionRange[0]");
         pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
-        shadowLightIndexLocation = gl.getUniformLocation(worldProgram, "shadowLightIndex");
+        pointLightShadowLocation = gl.getUniformLocation(worldProgram, "pointLightShadow[0]");
+        bounceLocation = gl.getUniformLocation(worldProgram, "bounce");
         flashlightLocation = gl.getUniformLocation(worldProgram, "flashlight");
         flashlightPositionRangeLocation = gl.getUniformLocation(worldProgram, "flashlightPositionRange");
         flashlightDirectionLocation = gl.getUniformLocation(worldProgram, "flashlightDirection");
-        const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMap");
+        const auto shadowMapLocation = gl.getUniformLocation(worldProgram, "pointShadowMaps");
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0
@@ -1435,7 +1599,7 @@ struct OpenGLRenderer::Impl {
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
             || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
             || flashlightLocation < 0 || flashlightPositionRangeLocation < 0 || flashlightDirectionLocation < 0
-            || shadowLightIndexLocation < 0 || shadowMapLocation < 0) {
+            || pointLightShadowLocation < 0 || shadowMapLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
@@ -1450,6 +1614,7 @@ struct OpenGLRenderer::Impl {
         const std::array<GLfloat, 4> legacyMaterial{ -1.0f, 1.0f, 0.0f, 0.0f };
         gl.uniform4fv(modelMaterialLocation, 1, legacyMaterial.data());
         gl.uniform1i(shadowMapLocation, 3);
+        gl.uniform1f(gl.getUniformLocation(worldProgram, "pointShadowScale"), 1.0f / (1.0f + 2.0f * kShadowMargin));
         gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
 
         linkCompositeProgram(resources);
@@ -1482,6 +1647,15 @@ struct OpenGLRenderer::Impl {
         compositeSolarUniforms.locate(gl, program);
         gl.uniform1i(panoramaLocation, 1);
         gl.uniform1i(weaponFrameLocation, 2);
+        gl.uniform1i(gl.getUniformLocation(program, "occlusionMap"), 5);
+        occludedLocation = gl.getUniformLocation(program, "occluded");
+
+        linkOcclusionProgram(resources);
+        const auto occlusionProgram = resources.occlusionProgram.name;
+        occlusionLocations = { gl.getUniformLocation(occlusionProgram, "depthRange"),
+            gl.getUniformLocation(occlusionProgram, "lens"), gl.getUniformLocation(occlusionProgram, "reach") };
+        gl.useProgram(occlusionProgram);
+        gl.uniform1i(gl.getUniformLocation(occlusionProgram, "depthMap"), 0);
 
         gl.genFramebuffers(1, &resources.worldFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.worldFramebuffer);
@@ -1490,9 +1664,17 @@ struct OpenGLRenderer::Impl {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         gl.framebufferTexture2D(kFramebuffer, kColorAttachment, GL_TEXTURE_2D, resources.worldColor, 0);
-        gl.genRenderbuffers(1, &resources.worldDepth);
-        gl.bindRenderbuffer(kRenderbuffer, resources.worldDepth);
-        gl.framebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, resources.worldDepth);
+        const auto makeTarget = [&](GLuint& texture, GLenum attachment) {
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            gl.framebufferTexture2D(kFramebuffer, attachment, GL_TEXTURE_2D, texture, 0);
+        };
+        makeTarget(resources.worldDepth, kDepthAttachment);
+        gl.genFramebuffers(1, &resources.occlusionFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.occlusionFramebuffer);
+        makeTarget(resources.occlusion, kColorAttachment);
 
         gl.genFramebuffers(1, &resources.multisampleFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.multisampleFramebuffer);
@@ -1610,6 +1792,81 @@ struct OpenGLRenderer::Impl {
         gl.bufferData(kElementArrayBuffer, indices.size() * sizeof(std::uint32_t), indices.data(), kStaticDraw);
     }
 
+    static std::array<float, 4> sphereAround(const WorldMesh& mesh, const WorldMeshSurface& surface)
+    {
+        std::array<float, 3> low, high;
+        low.fill(std::numeric_limits<float>::max());
+        high.fill(std::numeric_limits<float>::lowest());
+        for (std::size_t i = 0; i < surface.indexCount; ++i) {
+            const auto& vertex = mesh.vertices[mesh.indices[surface.firstIndex + i]];
+            const std::array point{ vertex.x, vertex.y, vertex.z };
+            for (std::size_t axis = 0; axis < point.size(); ++axis) {
+                low[axis] = std::min(low[axis], point[axis]);
+                high[axis] = std::max(high[axis], point[axis]);
+            }
+        }
+        return { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]), 0.5f * (low[2] + high[2]),
+            0.5f * std::hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) };
+    }
+
+    void findInstruments(const WorldMap& map)
+    {
+        liveImages.clear();
+        for (const auto& model : map.getModels()) {
+            if (!model.mesh->material || !model.mesh->material->instruments) {
+                continue;
+            }
+            const auto& material = *model.mesh->material;
+            const auto* glow = map.getTexture(material.emissiveTexture);
+            const auto* parts = map.getTexture(material.instruments->partsTexture);
+            if (glow && parts && material.instruments->fits(*glow, *parts)) {
+                liveImages.try_emplace(material.emissiveTexture, LiveImage{ material.instruments, *glow, {}, -1.0 });
+            }
+        }
+    }
+
+    // Redraws the displays a few times per second, unless they are too far away to read.
+    void updateInstruments(const RenderSceneView& scene)
+    {
+        const InstrumentReadings resting;
+        const auto& readings = scene.instruments ? *scene.instruments : resting;
+        const auto time = readings[InstrumentReadings::Time];
+        for (auto& [key, image] : liveImages) {
+            if (image.drawnAt >= 0.0 && std::abs(time - image.drawnAt) < kInstrumentSeconds) {
+                continue;
+            }
+            const auto [x, z] = scene.camera.getPosition();
+            const auto reach = kInstrumentReach * scene.map.getCellDx();
+            const bool readable = std::any_of(scene.map.getModels().begin(), scene.map.getModels().end(), [&](const auto& model) {
+                return model.mesh->material && model.mesh->material->emissiveTexture == key
+                    && (model.backdrop || std::hypot(model.x - x, model.y - z) < reach + model.height);
+            });
+            // The model of a landing is far from its place, but the camera is on board.
+            if (image.drawnAt >= 0.0 && !readable && scene.modelPoses.empty()) {
+                continue;
+            }
+            const auto* texture = loadWorldTexture(resources, scene.map, key);
+            const auto* glow = scene.map.getTexture(key);
+            const auto* parts = scene.map.getTexture(image.panel->partsTexture);
+            if (!texture || !glow || !parts) {
+                continue;
+            }
+            image.drawnAt = time;
+            const auto windows = image.panel->draw(readings, *glow, *parts, image.canvas, image.looks);
+            if (windows.empty()) {
+                continue;
+            }
+            glBindTexture(GL_TEXTURE_2D, texture->name);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(image.canvas.width()));
+            for (const auto& window : windows) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, window.x, window.y, window.width, window.height, kBgra, GL_UNSIGNED_BYTE,
+                    image.canvas.pixels() + static_cast<std::size_t>(window.y) * image.canvas.width() + window.x);
+            }
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            gl.generateMipmap(GL_TEXTURE_2D);
+        }
+    }
+
     static bool isBackdrop(const WorldMap& map, const WorldMeshSurface& surface)
     {
         return surface.modelIndex && map.getModels()[*surface.modelIndex].backdrop;
@@ -1644,6 +1901,7 @@ struct OpenGLRenderer::Impl {
         appendSpriteModels(map, mesh);
         uploadRiggedModels(map);
         resources.clearTextures();
+        findInstruments(map);
         gl.bindVertexArray(resources.vertexArray);
         gl.bindBuffer(kArrayBuffer, resources.buffers[0]);
         gl.bufferData(kArrayBuffer,
@@ -1657,27 +1915,25 @@ struct OpenGLRenderer::Impl {
             const auto& first = mesh.vertices[mesh.indices[quad.firstIndex]];
             const auto& opposite = mesh.vertices[mesh.indices[quad.firstIndex + 2]];
             const auto distance = first.y == opposite.y ? ShadingDistance::Horizontal : ShadingDistance::Wall;
-            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f, distance });
+            worldDraws.push_back({ quad, (first.x + opposite.x) * 0.5f, (first.z + opposite.z) * 0.5f, distance,
+                sphereAround(mesh, quad) });
         }
         // At equal depth, an opaque wall takes precedence over a transparent face.
         std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
             return !draw.surface.cutout;
         });
         pointLights.clear();
-        shadowEmitter.reset();
+        GLint shadows = 0;
         for (std::size_t index = 0; index < map.getModels().size(); ++index) {
             const auto& model = map.getModels()[index];
             if (const auto& light = model.light) {
-                const bool castsShadow = !shadowEmitter && light->range >= 1.0;
-                if (castsShadow) {
-                    shadowEmitter = index;
-                }
+                const bool castsShadow = light->range >= 1.0 && shadows < static_cast<GLint>(kMaxPointLights);
                 const auto y = map.modelBaseHeight(model) + model.height * light->heightFraction;
                 pointLights.push_back({
                     { static_cast<float>(model.x), static_cast<float>(y), static_cast<float>(model.y),
                         static_cast<float>(light->range) },
                     { light->color[0], light->color[1], light->color[2], static_cast<float>(light->intensity) },
-                    castsShadow
+                    castsShadow ? shadows++ : -1, index
                 });
             }
         }
@@ -1690,11 +1946,18 @@ struct OpenGLRenderer::Impl {
         for (const auto& pose : poses) {
             movingModels.push_back(pose.modelIndex);
         }
-        if (shadowEmitter) {
-            const auto light = std::find_if(pointLights.begin(), pointLights.end(),
-                [](const GpuPointLight& entry) { return entry.castsShadow; });
-            renderPointShadow(*light, *shadowEmitter);
+        const auto casting = std::count_if(pointLights.begin(), pointLights.end(),
+            [](const GpuPointLight& light) { return light.shadow >= 0; });
+        if (casting == 0) {
+            return;
         }
+        prepareShadowMaps(static_cast<GLsizei>(casting));
+        for (const auto& light : pointLights) {
+            if (light.shadow >= 0) {
+                renderPointShadow(light);
+            }
+        }
+        glEnable(GL_CULL_FACE);
     }
 
     const ModelPose* findPose(const RenderSceneView& scene, const WorldMeshSurface& surface) const
@@ -1719,8 +1982,9 @@ struct OpenGLRenderer::Impl {
             gl.genFramebuffers(1, &resources.solarShadowFramebuffer);
             glGenTextures(1, &resources.solarShadowDepth);
             glBindTexture(GL_TEXTURE_2D, resources.solarShadowDepth);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, kTextureCompareMode, kCompareRefToTexture);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, kClampToEdge);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampToEdge);
             glTexImage2D(GL_TEXTURE_2D, 0, kDepthComponent24, kSolarShadowSize, kSolarShadowSize,
@@ -1759,25 +2023,27 @@ struct OpenGLRenderer::Impl {
         cachedSolarPosed = posed;
     }
 
-    void renderPointShadow(const GpuPointLight& light, std::size_t emitter)
+    void prepareShadowMaps(GLsizei lamps)
     {
         gl.activeTexture(kTexture3);
-        if (!resources.shadowCube) {
+        if (!resources.shadowMaps) {
             linkShadowProgram(resources);
             shadowMatrixLocation = gl.getUniformLocation(resources.shadowProgram.name, "lightToClip");
             shadowSourceLocation = gl.getUniformLocation(resources.shadowProgram.name, "lightPositionRange");
             gl.genFramebuffers(1, &resources.shadowFramebuffer);
-            glGenTextures(1, &resources.shadowCube);
-            glBindTexture(kTextureCubeMap, resources.shadowCube);
-            glTexParameteri(kTextureCubeMap, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(kTextureCubeMap, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(kTextureCubeMap, GL_TEXTURE_WRAP_S, kClampToEdge);
-            glTexParameteri(kTextureCubeMap, GL_TEXTURE_WRAP_T, kClampToEdge);
-            glTexParameteri(kTextureCubeMap, kTextureWrapR, kClampToEdge);
-            for (GLenum face = 0; face < 6; ++face) {
-                glTexImage2D(kCubePositiveX + face, 0, kDepthComponent24, kShadowSize, kShadowSize,
-                    0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-            }
+            glGenTextures(1, &resources.shadowMaps);
+            glBindTexture(kTexture2DArray, resources.shadowMaps);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_WRAP_S, kClampToEdge);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_WRAP_T, kClampToEdge);
+            glTexParameteri(kTexture2DArray, kTextureCompareMode, kCompareRefToTexture);
+        }
+        glBindTexture(kTexture2DArray, resources.shadowMaps);
+        if (shadowLamps != lamps) {
+            gl.texImage3D(kTexture2DArray, 0, kDepthComponent24, kShadowSize, kShadowSize, lamps * 6,
+                0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            shadowLamps = lamps;
         }
         gl.activeTexture(kTexture0);
         gl.bindVertexArray(resources.vertexArray);
@@ -1787,30 +2053,46 @@ struct OpenGLRenderer::Impl {
         glViewport(0, 0, kShadowSize, kShadowSize);
         glDisable(GL_CULL_FACE);
         gl.useProgram(resources.shadowProgram.name);
+    }
+
+    void renderPointShadow(const GpuPointLight& light)
+    {
+        const auto& [lampX, lampY, lampZ, range] = light.positionRange;
+        shadowCasters.clear();
+        for (const auto& draw : worldDraws) {
+            const auto& surface = draw.surface;
+            // Opaque walls still cast a static shadow when their material is animated.
+            const bool solid = !surface.cutout && surface.textureKey != 0
+                && !MapCell::isTransparentTexture(surface.textureKey);
+            const bool door = surface.wallFace && surface.wallFace->door;
+            // Posed geometry is excluded from the cached shadow until it settles.
+            const bool moving = surface.modelIndex && std::find(movingModels.begin(), movingModels.end(),
+                *surface.modelIndex) != movingModels.end();
+            const auto& [x, y, z, radius] = draw.sphere;
+            if (solid && !door && surface.modelIndex != light.emitter && !moving && !isBackdrop(*world, surface)
+                && std::hypot(x - lampX, y - lampY, z - lampZ) < range + radius) {
+                shadowCasters.push_back(&draw);
+            }
+        }
         gl.uniform4fv(shadowSourceLocation, 1, light.positionRange.data());
         for (GLenum face = 0; face < 6; ++face) {
-            gl.framebufferTexture2D(kFramebuffer, kDepthAttachment, kCubePositiveX + face, resources.shadowCube, 0);
+            gl.framebufferTextureLayer(kFramebuffer, kDepthAttachment, resources.shadowMaps, 0,
+                light.shadow * 6 + static_cast<GLint>(face));
             if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
                 throw std::runtime_error("Could not allocate the OpenGL point-light shadow map.");
             }
             glClear(GL_DEPTH_BUFFER_BIT);
             const auto matrix = shadowFaceMatrix(light.positionRange, face);
             gl.uniformMatrix4fv(shadowMatrixLocation, 1, GL_FALSE, matrix.data());
-            for (const auto& draw : worldDraws) {
-                const auto& surface = draw.surface;
-                // Opaque walls still cast a static shadow when their material is animated.
-                const bool solid = !surface.cutout && surface.textureKey != 0
-                    && !MapCell::isTransparentTexture(surface.textureKey);
-                const bool door = surface.wallFace && surface.wallFace->door;
-                // Posed geometry is excluded from the cached shadow until it settles.
-                const bool moving = surface.modelIndex && std::find(movingModels.begin(), movingModels.end(),
-                    *surface.modelIndex) != movingModels.end();
-                if (solid && !door && surface.modelIndex != emitter && !moving && !isBackdrop(*world, surface)) {
-                    drawSurface(surface);
+            const std::array ahead{ matrix[3], matrix[7], matrix[11] };
+            for (const auto* draw : shadowCasters) {
+                const auto& [x, y, z, radius] = draw->sphere;
+                // Skips what lies behind the lamp as this face looks.
+                if (ahead[0] * (x - lampX) + ahead[1] * (y - lampY) + ahead[2] * (z - lampZ) > -radius) {
+                    drawSurface(draw->surface);
                 }
             }
         }
-        glEnable(GL_CULL_FACE);
     }
 
     void setViewWeapon(const RenderSceneView& scene, int width, int height, bool panoramic)
@@ -1833,6 +2115,25 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(weaponHasAlphaLocation, texture->hasAlpha());
     }
 
+    void measureOcclusion(const RenderSceneView& scene, const CameraProjection& projection, int width, int height)
+    {
+        gl.bindFramebuffer(kFramebuffer, resources.occlusionFramebuffer);
+        glViewport(0, 0, (width + 1) / 2, (height + 1) / 2);
+        gl.useProgram(resources.occlusionProgram.name);
+        gl.bindVertexArray(resources.vertexArray);
+        glBindTexture(GL_TEXTURE_2D, resources.worldDepth);
+        gl.uniform2f(occlusionLocations[0], kNearPlane, farPlaneOf(scene.map, backdropReach));
+        gl.uniform3f(occlusionLocations[1], projection.focalX, projection.focalY, projection.horizon);
+        gl.uniform1f(occlusionLocations[2], 0.26f * static_cast<float>(scene.map.getCellDx()));
+        glDisable(GL_DEPTH_TEST);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glEnable(GL_DEPTH_TEST);
+        glViewport(0, 0, width, height);
+        gl.activeTexture(kTexture5);
+        glBindTexture(GL_TEXTURE_2D, resources.occlusion);
+        gl.activeTexture(kTexture0);
+    }
+
     void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection,
         int width, int height, bool panoramic, const solar::Sun* sun)
     {
@@ -1846,6 +2147,7 @@ struct OpenGLRenderer::Impl {
         gl.activeTexture(kTexture0);
         glBindTexture(GL_TEXTURE_2D, resources.worldColor);
 
+        gl.uniform1i(occludedLocation, ambientOcclusion && panoramic);
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
         gl.uniform1i(panorama360Location, scene.map.panorama360());
         gl.uniform2f(panoramaVerticalLocation, projection.focalY, projection.horizon);
@@ -1879,7 +2181,7 @@ struct OpenGLRenderer::Impl {
             }
             const auto at = SpriteModelRig::transform(bones[flash.bone], flash.center);
             const auto& [red, green, blue] = sprite.model->rig->flashColor;
-            GpuPointLight light{ { 0, 0, 0, map.getCellDx() * 2.4f }, { red, green, blue, 1.5f }, false };
+            GpuPointLight light{ { 0, 0, 0, map.getCellDx() * 2.4f }, { red, green, blue, 1.5f } };
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 light.positionRange[axis] = transform[axis] * at[0] + transform[4 + axis] * at[1]
                     + transform[8 + axis] * at[2] + transform[12 + axis];
@@ -1892,7 +2194,7 @@ struct OpenGLRenderer::Impl {
     {
         const auto add = [&](const Plasma::Point& at, float cells, float intensity) {
             lights.push_back({ { static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2]),
-                map.getCellDx() * cells }, { 0.22f, 1.0f, 0.46f, intensity }, false });
+                map.getCellDx() * cells }, { 0.22f, 1.0f, 0.46f, intensity } });
         };
         for (const auto& bolt : plasma.bolts) {
             add(bolt.at, 1.8f, 1.1f);
@@ -1929,7 +2231,6 @@ struct OpenGLRenderer::Impl {
         }
         const auto count = std::min(lights.size(), kMaxPointLights);
         gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
-        gl.uniform1i(shadowLightIndexLocation, -1);
         if (count == 0) {
             return;
         }
@@ -1944,20 +2245,20 @@ struct OpenGLRenderer::Impl {
                 });
         }
         const auto end = lights.begin() + count;
-        const auto casting = std::find_if(lights.begin(), end,
-            [](const GpuPointLight& entry) { return entry.castsShadow; });
-        if (casting != end) {
-            gl.uniform1i(shadowLightIndexLocation, static_cast<GLint>(casting - lights.begin()));
+        if (std::any_of(lights.begin(), end, [](const GpuPointLight& light) { return light.shadow >= 0; })) {
             gl.activeTexture(kTexture3);
-            glBindTexture(kTextureCubeMap, resources.shadowCube);
+            glBindTexture(kTexture2DArray, resources.shadowMaps);
             gl.activeTexture(kTexture0);
         }
+        std::array<GLint, kMaxPointLights> shadows{};
         std::array<GLfloat, kMaxPointLights * 4> positions;
         std::array<GLfloat, kMaxPointLights * 4> colors;
         for (std::size_t i = 0; i < count; ++i) {
+            shadows[i] = lights[i].shadow;
             std::copy(lights[i].positionRange.begin(), lights[i].positionRange.end(), positions.begin() + i * 4);
             std::copy(lights[i].colorIntensity.begin(), lights[i].colorIntensity.end(), colors.begin() + i * 4);
         }
+        gl.uniform1iv(pointLightShadowLocation, static_cast<GLsizei>(count), shadows.data());
         gl.uniform4fv(pointLightPositionRangeLocation, static_cast<GLsizei>(count), positions.data());
         gl.uniform4fv(pointLightColorIntensityLocation, static_cast<GLsizei>(count), colors.data());
     }
@@ -2441,6 +2742,8 @@ struct OpenGLRenderer::Impl {
             frame.resize(width, height);
         }
 
+        updateInstruments(scene);
+
         const auto* skyMask = scene.map.solarSkyMask() && scene.map.getTexture(MapCell::TRANSPARENT_TEXTURE_KEY)
             ? loadWorldTexture(resources, scene.map, scene.map.solarSkyMask()) : nullptr;
         std::optional<solar::Sun> sun;
@@ -2467,6 +2770,8 @@ struct OpenGLRenderer::Impl {
         worldSolarUniforms.update(gl, activeSun);
         if (activeSun) gl.uniformMatrix4fv(solarToClipLocation, 1, GL_FALSE, solarToClip.data());
         setLighting(scene, lighting);
+        const bool occluded = ambientOcclusion && mode == OpenGLProjection::Panoramic;
+        gl.uniform1f(bounceLocation, occluded ? 0.10f : 0.0f);
         const bool reflectiveModels = scene.map.panorama360()
             && std::any_of(scene.map.getModels().begin(), scene.map.getModels().end(), [](const auto& model) {
                 return model.mesh->material && model.mesh->material->panoramaReflection > 0.0f;
@@ -2487,7 +2792,7 @@ struct OpenGLRenderer::Impl {
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
         setFlashlight(scene, heading, projection);
         std::vector<BlendedDraw> blended;
-        for (const auto& [quad, centerX, centerZ, shadingDistance] : worldDraws) {
+        for (const auto& [quad, centerX, centerZ, shadingDistance, sphere] : worldDraws) {
             const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);
             if (!baseKey || MapCell::isTransparentTexture(baseKey)) {
                 continue;
@@ -2543,7 +2848,10 @@ struct OpenGLRenderer::Impl {
         drawPlasma(scene, heading);
         drawHologram(scene, heading);
         gl.bindSampler(0, 0);
-        resources.resolveWorldTarget();
+        resources.resolveWorldTarget(occluded);
+        if (occluded) {
+            measureOcclusion(scene, projection, width, height);
+        }
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);
 
         glReadBuffer(kColorAttachment);
@@ -2575,6 +2883,11 @@ void OpenGLRenderer::setAntialiasing(int samples)
     GLint maximum = 1;
     glGetIntegerv(kMaxSamples, &maximum);
     m_impl->antialiasing = std::clamp(samples, 1, std::max(1, static_cast<int>(maximum)));
+}
+
+void OpenGLRenderer::setAmbientOcclusion(bool enabled) noexcept
+{
+    m_impl->ambientOcclusion = enabled;
 }
 
 void OpenGLRenderer::invalidateWorld() noexcept

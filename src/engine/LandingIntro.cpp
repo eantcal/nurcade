@@ -22,6 +22,7 @@ constexpr double kDurationWithRamp = kRampStart + kRampSeconds + 0.65;
 constexpr double kDurationWithoutRamp = 6.5;
 constexpr double kStepForwardSeconds = 5.0; // The passenger walks to the windscreen.
 constexpr double kBrakingStart = 0.85; // Fraction of the flight.
+constexpr double kMetresPerCell = 3.0;
 constexpr double kPathStep = 0.1; // Cells between two points of the finished curve.
 
 double eased(double fraction)
@@ -86,17 +87,28 @@ std::optional<std::array<double, 3>> readVector(const nlohmann::json& node, cons
 
 } // namespace
 
-void LandingIntro::Approach::move()
+double LandingIntro::Approach::travelled(double moment) const noexcept
 {
     // Slows down toward the end.
-    const auto fraction = std::clamp(elapsed / seconds, 0.0, 1.0);
+    const auto fraction = std::clamp(moment / seconds, 0.0, 1.0);
     const auto braking = std::max(0.0, fraction - kBrakingStart) / (1.0 - kBrakingStart);
-    const auto distance = (fraction - 0.5 * (1.0 - kBrakingStart) * braking * braking) / (0.5 + 0.5 * kBrakingStart);
-    const auto position = distance * static_cast<double>(path.size() - 1);
+    return (fraction - 0.5 * (1.0 - kBrakingStart) * braking * braking) / (0.5 + 0.5 * kBrakingStart);
+}
+
+LandingIntro::Vector LandingIntro::Approach::at(double moment) const noexcept
+{
+    const auto position = travelled(moment) * static_cast<double>(path.size() - 1);
     const auto index = std::min(static_cast<std::size_t>(position), path.size() - 2);
-    for (std::size_t i = 0; i < origin.size(); ++i) {
-        origin[i] = std::lerp(path[index][i], path[index + 1][i], position - static_cast<double>(index));
+    Vector result{};
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        result[i] = std::lerp(path[index][i], path[index + 1][i], position - static_cast<double>(index));
     }
+    return result;
+}
+
+void LandingIntro::Approach::move()
+{
+    origin = at(elapsed);
     heading = std::atan2(target[2] - origin[2], target[0] - origin[0]);
     step = eased(elapsed / kStepForwardSeconds);
     pitch = dive * step;
@@ -225,6 +237,7 @@ std::optional<LandingIntro> LandingIntro::create(
     }
     LandingIntro intro(player, static_cast<std::size_t>(model - models.begin()));
     intro.m_descent = 2.0 * map.getCellDy();
+    intro.m_metre = map.getCellDx() / kMetresPerCell;
     intro.m_origin = { model->x, map.modelBaseHeight(*model), model->y };
     intro.m_heading = (std::remainder(model->yawDegrees, 360.0) + 90.0) * std::numbers::pi / 180.0;
     intro.m_approach = readApproach(world, map, player);
@@ -310,6 +323,36 @@ void LandingIntro::silence()
 {
     m_audioStop.request_stop();
     m_audioStop = std::stop_source{};
+}
+
+void LandingIntro::measure(InstrumentReadings& readings) const
+{
+    using enum InstrumentReadings::Signal;
+    constexpr double instant = 0.5; // Seconds.
+    auto heading = m_heading;
+    if (flying()) {
+        const auto& flight = *m_approach;
+        const auto from = flight.at(flight.elapsed - 0.5 * instant);
+        const auto to = flight.at(flight.elapsed + 0.5 * instant);
+        const auto unit = m_metre * instant;
+        readings[Altitude] = (flight.origin[1] - m_origin[1] + m_descent) / m_metre;
+        readings[Speed] = std::hypot(to[0] - from[0], to[2] - from[2]) / unit * 3.6;
+        readings[Climb] = (to[1] - from[1]) / unit;
+        readings[Pitch] = -flight.pitch * 180.0 / std::numbers::pi;
+        readings[Power] = std::clamp(0.45 + readings[Speed] / 500.0, 0.0, 1.0);
+        readings[Progress] = flight.travelled(flight.elapsed);
+        readings[Ramp] = 0.0;
+        heading = flight.heading;
+    } else {
+        readings[Altitude] = lift() / m_metre;
+        readings[Speed] = 0.0;
+        readings[Climb] = (m_descent * (eased(m_elapsed / kDescentSeconds) - eased((m_elapsed + instant) / kDescentSeconds))) / (m_metre * instant);
+        readings[Pitch] = 0.0;
+        readings[Power] = std::max(0.08, 0.6 * (1.0 - eased((m_elapsed - kDescentSeconds) / 2.0)));
+        readings[Progress] = 1.0;
+        readings[Ramp] = m_ramp ? eased((m_elapsed - kRampStart) / kRampSeconds) : 0.0;
+    }
+    readings[Heading] = 90.0 + heading * 180.0 / std::numbers::pi;
 }
 
 double LandingIntro::lift() const noexcept

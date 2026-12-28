@@ -263,10 +263,12 @@ RenderSceneView Game::view()
     if (m_intro) {
         const auto poses = m_intro->pose(*m_scene.map);
         m_intro->carry(m_scene.sprites, *m_scene.map);
-        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses };
+        m_intro->measure(m_instruments);
+        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, nullptr, &m_instruments };
     }
+    m_lifts.measure(m_scene.layer, m_instruments);
     return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram(),
-        m_kit.flashlightOn, &m_combat.plasma };
+        m_kit.flashlightOn, &m_combat.plasma, &m_instruments };
 }
 
 HudView Game::hud(std::string clock, std::string performance)
@@ -544,6 +546,7 @@ void Game::completeMission()
 bool Game::advance(const bool* keys, double seconds)
 {
     m_playedSeconds += seconds;
+    m_instruments[InstrumentReadings::Time] = m_playedSeconds;
     if (m_intro) {
         if (!m_intro->advance(seconds, [this](const char* file, int volumePercent, std::stop_token stop) {
                 playSound(file, volumePercent, std::move(stop));

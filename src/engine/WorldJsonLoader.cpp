@@ -1492,6 +1492,16 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				result.errors.push_back("Model asset '" + name + "' has an invalid PBR material.");
 				return nullptr;
 			}
+			if (const auto node = config->find("instruments"); node != config->end() && !node->is_null()) {
+				auto panel = InstrumentPanel::read(*node);
+				if (!panel || !material.emissiveTexture
+					|| !tryParseHexByte(readString(*node, "texture", {}), panel->partsTexture)
+					|| !isMappedOpaqueTexture(panel->partsTexture)) {
+					result.errors.push_back("Model asset '" + name + "' has invalid instruments.");
+					return nullptr;
+				}
+				material.instruments = std::make_shared<const InstrumentPanel>(std::move(*panel));
+			}
 			parsed->material = material;
 		}
 		if (const auto walkway = asset->find("walkway"); walkway != asset->end()) {

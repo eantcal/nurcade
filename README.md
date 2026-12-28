@@ -280,7 +280,7 @@ OpenGL in the current session.
 
 OpenGL draws the 3D scene at display resolution with 4x antialiasing. On a slower
 computer, choose **View → Quality → Fast** or launch with `--quality=fast` to cap
-the scene at 1080 lines without antialiasing.
+the scene at 1080 lines without antialiasing and contact shading.
 
 A loading screen with a progress bar covers the window until the world is ready.
 The Windows player starts in borderless fullscreen. Press **Esc** to return
@@ -408,8 +408,8 @@ Select a model in **Models**, open its **Point light** settings and enable the
 light. Set its color in RGB hex, range in cells and intensity. Height is
 relative to the model, with 0 at the floor and 1 at the top. Disabling the
 light preserves its settings. OpenGL draws direct illumination with a soft
-falloff from up to 16 nearby lights per view. The first enabled light in a
-level casts shadows from opaque, static geometry. The shadow map is built
+falloff from up to 16 nearby lights per view. Each of them
+casts soft shadows from opaque, static geometry. The shadow maps are built
 when the level is loaded. The editor shows the light in the 3D Map View.
 
 ### Furnished demo levels
