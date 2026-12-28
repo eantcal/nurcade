@@ -77,6 +77,16 @@ TEST_F(CheckpointTests, BringsBackThePlayerAndTheItemsTakenLater)
     EXPECT_TRUE(sprites.get(medikit.spriteIndex)->visible);
 }
 
+TEST_F(CheckpointTests, NobodyRestartsBadlyHurtAfterAPassage)
+{
+    life.stats.maxHealth = 100.0;
+    life.stats.health = 5.0;
+    EXPECT_DOUBLE_EQ(GameCheckpoint::takeAfterPassage("school", progress()).combatStats.health, 60.0);
+    EXPECT_DOUBLE_EQ(life.stats.health, 5.0); // Only the next attempt is easier.
+    life.stats.health = 90.0;
+    EXPECT_DOUBLE_EQ(GameCheckpoint::takeAfterPassage("school", progress()).combatStats.health, 90.0);
+}
+
 TEST_F(CheckpointTests, KeepsTheGuideSpriteHidden)
 {
     const auto guide = combat.props[1].spriteIndex;

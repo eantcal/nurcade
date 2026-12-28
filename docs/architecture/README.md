@@ -321,6 +321,8 @@ A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`]
 
 The train between two buildings is an ordinary level with animated walls. `Lifts` ends the ride after `automaticSeconds` and keeps the player's position, because the carriage stands on the same cells in both levels.
 
+The school has no lifts. A `Passage` of `Lifts` is a corridor that two levels share: once the player is inside, `Lifts` closes the door behind them and moves them by the distance between the two corridors, so nothing seems to change. The players of both platforms then take a checkpoint with `GameCheckpoint::takeAfterPassage`, and the guide leads to the corridor.
+
 ## 10. HUD, sound and capture
 
 **HUD.** [`Hud.cpp`](../../src/engine/Hud.cpp) decides what appears and where. It draws through `HudCanvas`, so both players show the same overlays. The HUD is drawn after the 3D image, at the resolution of the window. The classic side panel of the Windows player in a window is still drawn in `nuRCADE.cpp`.

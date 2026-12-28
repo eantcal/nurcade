@@ -135,7 +135,9 @@ void Game::start(const std::string& layer, bool intro)
     m_missionSeconds = 0.0;
     load(layer, {});
     if (!m_campaign.weapons.entries.empty()) {
-        m_arsenal.restore(m_campaign.weapons);
+        if (!m_mission.plan().losesWeapons) {
+            m_arsenal.restore(m_campaign.weapons);
+        }
         m_kit.flashlight = m_campaign.flashlight;
         m_kit.flashlightOn = m_campaign.flashlightOn;
     }
@@ -235,7 +237,7 @@ bool Game::restoreCheckpoint()
     m_life.damageFlashSeconds = 0.0;
     m_life.revive();
     leaveLift();
-    say(m_life.unlimitedAttempts ? "Back at the entrance" : "Recovery data restored");
+    say(m_life.unlimitedAttempts ? "Back at the start of " + m_lifts.displayName(m_checkpoint.layerId) : "Recovery data restored");
     return moves;
 }
 
@@ -597,6 +599,11 @@ bool Game::advance(const bool* keys, double seconds)
         enterLevel(arrival.toLayer,
             arrival.hasTargetPlayerStart ? std::optional(arrival.targetPlayerStart) : std::nullopt);
         m_lifts.arrive(arrival, *m_scene.map);
+        if (arrival.oneWay) {
+            m_checkpoint = GameCheckpoint::takeAfterPassage(m_scene.layer, progress());
+            say(m_lifts.displayName(m_scene.layer));
+            return true;
+        }
         if (arrival.hasTargetPlayerStart) {
             m_guide.setCabinSide(cabinSide);
             playDoor(static_cast<int>(std::floor(arrival.targetPlayerStart.yCell)),

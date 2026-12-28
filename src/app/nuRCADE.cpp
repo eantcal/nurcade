@@ -1536,7 +1536,7 @@ namespace {
 		g_playerLife.damageFlashSeconds = 0.0;
 		g_playerLife.revive();
 		g_resetSimulationClock = true;
-		pushEventMessage(g_playerLife.unlimitedAttempts ? "Back at the entrance" : "Recovery data restored");
+		pushEventMessage(g_playerLife.unlimitedAttempts ? "Back at the start of " + g_lifts.displayName(g_autoCheckpoint.layerId) : "Recovery data restored");
 	}
 
 	void announcePlayerDeath()
@@ -2816,7 +2816,9 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 	}
 	if (loadingDifferentProject && !g_campaign.weapons.entries.empty()) {
-		g_arsenal.restore(g_campaign.weapons);
+		if (!g_mission.plan().losesWeapons) {
+			g_arsenal.restore(g_campaign.weapons);
+		}
 		g_playerKit.flashlight = g_campaign.flashlight;
 		g_playerKit.flashlightOn = g_campaign.flashlightOn;
 	}
@@ -3481,6 +3483,11 @@ void UpdateLayerTransition(double deltaSeconds)
 		return;
 	}
 	g_lifts.arrive(arrival, *theWorldMap);
+	if (arrival.oneWay) {
+		g_autoCheckpoint = GameCheckpoint::takeAfterPassage(g_activeLayerId, currentProgress());
+		pushEventMessage(g_lifts.displayName(g_activeLayerId));
+		return;
+	}
 	if (start != nullptr) {
 		g_guide.setCabinSide(cabinSide);
 		playDoorOpeningEffectAt(

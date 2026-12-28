@@ -174,8 +174,9 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         const auto& goal = scene.mission.goal();
         if (key.empty()) {
             if (const auto& exit = scene.mission.plan().exitObjective; !exit.empty()) {
-                return Target{ center(goal.column, goal.row + goal.rows / 2), exit,
-                    (captive ? scene.mission.plan().captiveName + " is with us. " : "All nodes are down. ") + exit + "." };
+                const auto news = captive ? scene.mission.plan().captiveName + " is with us. "
+                    : scene.mission.plan().nodeSpriteSet.empty() ? std::string() : "All nodes are down. ";
+                return Target{ center(goal.column, goal.row + goal.rows / 2), exit, news + exit + "." };
             }
             return Target{ center(goal.column, goal.row + goal.rows / 2), "Reach the vault",
                 "We made it. Follow me to the vault." };
@@ -187,6 +188,11 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
                     "Follow me. I'll show you where the " + key + " key is." };
             }
         }
+    }
+    if (const auto* passage = scene.lifts.passageFrom(scene.layer)) {
+        const auto floor = scene.lifts.displayName(passage->toLayer);
+        return Target{ { (passage->column + passage->columns * 0.5) * cell, (passage->row + passage->rows * 0.5) * cell },
+            "Escape to " + floor, "This way. It locks behind us." };
     }
     for (const auto& trip : scene.lifts.transitions()) {
         if (trip.fromLayer != scene.layer || trip.toLayer != destination || !trip.hasTriggerCell) continue;

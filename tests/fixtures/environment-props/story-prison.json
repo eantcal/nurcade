@@ -77,6 +77,8 @@
     "exitObjective": "Board the dropship",
     "completionTitle": "MISSION COMPLETE",
     "firstWorld": "office.world.json",
+    "nextWorld": "school.world.json",
+    "nextWorldPrompt": "FLY BACK TO THE HEADQUARTERS",
     "restartOnDeath": true
   },
   "stationActors": [

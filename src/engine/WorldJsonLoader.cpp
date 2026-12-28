@@ -1522,7 +1522,11 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			const auto yaw = readDouble(instance, "yawDegrees", 0.0);
 			const auto height = readDouble(instance, "scaleCells", 1.0) * cellDepth;
 			const auto elevation = readDouble(instance, "elevationCells", 0.0) * cellDepth;
-			if (!instance.is_object() || name.empty() || !(x >= 0.0 && x < columns && y >= 0.0 && y < rows)
+			// The scenery around the map may have its middle outside it.
+			const bool inside = x >= 0.0 && x < columns && y >= 0.0 && y < rows;
+			const bool placed = inside || (instance.is_object() && readBool(instance, "backdrop", false)
+				&& instance.contains("xCell") && instance.contains("yCell") && std::isfinite(x) && std::isfinite(y));
+			if (!instance.is_object() || name.empty() || !placed
 				|| (instance.contains("yawDegrees") && !instance["yawDegrees"].is_number())
 				|| (instance.contains("scaleCells") && !instance["scaleCells"].is_number())
 				|| (instance.contains("elevationCells") && !instance["elevationCells"].is_number())

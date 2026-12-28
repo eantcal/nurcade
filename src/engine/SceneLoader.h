@@ -84,6 +84,7 @@ public:
 		bool visible = true;
 		bool unlocked = true;
 		double screenHeightFraction = 0.0;
+		int initialAmmo = -1; // Rounds at the first pickup. Negative keeps those of the weapon.
 	};
 
 	struct BackgroundMusic {

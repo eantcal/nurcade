@@ -128,7 +128,7 @@ void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const Mission
     };
     const auto good = hudRgb(150, 230, 150);
     const auto bad = hudRgb(240, 120, 110);
-    if (stats.totalNodes > 0 || stats.totalCaptives == 0) {
+    if (stats.totalNodes > 0) {
         count("Alien nodes destroyed", stats.destroyedNodes, stats.totalNodes);
     }
     if (stats.totalCaptives > 0) {
@@ -147,7 +147,10 @@ void drawMissionStatus(HudCanvas& canvas, const HudRect& viewport, const Mission
 
 std::string missionProgress(const GameCompletionStats& stats)
 {
-    if (stats.totalNodes > 0 || stats.totalCaptives == 0) {
+    if (stats.totalNodes == 0 && stats.totalCaptives == 0) {
+        return "SECTORS " + std::to_string(stats.exploredSectors) + "/" + std::to_string(stats.totalSectors);
+    }
+    if (stats.totalNodes > 0) {
         return "NODES " + std::to_string(stats.destroyedNodes) + "/" + std::to_string(stats.totalNodes);
     }
     return stats.freedCaptives >= stats.totalCaptives ? "RESCUED"

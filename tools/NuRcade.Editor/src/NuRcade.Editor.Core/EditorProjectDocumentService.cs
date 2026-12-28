@@ -383,7 +383,8 @@ public static class EditorProjectDocumentService
             File = weapon.File,
             Visible = weapon.Visible,
             Unlocked = weapon.Unlocked,
-            ScreenHeightFraction = weapon.ScreenHeightFraction
+            ScreenHeightFraction = weapon.ScreenHeightFraction,
+            InitialAmmo = weapon.InitialAmmo
         };
     }
 

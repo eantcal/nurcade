@@ -484,6 +484,20 @@ TEST_F(GuideTests, LeadsToAlienNodesBeforeTheGoal)
     EXPECT_EQ(guide.label(), "Board the train");
 }
 
+TEST_F(GuideTests, LeadsThroughThePassageToTheNextLevel)
+{
+    const auto world = nlohmann::json::parse(R"({
+        "gameGoal": { "layer": "sewers", "row": 6, "column": 10 },
+        "mission": { "exitObjective": "Climb down the manhole" },
+        "layers": [ { "id": "hall" }, { "id": "gym", "name": "Gym" }, { "id": "sewers" } ],
+        "layerTransitions": [ { "fromLayer": "hall", "toLayer": "gym", "passage": { "row": 10, "column": 2 } } ] })");
+    mission.load("world", world);
+    lifts.load(world);
+    run(1.0);
+    EXPECT_EQ(guide.label(), "Escape to Gym"); // The goal is farther away.
+    EXPECT_EQ(guide.direction(player, map), "Turn right");
+}
+
 TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)
 {
     run(1.0);

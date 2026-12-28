@@ -2,6 +2,7 @@
 #include "Footing.h"
 #include "GuideRoute.h"
 #include "GuideYield.h"
+#include "Lifts.h"
 #include "Player.h"
 #include "SceneLoader.h"
 #include "SimulationClock.h"
@@ -286,7 +287,8 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
     const std::filesystem::path directory = NURCADE_STORY_DIR;
     const std::string first = "office.world.json";
     std::vector<std::string> buildings;
-    for (auto file = first; !file.empty() && buildings.size() < 7;) {
+    const std::string escape = "school.world.json"; // Without trains and lifts, see the next test.
+    for (auto file = first; file != escape && buildings.size() < 7;) {
         SCOPED_TRACE(file);
         buildings.push_back(file);
         std::ifstream stream(directory / file);
@@ -358,10 +360,82 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
         EXPECT_EQ(file == first, world.contains("landingIntroModel"));
         file = mission.value("nextWorld", "");
         // The train leaves from the terminal, the dropship from the last rooftop.
-        EXPECT_EQ(file.empty() ? "level_roof" : "level_station", world.at("gameGoal").at("layer"));
+        EXPECT_EQ(file == escape ? "level_roof" : "level_station", world.at("gameGoal").at("layer"));
     }
     EXPECT_EQ((std::vector<std::string>{ "office.world.json", "annex.world.json",
         "research.world.json", "archives.world.json", "prison.world.json" }), buildings);
+}
+
+TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
+{
+    std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "school.world.json");
+    const auto world = nlohmann::json::parse(stream);
+    EXPECT_FALSE(world.at("mission").contains("nextWorld"));
+    EXPECT_TRUE(world.at("mission").at("losesWeapons").get<bool>());
+    Lifts lifts;
+    lifts.load(world);
+    EXPECT_TRUE(lifts.transitions().empty());
+
+    const auto load = [&world](WorldMap& map, const std::string& layer) {
+        ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, map, layer).success) << layer;
+    };
+    auto id = world.at("startLayer").get<std::string>();
+    auto map = std::make_unique<WorldMap>();
+    load(*map, id);
+    const double cell = map->getCellDx();
+    const auto start = readPlayerStart(world.at("playerStart"), {});
+    WorldMap::Point2d place{ start.xCell * cell, start.yCell * cell };
+    std::size_t levels = 1;
+    for (const auto* passage = lifts.passageFrom(id); passage; passage = lifts.passageFrom(id), ++levels) {
+        ASSERT_LT(levels, 10u);
+        SCOPED_TRACE(id);
+        const auto middle = [&](int row, int column) {
+            return WorldMap::Point2d{ (column + passage->columns * 0.5) * cell, (row + passage->rows * 0.5) * cell };
+        };
+        EXPECT_FALSE(guideRoute(*map, place, middle(passage->row, passage->column)).empty());
+        const auto* entrance = map->blockDefinition(map->blockIdAt(passage->entranceRow, passage->entranceColumn));
+        ASSERT_TRUE(entrance && entrance->door.enabled);
+
+        auto next = std::make_unique<WorldMap>();
+        load(*next, passage->toLayer);
+        // Both levels show the same corridor, between two doors that never open on the wrong side.
+        const auto wallsAt = [](const WorldMap& level, int row, int column) {
+            const auto* block = level.blockDefinition(level.blockIdAt(row, column));
+            return block ? block->walls.size() : std::size_t{ 0 };
+        };
+        for (int row = 0; row < passage->rows; ++row) {
+            for (int column = 0; column < passage->columns; ++column) {
+                EXPECT_EQ(wallsAt(*map, passage->row + row, passage->column + column),
+                    wallsAt(*next, passage->arrivalRow + row, passage->arrivalColumn + column));
+            }
+        }
+        const int column = passage->entranceColumn;
+        const auto opens = [](const WorldMap& level, int row, int at) {
+            return level.blockDefinition(level.blockIdAt(row, at))->door.enabled;
+        };
+        const int shift = passage->arrivalRow - passage->row;
+        EXPECT_FALSE(opens(*map, passage->row - 1, column));
+        EXPECT_TRUE(opens(*next, passage->arrivalRow - 1, column));
+        EXPECT_FALSE(opens(*next, passage->entranceRow + shift, column));
+        place = middle(passage->arrivalRow, passage->arrivalColumn);
+        id = passage->toLayer;
+        map = std::move(next);
+    }
+    EXPECT_EQ(world.at("layers").size(), levels);
+    const auto& goal = world.at("gameGoal");
+    EXPECT_EQ(id, goal.at("layer").get<std::string>());
+    EXPECT_FALSE(guideRoute(*map, place,
+        { (goal.at("column").get<int>() + 0.5) * cell, (goal.at("row").get<int>() + 0.5) * cell }).empty());
+
+    // Everybody stands in a free place.
+    for (const auto& layer : world.at("layers")) {
+        WorldMap level;
+        load(level, layer.at("id"));
+        for (const auto& sprite : layer.at("spriteInstances")) {
+            const WorldMap::Point2d at{ sprite.at("xCell").get<double>() * cell, sprite.at("yCell").get<double>() * cell };
+            EXPECT_FALSE(level.blocksMovement(at, at, 0.15 * cell)) << layer.at("id") << " " << sprite.at("name");
+        }
+    }
 }
 
 TEST(ActorSystemTests, ThePilotSitsInTheCockpitOfTheDropship)
@@ -434,12 +508,13 @@ TEST(ActorSystemTests, TheCaptiveWaitsBehindThreeGatesInARow)
 
 TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
 {
-    for (const auto* building : { "office", "annex", "research", "archives", "prison" }) {
+    for (const auto* building : { "office", "annex", "research", "archives", "prison", "school" }) {
         const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
         std::ifstream stream(file);
         const auto world = nlohmann::json::parse(stream);
         const bool first = building == std::string("office");
-        const bool human = first || building == std::string("prison"); // The aliens do not come here.
+        const bool human = first || building == std::string("prison")
+            || building == std::string("school"); // The aliens do not come here.
         int soldiers = 0, androids = 0;
         for (const auto& layer : world.at("layers")) {
             const auto id = layer.at("id").get<std::string>();
@@ -493,7 +568,7 @@ TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
         }
         if (human) {
             EXPECT_GE(soldiers, 10);
-            EXPECT_GE(androids, 4);
+            EXPECT_GE(androids, building == std::string("school") ? 3 : 4);
         }
     }
 }

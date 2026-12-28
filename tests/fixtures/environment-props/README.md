@@ -85,6 +85,10 @@ maglev terminal and the annex. For the research building and the archives it lis
 facility floors to `keep`. `story-office.json` describes the headquarters, and
 lists the office furniture with its size in cells and its images, and the surfaces with relief.
 
+`story-school.json` describes the school. `stages` are its levels in order, each with the `passage` to the next one and
+the `backdrop` around it. `initialAmmo` sets the rounds found with a weapon. The furniture, the trees and the
+neighbourhood (`school-*`) were generated for this project. The neighbourhood uses the images of the city blocks.
+
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.
 The bars, the sliding gates in eight frames, the furniture and the signs (`prison-*`) were generated for

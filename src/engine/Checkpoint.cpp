@@ -65,6 +65,14 @@ GameCheckpoint GameCheckpoint::take(const std::string& layerId, const GameProgre
     };
 }
 
+GameCheckpoint GameCheckpoint::takeAfterPassage(const std::string& layerId, const GameProgress& progress)
+{
+    auto checkpoint = take(layerId, progress);
+    auto& stats = checkpoint.combatStats;
+    stats.health = std::max(stats.health, 0.6 * stats.maxHealth);
+    return checkpoint;
+}
+
 void GameCheckpoint::restore(const GameProgress& progress, std::size_t guideSprite) const
 {
     auto& [player, map, sprites, combat, life, playerKit, arsenal] = progress;

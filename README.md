@@ -98,17 +98,18 @@ Walk over a weapon to collect it or a first aid kit to restore missing energy. T
 
 ### The mission
 
-The coastal demo tells a story in five buildings, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
+The coastal demo tells a story in five buildings and an escape, **The Breach**. Aliens have planted biological nodes on the floors of a company on the coast, and armed men and androids guard its headquarters.
 
 1. **Headquarters.** A cyborg flies you to the rooftop, and the guide robot gives you your orders. Press **Enter** to begin. You land with a combat knife: the two guards on the rooftop carry the first rifles. No alien has come this far, because the nodes here are still dormant. The storage floor holds weapons, computers and safes. It is almost dark, so take one of the flashlights from the floor there and press **F** to switch it. You keep it in the next buildings. Find the green key in the personnel office, because the boardroom and the server room are behind it.
 2. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures come in. From here on you meet berserk soldiers too, and the nodes are awake. The aliens with a launcher on their arm shoot plasma: kill one and walk over its body to take the gun.
 3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
 4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and take the train again.
 5. **Prison.** The last stop. Dr. Marsh, the scientist who built the nodes, is locked up in the Isolation Wing behind three barred gates in a row. Find the green key in the Cell Block, the red one in the Guard Quarters and the blue one at the Exercise Yard, then walk up to the doctor. Dr. Marsh follows you, also in the lift, and the dropship on the rooftop takes off only with both of you on board. There are no nodes here, only guards and androids.
+6. **School.** The second chapter begins on the way back: the dropship crashes in the yard of a school, and Dr. Marsh leaves you a formula for the headquarters. You have only the knife, and a submachine gun with 14 rounds lies near the wreck. Cross the yard, the classrooms and the dining hall, and climb down the manhole in the boiler room. There are no lifts: each corridor locks behind you, and you cannot go back. This chapter is still being built.
 
 The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero. Each building has its own music.
 
-There are no lives to count and no recovery stations. If you die, you start the building again from its entrance, or load your saved game. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
+There are no lives to count and no recovery stations. If you die, you start the building again from its entrance (in the school, from the last corridor), or load your saved game. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
 
 ## nuRCADE in Action: Screenshots
 
@@ -249,7 +250,7 @@ ctest --test-dir out/build/linux-x64
 ```
 
 The Linux build does not generate the coastal demo. Pass the path of the
-`office.world.json` produced by a Windows build, and keep `annex.world.json`, `research.world.json`, `archives.world.json`, `prison.world.json` and `props` beside it. On WSL, start the player with
+`office.world.json` produced by a Windows build, and keep `annex.world.json`, `research.world.json`, `archives.world.json`, `prison.world.json`, `school.world.json` and `props` beside it. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -448,10 +449,10 @@ or down. The terrace is the top of a tower in a coastal city. The nearest street
 #### Stories across worlds
 
 The player build generates `office.world.json`, `annex.world.json`,
-`research.world.json`, `archives.world.json` and `prison.world.json`, the five buildings in the order of
-the story. The plans are in `story-office.json`, `story.json` and `story-prison.json`, all in
+`research.world.json`, `archives.world.json`, `prison.world.json` and `school.world.json`, in the order of
+the story. The plans are in `story-office.json`, `story.json`, `story-prison.json` and `story-school.json`, all in
 `tests/fixtures/environment-props`, and `tests/Add-DemoStory.ps1` builds them. The floors
-of the headquarters, the annex and the prison are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
+of the headquarters, the annex, the prison and the school are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
 an optional `mission` object next to `gameGoal`:
 
 | Field | Meaning |
@@ -463,7 +464,8 @@ an optional `mission` object next to `gameGoal`:
 | `completionTitle` | Title of the final count |
 | `nextWorld`, `nextWorldPrompt` | World file to open after the count, in the same folder, and the text after "ENTER:" |
 | `firstWorld` | World where a new mission starts |
-| `restartOnDeath` | Any number of attempts, always from the entrance |
+| `restartOnDeath` | Any number of attempts, from the entrance or the latest passage |
+| `losesWeapons` | The weapons of the previous world stay behind |
 
 `gameGoal` is one cell, or a strip of cells when it has `rows`. The whole carriage of the maglev is
 a goal, so the train leaves as soon as the player is on board.
@@ -471,6 +473,15 @@ a goal, so the train leaves as soon as the player is on board.
 A layer transition with `automaticSeconds` and no `trigger` moves the player by
 itself after that time, to the same position on the other level. The maglev
 tunnel uses it.
+
+A layer transition with a `passage` is a corridor without a way back. Both levels
+draw the same corridor: `row`, `column`, `rows` and `columns` are its cells between
+the two doors, `entrance` is the door to close, and `arrival` is where the same cells
+begin in the next level. When the player is inside, the door behind closes and the next
+level takes over. After a lost life the player starts again from there.
+
+An entry of `playerWeapons` may set `initialAmmo`, the rounds found with the weapon.
+A model with `backdrop` is scenery around the map, so its middle may be outside it.
 
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)

@@ -27,6 +27,41 @@ std::optional<std::uint8_t> parseBlockId(const std::string& text)
     return error == std::errc{} && parsed == end && text.size() <= 2 ? std::optional(value) : std::nullopt;
 }
 
+// The next level shows the same surroundings, so the player stays where they are, some cells away.
+SceneLoader::PlayerStart samePlace(const Player& player, const WorldMap& map, int rows = 0, int columns = 0)
+{
+    const auto ray = (player.getAlpha() + player.degHalfVisual()) % player.deg360();
+    return {
+        static_cast<double>(player.getX()) / map.getCellDx() + columns,
+        static_cast<double>(player.getY()) / map.getCellDy() + rows,
+        ray * 360.0 / player.deg360()
+    };
+}
+
+std::optional<Passage> readPassage(const nlohmann::json& entry, const LayerTransition& transition)
+{
+    const auto node = entry.find("passage");
+    if (node == entry.end() || !node->is_object()) {
+        return std::nullopt;
+    }
+    Passage passage{ transition.fromLayer, transition.toLayer };
+    passage.row = readJsonInt(*node, "row", -1);
+    passage.column = readJsonInt(*node, "column", -1);
+    passage.rows = readJsonInt(*node, "rows", 1);
+    passage.columns = readJsonInt(*node, "columns", 1);
+    if (const auto door = node->find("entrance"); door != node->end() && door->is_object()) {
+        passage.entranceRow = readJsonInt(*door, "row", -1);
+        passage.entranceColumn = readJsonInt(*door, "column", -1);
+    }
+    passage.arrivalRow = passage.row;
+    passage.arrivalColumn = passage.column;
+    if (const auto arrival = node->find("arrival"); arrival != node->end() && arrival->is_object()) {
+        passage.arrivalRow = readJsonInt(*arrival, "row", passage.row);
+        passage.arrivalColumn = readJsonInt(*arrival, "column", passage.column);
+    }
+    return passage.row >= 0 && passage.column >= 0 ? std::optional(std::move(passage)) : std::nullopt;
+}
+
 } // namespace
 
 SceneLoader::PlayerStart readPlayerStart(const nlohmann::json& node, const SceneLoader::PlayerStart& fallback)
@@ -78,7 +113,11 @@ void Lifts::load(const nlohmann::json& world)
             transition.hasTargetPlayerStart = true;
         }
         transition.automaticSeconds = readJsonDouble(entry, "automaticSeconds", 0.0);
-        if (transition.automaticSeconds > 0.0 && !transition.fromLayer.empty() && !transition.toLayer.empty()) {
+        if (auto passage = readPassage(entry, transition);
+            passage && !transition.fromLayer.empty() && !transition.toLayer.empty()) {
+            m_passages.push_back(std::move(*passage));
+        }
+        else if (transition.automaticSeconds > 0.0 && !transition.fromLayer.empty() && !transition.toLayer.empty()) {
             m_journeys.push_back(std::move(transition));
         }
         else if (!transition.fromLayer.empty() && !transition.toLayer.empty() && !transition.triggerBlockId.empty()) {
@@ -205,7 +244,40 @@ void Lifts::shakeView(Player& player, double deltaSeconds)
     player.setCenterProj(shake.rest->centerProj + std::sin(time * 19.0 + 0.3) * 0.06 * strength);
 }
 
-// The carriage of the next level stands at the same place, so the player stays where they are.
+const Passage* Lifts::passageFrom(const std::string& layer) const noexcept
+{
+    const auto passage = std::find_if(m_passages.begin(), m_passages.end(),
+        [&layer](const auto& candidate) { return candidate.fromLayer == layer; });
+    return passage == m_passages.end() ? nullptr : &*passage;
+}
+
+std::optional<LayerTransition> Lifts::cross(const std::string& currentLayer, const Player& player,
+    WorldMap& map, double deltaSeconds) const
+{
+    const auto row = player.getRow(map.getCellDy());
+    const auto column = player.getCol(map.getCellDx());
+    const auto passage = std::find_if(m_passages.begin(), m_passages.end(), [&](const auto& candidate) {
+        return candidate.fromLayer == currentLayer && candidate.contains(row, column);
+    });
+    if (passage == m_passages.end()) {
+        return std::nullopt;
+    }
+    // Whoever steps back into the doorway finds it open again.
+    map.forceDoorClosingAt(passage->entranceRow, passage->entranceColumn, deltaSeconds);
+    if (map.doorOpenAmountAt(passage->entranceRow, passage->entranceColumn) > 0.0) {
+        return std::nullopt;
+    }
+    LayerTransition arrival;
+    arrival.fromLayer = passage->fromLayer;
+    arrival.toLayer = passage->toLayer;
+    arrival.targetPlayerStart = samePlace(player, map,
+        passage->arrivalRow - passage->row, passage->arrivalColumn - passage->column);
+    arrival.hasTargetPlayerStart = true;
+    arrival.oneWay = true;
+    return arrival;
+}
+
+// The carriage of the next level stands at the same place.
 std::optional<LayerTransition> Lifts::travel(const std::string& currentLayer, const Player& player,
     const WorldMap& map, double deltaSeconds)
 {
@@ -224,12 +296,7 @@ std::optional<LayerTransition> Lifts::travel(const std::string& currentLayer, co
     }
     m_journeySeconds = 0.0;
     auto arrival = *journey;
-    const auto ray = (player.getAlpha() + player.degHalfVisual()) % player.deg360();
-    arrival.targetPlayerStart = {
-        static_cast<double>(player.getX()) / map.getCellDx(),
-        static_cast<double>(player.getY()) / map.getCellDy(),
-        ray * 360.0 / player.deg360()
-    };
+    arrival.targetPlayerStart = samePlace(player, map);
     arrival.hasTargetPlayerStart = true;
     return arrival;
 }
@@ -267,6 +334,9 @@ Lifts::Update Lifts::update(const std::string& currentLayer, Player& player, Wor
 {
     if (auto arrival = travel(currentLayer, player, map, deltaSeconds)) {
         m_shake.reset();
+        return { .arrival = std::move(arrival) };
+    }
+    if (auto arrival = cross(currentLayer, player, map, deltaSeconds)) {
         return { .arrival = std::move(arrival) };
     }
     shakeView(player, deltaSeconds);

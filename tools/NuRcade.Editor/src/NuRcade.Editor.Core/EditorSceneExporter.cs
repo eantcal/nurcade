@@ -396,7 +396,8 @@ public static class EditorSceneExporter
             File = Path.GetRelativePath(projectDirectory, destinationPath).Replace('\\', '/'),
             Visible = weapon.Visible,
             Unlocked = weapon.Unlocked,
-            ScreenHeightFraction = weapon.ScreenHeightFraction
+            ScreenHeightFraction = weapon.ScreenHeightFraction,
+            InitialAmmo = weapon.InitialAmmo
         };
     }
 
@@ -505,7 +506,8 @@ public static class EditorSceneExporter
             File = weapon.File,
             Visible = weapon.Visible,
             Unlocked = weapon.Unlocked,
-            ScreenHeightFraction = weapon.ScreenHeightFraction
+            ScreenHeightFraction = weapon.ScreenHeightFraction,
+            InitialAmmo = weapon.InitialAmmo
         };
     }
 
@@ -573,6 +575,7 @@ public static class EditorSceneExporter
                 },
             WaitSeconds = transition.WaitSeconds,
             AutomaticSeconds = transition.AutomaticSeconds,
+            Passage = transition.Passage,
             TargetPlayerStart = transition.TargetPlayerStart is null
                 ? null
                 : ClonePlayerStart(transition.TargetPlayerStart)

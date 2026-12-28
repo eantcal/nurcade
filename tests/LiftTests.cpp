@@ -166,4 +166,59 @@ TEST_F(LiftTests, ATrainArrivesByItselfAndKeepsThePlayerInPlace)
     EXPECT_NEAR(result.arrival->targetPlayerStart.yCell, 1.5, 0.01);
 }
 
+// The door of the corridor is in column 1, its cells in columns 2 and 3.
+TEST_F(LiftTests, APassageClosesBehindThePlayerAndLeadsToTheSamePlaceInTheNextLevel)
+{
+    nu::rcade::BlockDefinition door;
+    door.door.enabled = true;
+    door.door.openTimeSeconds = 0.5;
+    door.door.triggerDistanceCells = 1.2;
+    map.setBlockDefinition(1, door);
+    map.setBlockId(1, 1, 1);
+    lifts.load(nlohmann::json::parse(R"({
+        "layers": [ { "id": "yard" }, { "id": "school", "name": "School" } ],
+        "layerTransitions": [ { "fromLayer": "yard", "toLayer": "school", "passage": {
+            "row": 1, "column": 2, "rows": 1, "columns": 2,
+            "entrance": { "row": 1, "column": 1 }, "arrival": { "row": 11, "column": 7 } } } ] })"));
+    EXPECT_TRUE(lifts.transitions().empty()); // Nobody chooses it from a panel.
+    ASSERT_NE(lifts.passageFrom("yard"), nullptr);
+    EXPECT_EQ(lifts.passageFrom("yard")->toLayer, "school");
+    EXPECT_EQ(lifts.passageFrom("school"), nullptr); // No way back.
+    layer = "yard";
+    const auto step = [this] {
+        map.updateDoors(player.getX(), player.getY(), {}, kStep);
+        return update();
+    };
+
+    stand(1);
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_FALSE(step().arrival); // In the doorway nothing happens.
+    }
+    EXPECT_TRUE(map.isDoorOpenAt(1, 1));
+
+    player.setPos({ 2.25 * kCell, 1.5 * kCell });
+    EXPECT_FALSE(step().arrival);
+    EXPECT_LT(map.doorOpenAmountAt(1, 1), 1.0);
+    stand(1); // The player changes their mind.
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_FALSE(step().arrival);
+    }
+    EXPECT_TRUE(map.isDoorOpenAt(1, 1));
+
+    player.setPos({ 2.25 * kCell, 1.5 * kCell });
+    Lifts::Update result;
+    int steps = 0;
+    while (!result.arrival && steps < 50) {
+        result = step();
+        ++steps;
+    }
+    EXPECT_GT(steps, 2); // The door takes its time even though the player is near it.
+    ASSERT_TRUE(result.arrival);
+    EXPECT_DOUBLE_EQ(map.doorOpenAmountAt(1, 1), 0.0);
+    EXPECT_TRUE(result.arrival->oneWay);
+    EXPECT_EQ(result.arrival->toLayer, "school");
+    EXPECT_NEAR(result.arrival->targetPlayerStart.xCell, 7.25, 0.01);
+    EXPECT_NEAR(result.arrival->targetPlayerStart.yCell, 11.5, 0.01);
+}
+
 } // namespace

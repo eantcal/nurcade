@@ -87,7 +87,7 @@ struct NodeMissionTests : MissionTests {
             "gameGoal": { "layer": "roof", "row": 2, "column": 3 },
             "mission": { "title": "BREACH", "briefing": [ "One", "", "Two" ], "nodeSpriteSet": "node",
                 "exitName": "Lift-off", "exitObjective": "Board the ship",
-                "nextWorld": "next.world.json", "restartOnDeath": true },
+                "nextWorld": "next.world.json", "restartOnDeath": true, "losesWeapons": true },
             "layers": [
                 { "id": "train" },
                 { "id": "roof", "spriteInstances": [
@@ -113,6 +113,7 @@ TEST_F(NodeMissionTests, ReadsTheStory)
     EXPECT_EQ(plan.briefing.size(), 3u);
     EXPECT_EQ(plan.nextWorld, "next.world.json");
     EXPECT_TRUE(plan.restartOnDeath);
+    EXPECT_TRUE(plan.losesWeapons);
     EXPECT_NE(spokenBriefing(plan).find("Two"), std::string::npos);
     mission.load("world", missionWorld());
     EXPECT_TRUE(mission.plan().title.empty());

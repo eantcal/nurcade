@@ -502,6 +502,7 @@ public static class LegacyWorldConverter
                 : CloneLayerTransitionTrigger(transition.Trigger),
             WaitSeconds = transition.WaitSeconds,
             AutomaticSeconds = transition.AutomaticSeconds,
+            Passage = transition.Passage,
             TargetPlayerStart = transition.TargetPlayerStart is null
                 ? null
                 : ClonePlayerStart(transition.TargetPlayerStart)
@@ -641,7 +642,8 @@ public static class LegacyWorldConverter
             File = weapon.File,
             Visible = weapon.Visible,
             Unlocked = weapon.Unlocked,
-            ScreenHeightFraction = weapon.ScreenHeightFraction
+            ScreenHeightFraction = weapon.ScreenHeightFraction,
+            InitialAmmo = weapon.InitialAmmo
         };
     }
 

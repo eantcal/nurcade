@@ -42,6 +42,8 @@ struct GameCheckpoint {
     Arsenal::State weapons;
 
     static GameCheckpoint take(const std::string& layerId, const GameProgress& progress);
+    // After a passage. There is no way back to look for a first aid kit, so nobody restarts badly hurt.
+    static GameCheckpoint takeAfterPassage(const std::string& layerId, const GameProgress& progress);
 
     // The caller has loaded layerId. The guide sprite stays hidden.
     void restore(const GameProgress& progress, std::size_t guideSprite = kInvalidSpriteIndex) const;

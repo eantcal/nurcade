@@ -7,6 +7,8 @@
 
 #include "SceneLoader.h"
 
+#include "JsonFields.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -276,6 +278,7 @@ namespace {
 			playerWeapon.unlocked = readBool(value, "unlocked", true);
 			playerWeapon.screenHeightFraction =
 				readDouble(value, "screenHeightFraction", 0.0);
+			playerWeapon.initialAmmo = readJsonInt(value, "initialAmmo", -1);
 			return true;
 		}
 

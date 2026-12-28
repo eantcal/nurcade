@@ -121,6 +121,9 @@ void Arsenal::load(const SceneLoader::Scene& scene, const ArsenalSource& source)
         else if (config.screenHeightFraction > 0.0) {
             weapon->setScreenHeightFraction(config.screenHeightFraction);
         }
+        if (weapon && config.initialAmmo >= 0) {
+            weapon->setAmmoCounts(config.initialAmmo, std::max(0, config.initialAmmo - weapon->magazineSize()));
+        }
         return weapon;
     };
 

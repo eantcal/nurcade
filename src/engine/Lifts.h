@@ -32,6 +32,27 @@ struct LayerTransition {
     SceneLoader::PlayerStart targetPlayerStart;
     bool hasTargetPlayerStart = false;
     double automaticSeconds = 0.0; // The whole level travels, like a train, and arrives by itself.
+    bool oneWay = false; // Through a passage. A lost life starts again from the arrival.
+};
+
+// A corridor from one level to the next, without a way back. Both levels show it, turned the same way.
+// Once the player is inside, the door behind closes and the next level takes the place of this one.
+struct Passage {
+    std::string fromLayer;
+    std::string toLayer;
+    int row = 0; // The cells between the two doors.
+    int column = 0;
+    int rows = 1;
+    int columns = 1;
+    int entranceRow = -1; // The door to close.
+    int entranceColumn = -1;
+    int arrivalRow = 0; // Where the same cells begin in the next level.
+    int arrivalColumn = 0;
+
+    bool contains(int cellRow, int cellColumn) const noexcept
+    {
+        return cellRow >= row && cellRow < row + rows && cellColumn >= column && cellColumn < column + columns;
+    }
 };
 
 SceneLoader::PlayerStart readPlayerStart(const nlohmann::json& node, const SceneLoader::PlayerStart& fallback);
@@ -69,6 +90,7 @@ public:
     void reset() noexcept;
 
     const std::vector<LayerTransition>& transitions() const noexcept { return m_transitions; }
+    const Passage* passageFrom(const std::string& layer) const noexcept; // The first one, or null.
     const std::map<std::string, std::string>& layerNames() const noexcept { return m_layerNames; }
     const std::vector<std::string>& layerOrder() const noexcept { return m_layerOrder; } // As in the file.
     std::string displayName(const std::string& layer) const;
@@ -111,12 +133,15 @@ private:
 
     std::optional<LayerTransition> travel(const std::string& currentLayer, const Player& player,
         const WorldMap& map, double deltaSeconds);
+    std::optional<LayerTransition> cross(const std::string& currentLayer, const Player& player,
+        WorldMap& map, double deltaSeconds) const;
     void shakeView(Player& player, double deltaSeconds);
     std::vector<std::size_t> transitionsAt(const std::string& layer, int row, int column, std::uint8_t block) const;
 
     std::vector<LayerTransition> m_transitions;
     std::vector<LayerTransition> m_journeys; // The automatic ones.
     double m_journeySeconds = 0.0;
+    std::vector<Passage> m_passages;
     std::map<std::string, std::string> m_layerNames;
     std::vector<std::string> m_layerOrder;
     Panel m_panel;

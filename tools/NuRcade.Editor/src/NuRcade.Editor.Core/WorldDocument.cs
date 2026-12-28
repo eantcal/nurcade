@@ -201,6 +201,10 @@ public sealed class WorldLayerTransition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? AutomaticSeconds { get; set; }
 
+    /// <summary>A corridor that both levels show. Its door closes behind the player. It needs no trigger.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorldPassage? Passage { get; set; }
+
     public WorldPlayerStart? TargetPlayerStart { get; set; }
 
     [JsonIgnore]
@@ -209,6 +213,11 @@ public sealed class WorldLayerTransition
             ? TriggerBlockId!
             : Trigger?.BlockId ?? string.Empty;
 }
+
+public sealed record WorldPassage(
+    int Row, int Column, int Rows, int Columns, WorldPassageCell? Entrance, WorldPassageCell? Arrival);
+
+public sealed record WorldPassageCell(int Row, int Column);
 
 public sealed class WorldGameGoal
 {
@@ -267,6 +276,10 @@ public sealed class WorldPlayerWeapon
     public bool Visible { get; set; } = true;
     public bool Unlocked { get; set; } = true;
     public double ScreenHeightFraction { get; set; }
+
+    /// <summary>Rounds at the first pickup. Without it, the weapon decides.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? InitialAmmo { get; set; }
 }
 
 public sealed class WorldBackgroundMusic

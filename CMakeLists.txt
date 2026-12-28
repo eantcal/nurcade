@@ -466,7 +466,7 @@ find_program(NURCADE_PWSH pwsh)
 if(NURCADE_PWSH)
     set(NURCADE_COASTAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded")
     # The buildings of the story, in order.
-    set(NURCADE_STORY_WORLDS office annex research archives prison)
+    set(NURCADE_STORY_WORLDS office annex research archives prison school)
     list(TRANSFORM NURCADE_STORY_WORLDS REPLACE "(.+)" "${NURCADE_COASTAL_DIR}/\\1.world.json")
     file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"

@@ -39,7 +39,8 @@ struct MissionPlan {
     // The person to rescue, named by a sprite "mission_captive". The goal opens once they are free.
     std::string captiveName = "the captive";
     std::string captiveThanks = "Thank you. I will stay close to you.";
-    bool restartOnDeath = false; // Any number of attempts, always from the entrance. No recovery stations.
+    bool restartOnDeath = false; // Any number of attempts, from the entrance or the latest passage. No recovery stations.
+    bool losesWeapons = false; // Those of the previous world stay behind.
 };
 
 enum class GoalState {

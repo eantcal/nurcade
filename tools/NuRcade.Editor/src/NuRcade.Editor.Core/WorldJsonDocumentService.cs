@@ -342,7 +342,8 @@ public static class WorldJsonDocumentService
         }
         foreach (var model in models) {
             if (model is null || string.IsNullOrWhiteSpace(model.Asset) || document.ModelAssets?.ContainsKey(model.Asset) != true
-                || !(model.XCell >= 0 && model.XCell < grid.Columns && model.YCell >= 0 && model.YCell < grid.Rows)
+                || !(model.Backdrop ? double.IsFinite(model.XCell) && double.IsFinite(model.YCell) :
+                    model.XCell >= 0 && model.XCell < grid.Columns && model.YCell >= 0 && model.YCell < grid.Rows)
                 || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ElevationCells >= 0
                     && model.ScaleCells + model.ElevationCells <= float.MaxValue / grid.CellDepth)) {
                 errors.Add($"{label} has an invalid model placement or transform.");
@@ -431,7 +432,11 @@ public static class WorldJsonDocumentService
             errors.Add("Layer transition automatic seconds must be positive.");
         }
 
-        if (transition.AutomaticSeconds is null && string.IsNullOrWhiteSpace(transition.EffectiveTriggerBlockId)) {
+        if (transition.Passage is { } passage && (passage.Rows <= 0 || passage.Columns <= 0 || passage.Entrance is null)) {
+            errors.Add("Layer transition passage needs its cells and an entrance.");
+        }
+
+        if (transition.AutomaticSeconds is null && transition.Passage is null && string.IsNullOrWhiteSpace(transition.EffectiveTriggerBlockId)) {
             errors.Add("Layer transition has no trigger block id.");
         }
 
