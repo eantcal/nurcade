@@ -258,10 +258,20 @@ The Linux build does not generate the coastal demo. Pass the path of the
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
 **Esc** to stay. At a recovery station press **Enter** to save or **Esc** to refuse.
-Use `--continue`, `--layer=`, `--hour=`, `--size=`, `--fullscreen`, `--skip-intro` or `--quality=fast`
+Use `--continue`, `--layer=`, `--hour=`, `--size=`, `--fullscreen`, `--skip-intro`, `--quality=fast` or `--language=`
 to choose how the game starts. As on Windows, `--dev` adds the **Game** and **Level** menus
 and enables **F7** and `--immortal`. It also enables **Ctrl+1-9**, which jumps to a level. `--screenshot=file.bmp` saves one image and quits, and `--after=seconds` lets the
 game run before it. Best scores and the saved game are kept in `~/.local/share/nurcade`.
+
+### Language
+
+The game is in English and Italian. Choose with **View → Language**; the texts change at once and the
+player remembers the choice. The first time it follows the language of the system.
+`--language=en` or `--language=it` chooses for one session only. The voices, the signs in the levels and the editor are in English.
+
+The texts of the engine are in `src/engine/ItalianTexts.cpp`. A world keeps its own in
+`languages/it.json`, beside the world file: a JSON object from each English text to its translation.
+A text without a translation stays in English.
 
 ### OpenGL renderer
 

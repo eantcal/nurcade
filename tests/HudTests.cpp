@@ -27,9 +27,9 @@ public:
     void ellipse(const HudRect&, std::optional<HudColor>, HudPen) override { ++ellipses; }
     void polygon(const std::vector<HudPoint>&, std::optional<HudColor>, HudPen) override {}
     void line(const std::vector<HudPoint>&, HudPen) override {}
-    int textWidth(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 7; }
-    void text(int, int, const std::string& text, HudColor, HudFont) override { texts.push_back(text); }
-    void textIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
+    int measure(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 7; }
+    void write(int, int, const std::string& text, HudColor, HudFont) override { texts.push_back(text); }
+    void writeIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
     {
         inside(area);
         texts.push_back(text);
@@ -97,6 +97,19 @@ struct HudTests : ::testing::Test {
 };
 
 } // namespace
+
+TEST_F(HudTests, ShowsTheLanguageOfThePlayer)
+{
+    setLanguage(Language::Italian);
+    draw();
+    const auto lines = wrapText(canvas, "Take the lift to Church. Watch for guards.", 1000, HudFont::Small);
+    setLanguage(Language::English);
+    for (const auto* text : { "Trova la chiave blu", "ORA 08:30", "VITE 3" }) {
+        EXPECT_TRUE(canvas.shows(text)) << text;
+    }
+    ASSERT_EQ(lines.size(), 1u);
+    EXPECT_EQ(lines.front(), "Prendi l'ascensore per: Church. Attento alle guardie.");
+}
 
 TEST_F(HudTests, ShowsTheStateOfThePlayer)
 {

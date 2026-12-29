@@ -66,6 +66,8 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/MenuBar.cpp
     src/engine/Mission.cpp
     src/engine/Portals.cpp
+    src/engine/ItalianTexts.cpp
+    src/engine/Language.cpp
     src/engine/MissionPanel.cpp
     src/engine/PauseMenu.cpp
     src/engine/SavedGame.cpp
@@ -120,6 +122,8 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/MapHologram.h
     src/engine/MenuBar.h
     src/engine/Mission.h
+    src/engine/ItalianTexts.h
+    src/engine/Language.h
     src/engine/MissionPanel.h
     src/engine/PauseMenu.h
     src/engine/SavedGame.h
@@ -434,7 +438,7 @@ if(NURCADE_TTS_MODEL_DIR)
 endif()
 
 if(MSVC)
-    target_compile_options(nuRCADEEngine PRIVATE /W3)
+    target_compile_options(nuRCADEEngine PRIVATE /W3 /utf-8)
     target_compile_options(nuRCADEWinSupport PRIVATE /W3)
     target_compile_options(nuRCADEPlayer PRIVATE /W3)
     target_link_options(nuRCADEPlayer PRIVATE /SUBSYSTEM:WINDOWS)
@@ -490,7 +494,14 @@ if(NURCADE_PWSH)
             ${NURCADE_COASTAL_FIXTURES}
         COMMENT "Generating the coastal demo world and rooftop intro"
         VERBATIM)
-    add_custom_target(nuRCADECoastalDemo DEPENDS ${NURCADE_STORY_WORLDS})
+    # The translations change more often than the worlds, which take minutes to generate.
+    add_custom_target(nuRCADECoastalDemo
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${NURCADE_COASTAL_DIR}/languages"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/languages/it.json"
+            "${NURCADE_COASTAL_DIR}/languages/it.json"
+        DEPENDS ${NURCADE_STORY_WORLDS}
+        VERBATIM)
     add_dependencies(nuRCADEPlayer nuRCADECoastalDemo)
     set_target_properties(nuRCADECoastalDemo PROPERTIES FOLDER "Packaging")
 else()

@@ -31,8 +31,9 @@ HudRect openPanel(HudCanvas& canvas, const HudRect& viewport, int width, int hei
 
 } // namespace
 
-std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font)
+std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& text, int width, HudFont font)
 {
+    const auto paragraph = translated(text);
     std::vector<std::string> lines;
     std::string line;
     std::size_t start = 0;
@@ -58,7 +59,7 @@ void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan&
     if (viewport.width() < 240 || viewport.height() < 180) {
         return;
     }
-    const auto width = std::min(640, viewport.width() - 32);
+    const auto width = std::min(720, viewport.width() - 32);
     std::vector<std::string> lines;
     for (const auto& paragraph : plan.briefing) {
         const auto wrapped = wrapText(canvas, paragraph, width - 2 * kMargin, HudFont::Small);

@@ -19,6 +19,7 @@ add_executable(nuRCADETests
     tests/FrameBufferTests.cpp
     tests/HudTests.cpp
     tests/InstrumentsTests.cpp
+    tests/LanguageTests.cpp
     tests/MenuBarTests.cpp
     tests/LiftTests.cpp
     tests/MapCellTests.cpp

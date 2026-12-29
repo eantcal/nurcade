@@ -6,6 +6,7 @@
 #include "AboutText.h"
 #include "FrameBuffer.h"
 #include "Game.h"
+#include "Language.h"
 #include "MenuBar.h"
 #include "OpenGLRenderer.h"
 #include "PauseMenu.h"
@@ -43,6 +44,7 @@ struct Options {
     std::string layer;
     std::string screenshot;
     std::optional<double> hour;
+    std::optional<Language> language; // Otherwise the one chosen before, or the one of the system.
     int width = 1280;
     int height = 720;
     bool fast = false;
@@ -85,6 +87,12 @@ Options parseOptions(int argc, char* argv[])
         else if (argument == "--skip-intro") {
             options.intro = false;
         }
+        else if (const auto code = value("--language=")) {
+            options.language = languageFromCode(*code);
+            if (!options.language) {
+                throw std::invalid_argument("Use --language=en or --language=it.");
+            }
+        }
         else if (argument == "--continue") {
             options.resume = true;
         }
@@ -115,6 +123,7 @@ Options parseOptions(int argc, char* argv[])
             throw std::invalid_argument("Unknown option " + std::string(argument)
                 + "\nUsage: nuRCADEPlayer [world.json | --continue] [--layer=id] [--hour=8.5] [--size=1280x720]"
                   " [--fullscreen] [--dev [--immortal]] [--skip-intro] [--quality=fast]"
+                  " [--language=en|it]"
                   " [--screenshot=file.bmp [--after=seconds]]");
         }
         else {
@@ -122,6 +131,20 @@ Options parseOptions(int argc, char* argv[])
         }
     }
     return options;
+}
+
+// Of the desktop, such as "it".
+std::string systemLocale()
+{
+    int count = 0;
+    const std::unique_ptr<SDL_Locale*, decltype(&SDL_free)> locales(SDL_GetPreferredLocales(&count), &SDL_free);
+    return locales && count > 0 ? locales.get()[0]->language : std::string();
+}
+
+void chooseLanguage(Language choice)
+{
+    setLanguage(choice);
+    writeLanguage(playerDataFile({}), choice);
 }
 
 const FrameBuffer& draw(OpenGLRenderer& renderer, Game& game, int width, int height)
@@ -552,6 +575,11 @@ Menu PlayerApp::viewMenu()
     }
     menu.items.push_back({ "Fit to screen", "", [this] { m_window.maximize(); },
         windowed && m_window.maximized(), windowed });
+    menu.items.emplace_back();
+    // Each one in its own language, so that everybody finds theirs.
+    for (const auto& [choice, name] : { std::pair{ Language::English, "English" }, std::pair{ Language::Italian, "Italiano" } }) {
+        menu.items.push_back({ name, "", [choice] { chooseLanguage(choice); }, language() == choice });
+    }
     return menu;
 }
 
@@ -869,6 +897,7 @@ int main(int argc, char* argv[])
             options.world = saved->findWorld({}).string();
         }
         checkSdl(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
+        setLanguage(options.language.value_or(readLanguage(playerDataFile({}), systemLocale())));
         std::cout << "Loading " << options.world << "..." << std::endl;
         SdlAudio audio;
         auto session = std::make_unique<Session>(options.world, audio,

@@ -47,6 +47,8 @@
 #define ID_FILE_PAUSE                   32826
 #define ID_FILE_SAVE_GAME               32827
 #define ID_FILE_LOAD_GAME               32828
+#define ID_VIEW_LANGUAGE_ENGLISH        32829
+#define ID_VIEW_LANGUAGE_ITALIAN        32830
 #define ID_DEV_LEVEL_FIRST              32900
 #define ID_DEV_LEVEL_LAST               32999
 #define IDC_ABOUT_TEXT                  1000
@@ -57,7 +59,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        133
-#define _APS_NEXT_COMMAND_VALUE         32829
+#define _APS_NEXT_COMMAND_VALUE         32831
 #define _APS_NEXT_CONTROL_VALUE         1001
 #define _APS_NEXT_SYMED_VALUE           110
 #endif

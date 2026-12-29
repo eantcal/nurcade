@@ -64,10 +64,10 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
         }
         const auto middle = (area.left + area.right) / 2;
         const bool saved = std::filesystem::exists(savedGameFile());
-        const auto half = saved ? 320 : 170;
-        const HudRect hint{ middle - half, area.bottom - 40, middle + half, area.bottom - 12 };
-        drawHudLabel(m_canvas, hint, std::string(game.intro().title()) + "  |  Enter to skip"
-            + (saved ? "  |  P, then L: load the saved game" : ""), hudRgb(240, 244, 249));
+        const auto text = std::string(game.intro().title()) + "  |  Enter to skip"
+            + (saved ? "  |  P, then L: load the saved game" : "");
+        const auto half = std::min(area.width(), m_canvas.textWidth(text, HudFont::Small) + 16) / 2;
+        drawHudLabel(m_canvas, { middle - half, area.bottom - 40, middle + half, area.bottom - 12 }, text, hudRgb(240, 244, 249));
         return;
     }
     if (game.briefing()) {
@@ -201,19 +201,23 @@ HudPoint PlayerWindow::pointOf(SDL_Event mouse) const
 void PlayerWindow::tell(const std::string& title, const std::string& text, bool error) const
 {
     if (!SDL_ShowSimpleMessageBox(error ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_INFORMATION,
-            title.c_str(), text.c_str(), handle())) {
-        (error ? std::cerr : std::cout) << title << '\n' << text << std::endl;
+            translated(title).c_str(), translated(text).c_str(), handle())) {
+        (error ? std::cerr : std::cout) << translated(title) << '\n' << translated(text) << std::endl;
     }
 }
 
 bool PlayerWindow::confirmExit() const
 {
-    constexpr SDL_MessageBoxButtonData buttons[]{
-        { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep playing" },
-        { 0, 1, "Exit" }
+    const auto keep = translated("Keep playing");
+    const auto leave = translated("Exit");
+    const auto title = translated("Confirm exit");
+    const auto text = translated("Exit the game?\nUnsaved progress will be lost.");
+    const SDL_MessageBoxButtonData buttons[]{
+        { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, keep.c_str() },
+        { 0, 1, leave.c_str() }
     };
-    const SDL_MessageBoxData question{ SDL_MESSAGEBOX_INFORMATION, handle(), "Confirm exit",
-        "Exit the game?\nUnsaved progress will be lost.", 2, buttons, nullptr };
+    const SDL_MessageBoxData question{ SDL_MESSAGEBOX_INFORMATION, handle(), title.c_str(),
+        text.c_str(), 2, buttons, nullptr };
     int choice = 0;
     return !SDL_ShowMessageBox(&question, &choice) || choice == 1;
 }

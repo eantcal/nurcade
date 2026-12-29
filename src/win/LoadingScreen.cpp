@@ -3,6 +3,9 @@
 
 #include "LoadingScreen.h"
 
+#include "Language.h"
+#include "WideText.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -44,7 +47,7 @@ void centeredText(HDC dc, int width, int top, int height, int weight, COLORREF c
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, color);
     RECT area{ 0, top, width, top + height * 3 / 2 };
-    DrawTextA(dc, text.c_str(), -1, &area, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, wideText(text).c_str(), -1, &area, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, previous);
 }
 
@@ -75,7 +78,7 @@ void LoadingScreen::report(double fraction, const std::string& stage)
     {
         const std::scoped_lock lock(m_mutex);
         m_fraction = std::clamp(fraction, m_fraction, 1.0); // Never goes back.
-        m_stage = stage;
+        m_stage = translated(stage);
     }
     // Windows whitens a window that does not look at its messages for five seconds.
     MSG message;

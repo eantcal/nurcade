@@ -3,6 +3,7 @@
 
 #include "SceneAssets.h"
 
+#include "Language.h"
 #include "Companion.h"
 #include "Guide.h"
 #include "SpriteLooks.h"
@@ -125,6 +126,7 @@ LoadedScene SceneAssets::load(const std::string& layerId,
     if (!loaded.success) {
         fail("Cannot load the scene.", loaded.errors);
     }
+    loadWorldTexts(m_directory);
     const auto& scene = loaded.scene;
     result.layer = scene.activeLayerId;
 

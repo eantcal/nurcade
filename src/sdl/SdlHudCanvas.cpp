@@ -49,6 +49,27 @@ std::string findFontFile(HudFont font)
     return {};
 }
 
+// A character in UTF-8 is one byte or a first byte with some of these.
+bool isContinuation(char byte) noexcept
+{
+    return (static_cast<unsigned char>(byte) & 0xc0) == 0x80;
+}
+
+std::u32string characters(const std::string& text)
+{
+    std::u32string result;
+    for (const auto letter : text) {
+        const auto byte = static_cast<unsigned char>(letter);
+        if (isContinuation(letter) && !result.empty()) {
+            result.back() = result.back() << 6 | (byte & 0x3f);
+        }
+        else {
+            result.push_back(byte < 0xc0 ? byte : byte < 0xe0 ? byte & 0x1f : byte < 0xf0 ? byte & 0x0f : byte & 0x07);
+        }
+    }
+    return result;
+}
+
 std::vector<SDL_FPoint> ellipseCorners(const HudRect& area, float inset)
 {
     constexpr int count = 24;
@@ -93,7 +114,7 @@ SdlHudCanvas::Font SdlHudCanvas::loadFont(HudFont font) const
         return result;
     }
     const bool complete = stbtt_PackFontRange(&context, data, 0, STBTT_POINT_SIZE(size),
-        kFirstGlyph, static_cast<int>(packed.size()), packed.data());
+        static_cast<int>(kFirstGlyph), static_cast<int>(packed.size()), packed.data());
     stbtt_PackEnd(&context);
 
     std::vector<std::uint32_t> pixels(coverage.size());
@@ -125,10 +146,10 @@ SdlHudCanvas::Font SdlHudCanvas::loadFont(HudFont font) const
     return result;
 }
 
-const SdlHudCanvas::Glyph& SdlHudCanvas::glyph(const Font& font, char character) noexcept
+const SdlHudCanvas::Glyph& SdlHudCanvas::glyph(const Font& font, char32_t character) noexcept
 {
     const bool known = character >= kFirstGlyph && character <= kLastGlyph;
-    return font.glyphs[static_cast<std::size_t>((known ? character : '?') - kFirstGlyph)];
+    return font.glyphs[static_cast<std::size_t>((known ? character : U'?') - kFirstGlyph)];
 }
 
 void SdlHudCanvas::setColor(HudColor color)
@@ -219,20 +240,20 @@ void SdlHudCanvas::line(const std::vector<HudPoint>& points, HudPen pen)
     }
 }
 
-int SdlHudCanvas::textWidth(const std::string& text, HudFont font)
+int SdlHudCanvas::measure(const std::string& text, HudFont font)
 {
     const auto& used = fontFor(font);
     if (!used.atlas) {
         return static_cast<int>(text.size()) * used.height;
     }
     float width = 0.0f;
-    for (const auto character : text) {
+    for (const auto character : characters(text)) {
         width += glyph(used, character).advance;
     }
     return static_cast<int>(std::ceil(width));
 }
 
-void SdlHudCanvas::text(int x, int y, const std::string& text, HudColor color, HudFont font)
+void SdlHudCanvas::write(int x, int y, const std::string& text, HudColor color, HudFont font)
 {
     const auto& used = fontFor(font);
     if (!used.atlas) {
@@ -245,7 +266,7 @@ void SdlHudCanvas::text(int x, int y, const std::string& text, HudColor color, H
     }
     SDL_SetTextureColorMod(used.atlas.get(), color >> 16 & 0xff, color >> 8 & 0xff, color & 0xff);
     auto pen = static_cast<float>(x);
-    for (const auto character : text) {
+    for (const auto character : characters(text)) {
         const auto& drawn = glyph(used, character);
         const SDL_FRect target{ pen + drawn.left, static_cast<float>(y) + drawn.top, drawn.source.w, drawn.source.h };
         SDL_RenderTexture(m_renderer, used.atlas.get(), &drawn.source, &target);
@@ -253,16 +274,19 @@ void SdlHudCanvas::text(int x, int y, const std::string& text, HudColor color, H
     }
 }
 
-void SdlHudCanvas::textIn(const HudRect& area, const std::string& text, HudColor color, HudFont font)
+void SdlHudCanvas::writeIn(const HudRect& area, const std::string& text, HudColor color, HudFont font)
 {
     auto shown = text;
-    while (!shown.empty() && textWidth(shown == text ? text : shown + "...", font) > area.width()) {
+    while (!shown.empty() && measure(shown == text ? text : shown + "...", font) > area.width()) {
+        while (isContinuation(shown.back())) {
+            shown.pop_back();
+        }
         shown.pop_back();
     }
     if (shown != text) {
         shown += "...";
     }
-    this->text(area.left, area.top + (area.height() - fontFor(font).height) / 2, shown, color, font);
+    write(area.left, area.top + (area.height() - fontFor(font).height) / 2, shown, color, font);
 }
 
 void SdlHudCanvas::drawImage(const Texture& image, const HudRect& area, bool blend)

@@ -333,6 +333,13 @@ The school has no lifts. A `Passage` of `Lifts` is a corridor that two levels sh
 
 **HUD.** [`Hud.cpp`](../../src/engine/Hud.cpp) decides what appears and where. It draws through `HudCanvas`, so both players show the same overlays. The HUD is drawn after the 3D image, at the resolution of the window. The classic side panel of the Windows player in a window is still drawn in `nuRCADE.cpp`.
 
+**Language.** Everything inside the game is in English: messages, saved games and what the voices read.
+[`translated()`](../../src/engine/Language.h) replaces a text only when it is shown, so the language can change at any
+moment. `HudCanvas` calls it for everything it draws; native menus and dialogs call it on their own. It looks for the whole
+text, then for its sentences, then for patterns such as `Find the {} key`. The engine texts are in
+[`ItalianTexts.cpp`](../../src/engine/ItalianTexts.cpp), those of a world in its `languages/it.json`. The tests fail when
+a text of the story has no translation.
+
 **Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.
 
 **Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.

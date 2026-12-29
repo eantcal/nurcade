@@ -22,9 +22,9 @@ public:
     void ellipse(const HudRect& area, std::optional<HudColor> fill, HudPen pen) override;
     void polygon(const std::vector<HudPoint>& corners, std::optional<HudColor> fill, HudPen pen) override;
     void line(const std::vector<HudPoint>& points, HudPen pen) override;
-    int textWidth(const std::string& text, HudFont font) override;
-    void text(int x, int y, const std::string& text, HudColor color, HudFont font) override;
-    void textIn(const HudRect& area, const std::string& text, HudColor color, HudFont font) override;
+    int measure(const std::string& text, HudFont font) override;
+    void write(int x, int y, const std::string& text, HudColor color, HudFont font) override;
+    void writeIn(const HudRect& area, const std::string& text, HudColor color, HudFont font) override;
     void picture(const Texture& image, const HudRect& area) override;
     void icon(const Texture& image, const HudRect& area, HudColor background) override;
     void beginClip(const HudRect& area) override;
@@ -36,8 +36,8 @@ private:
     };
     using TextureHandle = std::unique_ptr<SDL_Texture, DestroyTexture>;
 
-    static constexpr char kFirstGlyph = ' ';
-    static constexpr char kLastGlyph = '~';
+    static constexpr char32_t kFirstGlyph = ' ';
+    static constexpr char32_t kLastGlyph = 0xff; // The letters of western Europe.
     struct Glyph {
         SDL_FRect source{};
         float left = 0.0f; // From the pen and the top of the line.
@@ -52,7 +52,7 @@ private:
 
     Font loadFont(HudFont font) const;
     const Font& fontFor(HudFont font) const noexcept { return m_fonts[static_cast<std::size_t>(font)]; }
-    static const Glyph& glyph(const Font& font, char character) noexcept;
+    static const Glyph& glyph(const Font& font, char32_t character) noexcept;
     void setColor(HudColor color);
     void fillShape(const std::vector<SDL_FPoint>& corners, HudColor color);
     void drawImage(const Texture& image, const HudRect& area, bool blend);

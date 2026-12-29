@@ -94,6 +94,11 @@ BEGIN
             MENUITEM SEPARATOR
             MENUITEM "&Fit to screen",           ID_VIEW_PROJECTION_FIT_SCREEN
         END
+        POPUP "&Language"
+        BEGIN
+            MENUITEM "&English",                 ID_VIEW_LANGUAGE_ENGLISH, CHECKED
+            MENUITEM "&Italiano",                ID_VIEW_LANGUAGE_ITALIAN
+        END
     END
     POPUP "&Game"
     BEGIN

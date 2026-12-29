@@ -74,6 +74,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Lifts.h"
 #include "LoadingScreen.h"
 #include "Mission.h"
+#include "Language.h"
+#include "WideText.h"
 #include "MissionPanel.h"
 #include "MissionSummary.h"
 #include "PauseMenu.h"
@@ -342,6 +344,12 @@ namespace {
 		return (std::min)(maxValue, (std::max)(minValue, value));
 	}
 
+	// In the language of the player.
+	int showMessage(HWND window, const std::string& text, const std::string& title, UINT type)
+	{
+		return MessageBoxW(window, wideText(translated(text)).c_str(), wideText(translated(title)).c_str(), type);
+	}
+
 	enum class SpeechSource { Event, Guide, Captive, Test };
 	void pushEventMessage(const std::string& text, SpeechSource source = SpeechSource::Event)
 	{
@@ -357,7 +365,7 @@ namespace {
 			std::string error;
 			if (!g_textToSpeechPlayer.speak(text, source == SpeechSource::Captive ? Voice::Captive : Voice::Guide, &error)
 				&& !g_textToSpeechWarningShown) {
-				MessageBox(
+				showMessage(
 					g_hWnd,
 					("Could not read event message with text-to-speech:\n" + error).c_str(),
 					g_szAppTitle,
@@ -562,6 +570,36 @@ namespace {
 		}
 	}
 
+	void configureDeveloperMenus();
+	void translateMenu(HMENU menu);
+	void updateBackgroundMusicMenu();
+
+	// Starts again from the English menus of the program.
+	void rebuildMenus()
+	{
+		const auto menu = LoadMenu(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDC_NURCADE));
+		if (!menu) {
+			return;
+		}
+		translateMenu(menu);
+		CheckMenuRadioItem(menu, ID_VIEW_LANGUAGE_ENGLISH, ID_VIEW_LANGUAGE_ITALIAN,
+			language() == Language::Italian ? ID_VIEW_LANGUAGE_ITALIAN : ID_VIEW_LANGUAGE_ENGLISH, MF_BYCOMMAND);
+		const auto previous = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd);
+		if (g_fullscreen) {
+			g_windowedMenu = menu;
+		}
+		else {
+			SetMenu(g_hWnd, menu);
+		}
+		// The list of levels belongs to the old menu.
+		g_developerLayerMenu = nullptr;
+		g_developerLayerMenuIds.clear();
+		DestroyMenu(previous);
+		configureDeveloperMenus();
+		updateBackgroundMusicMenu();
+		updateRendererMenuAndTitle();
+	}
+
 	struct CommandLineOptions {
 		std::string projectPath;
 		RendererBackend renderer = RendererBackend::OpenGL;
@@ -573,6 +611,7 @@ namespace {
 		bool developerMode = false;
 		bool startWindowed = false;
 		bool resume = false; // The saved game.
+		std::optional<Language> language; // Otherwise the one chosen before, or the one of Windows.
 	};
 
 	CommandLineOptions parseCommandLineOptions(LPSTR lpCmdLine)
@@ -604,6 +643,11 @@ namespace {
 
 			if (trimmed == "--windowed") {
 				options.startWindowed = true;
+				continue;
+			}
+
+			if (trimmed.starts_with("--language=")) {
+				options.language = languageFromCode(trimmed.substr(11));
 				continue;
 			}
 
@@ -876,6 +920,34 @@ namespace {
 		}
 	}
 
+	// A translation has no mnemonic of its own, so Windows uses the first letter. The shortcut after the tab stays.
+	std::string menuText(const std::string& english)
+	{
+		const auto tab = (std::min)(english.find('\t'), english.size());
+		auto name = english.substr(0, tab);
+		replaceAllInPlace(name, "&", "");
+		const auto shown = translated(name);
+		return shown == name ? english : shown + english.substr(tab);
+	}
+
+	void translateMenu(HMENU menu)
+	{
+		const auto count = GetMenuItemCount(menu);
+		for (int index = 0; index < count; ++index) {
+			char text[128]{};
+			MENUITEMINFOA item{ .cbSize = sizeof(MENUITEMINFOA), .fMask = MIIM_STRING | MIIM_FTYPE,
+				.dwTypeData = text, .cch = sizeof(text) };
+			if (GetMenuItemInfoA(menu, index, TRUE, &item) && !(item.fType & MFT_SEPARATOR)) {
+				auto shown = wideText(menuText(text));
+				MENUITEMINFOW translation{ .cbSize = sizeof(MENUITEMINFOW), .fMask = MIIM_STRING, .dwTypeData = shown.data() };
+				SetMenuItemInfoW(menu, index, TRUE, &translation);
+			}
+			if (const auto submenu = GetSubMenu(menu, index)) {
+				translateMenu(submenu);
+			}
+		}
+	}
+
 	void updateBackgroundMusicMenu()
 	{
 		if (!g_hWnd) {
@@ -909,9 +981,9 @@ namespace {
 			ID_GAME_IMMORTAL,
 			MF_BYCOMMAND | (g_playerLife.immortal ? MF_CHECKED : MF_UNCHECKED));
 
-		const auto volumeText =
-			"Volume &up\tF11 (" + std::to_string(g_backgroundMusicVolumePercent) + "%)";
-		ModifyMenuA(
+		const auto volumeText = wideText(menuText("Volume &up\tF11")
+			+ " (" + std::to_string(g_backgroundMusicVolumePercent) + "%)");
+		ModifyMenuW(
 			menu,
 			ID_AUDIO_VOLUME_UP,
 			MF_BYCOMMAND | MF_STRING,
@@ -995,25 +1067,25 @@ namespace {
 						break;
 					}
 
-					auto label = displayName.empty()
+					auto label = translated(displayName.empty()
 						? std::string("Uncharted destination")
-						: displayName;
+						: displayName);
 					replaceAllInPlace(label, "&", "&&");
 					const auto commandId = ID_DEV_LEVEL_FIRST
 						+ static_cast<UINT>(g_developerLayerMenuIds.size());
-					AppendMenuA(
+					AppendMenuW(
 						g_developerLayerMenu,
 						MF_STRING,
 						commandId,
-						label.c_str());
+						wideText(label).c_str());
 					g_developerLayerMenuIds.push_back(layerId);
 				}
 
-				AppendMenuA(
+				AppendMenuW(
 					menu,
 					MF_POPUP,
 					reinterpret_cast<UINT_PTR>(g_developerLayerMenu),
-					"&Level");
+					wideText(menuText("&Level")).c_str());
 				for (size_t index = 0; index < g_developerLayerMenuIds.size(); ++index) {
 					if (g_developerLayerMenuIds[index] == g_activeLayerId) {
 						CheckMenuRadioItem(
@@ -1048,7 +1120,7 @@ namespace {
 				g_backgroundMusicVolumePercent,
 				&error)
 				&& !g_backgroundMusicWarningShown) {
-				MessageBox(
+				showMessage(
 					g_hWnd,
 					("Could not set background music volume:\n" + error).c_str(),
 					g_szAppTitle,
@@ -1066,7 +1138,7 @@ namespace {
 			&error)) {
 			g_backgroundMusicPlayer.stop();
 			if (!g_backgroundMusicWarningShown) {
-				MessageBox(
+				showMessage(
 					g_hWnd,
 					("Could not play background music:\n" + error).c_str(),
 					g_szAppTitle,
@@ -1135,7 +1207,7 @@ namespace {
 			block->door.openSoundVolumePercent,
 			&error)
 			&& !g_soundEffectWarningShown) {
-			MessageBox(
+			showMessage(
 				g_hWnd,
 				("Could not play sound effect:\n" + error).c_str(),
 				g_szAppTitle,
@@ -1154,7 +1226,7 @@ namespace {
 		std::string error;
 		if (!SoundEffectPlayer::playOnce(path, volumePercent, &error, stop)
 			&& !g_soundEffectWarningShown) {
-			MessageBox(
+			showMessage(
 				g_hWnd,
 				("Could not play sound effect:\n" + error).c_str(),
 				g_szAppTitle,
@@ -1212,7 +1284,7 @@ namespace {
 		std::string error;
 		if (!SoundEffectPlayer::playOnce(file, 100, &error)
 			&& !g_soundEffectWarningShown) {
-			MessageBox(
+			showMessage(
 				g_hWnd,
 				("Could not play weapon sound effect:\n" + error).c_str(),
 				g_szAppTitle,
@@ -1505,6 +1577,19 @@ namespace {
 		return directory;
 	}
 
+	void chooseLanguage(Language choice)
+	{
+		setLanguage(choice);
+		writeLanguage(settingsDirectory(), choice);
+		rebuildMenus();
+	}
+
+	Language startLanguage(const std::optional<Language>& asked)
+	{
+		const bool italian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ITALIAN;
+		return asked ? *asked : readLanguage(settingsDirectory(), italian ? "it" : "en");
+	}
+
 	std::filesystem::path savedGameFile()
 	{
 		return settingsDirectory() / "savegame.json";
@@ -1670,11 +1755,12 @@ namespace {
 		int x,
 		int y,
 		const std::string& text,
-		COLORREF color) noexcept
+		COLORREF color)
 	{
 		SetBkMode(hdc, TRANSPARENT);
 		SetTextColor(hdc, color);
-		TextOutA(hdc, x, y, text.c_str(), static_cast<int>(text.size()));
+		const auto shown = wideText(translated(text));
+		TextOutW(hdc, x, y, shown.c_str(), static_cast<int>(shown.size()));
 	}
 
 	std::string formatDouble(double value, int decimals)
@@ -1941,9 +2027,9 @@ namespace {
 			SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
 			RECT hint{ videoPosX + 16, videoPosY + renderHeight - 36,
 				videoPosX + renderWidth - 16, videoPosY + renderHeight };
-			const auto text = std::string("  ") + g_landingIntro->title() + "  |  Enter to skip  "
-				+ (std::filesystem::exists(savedGameFile()) ? "|  P, then L: load the saved game  " : "");
-			DrawTextA(hdc, text.c_str(), -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+			const auto text = std::string(g_landingIntro->title()) + "  |  Enter to skip"
+				+ (std::filesystem::exists(savedGameFile()) ? "  |  P, then L: load the saved game" : "");
+			DrawTextW(hdc, wideText("  " + translated(text) + "  ").c_str(), -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
 			if (state) {
 				RestoreDC(hdc, state);
 			}
@@ -2003,7 +2089,7 @@ namespace {
 		if (g_fullscreen && GetTickCount64() < g_fullscreenHelpUntil) {
 			const auto center = (viewport.left + viewport.right) / 2;
 			GdiHudCanvas canvas(hdc);
-			drawHudLabel(canvas, { center - 94, viewport.top + 10, center + 94, viewport.top + 38 },
+			drawHudLabel(canvas, { center - 94, viewport.top + 10, center + 110, viewport.top + 38 },
 				"Esc returns to window", hudRgb(245, 245, 245));
 		}
 		if (panoramic) {
@@ -2462,7 +2548,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	const bool worldIsJson = endsWithIgnoreCase(worldPath, ".world.json")
 		|| endsWithIgnoreCase(worldPath, ".json");
 	if (!worldIsJson) {
-		MessageBox(
+		showMessage(
 			g_hWnd,
 			("Unsupported world format:\n" + worldPath
 				+ "\nOnly JSON world files are supported.").c_str(),
@@ -2480,12 +2566,12 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			message += error;
 		}
 
-		MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
 
 	if (loadResult.version == 3 && !g_openGLRenderer) {
-		MessageBoxA(g_hWnd, "Version 3 worlds require OpenGL.", g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(g_hWnd, "Version 3 worlds require OpenGL.", g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
 
@@ -2618,7 +2704,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			.loadTexture = loadTextureFromPath,
 			.reportProgress = [](double fraction) { reportLoading(0.8 + 0.12 * fraction, "Loading characters and objects"); },
 			.reportError = [](const std::string& message) {
-				MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+				showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 			}
 		}, *worldMap);
 
@@ -2639,7 +2725,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			.directory = projectDir,
 			.loadTexture = loadTextureFromFile,
 			.reportError = [](const std::string& message) {
-				MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONWARNING);
+				showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONWARNING);
 			}
 		});
 	}
@@ -2730,7 +2816,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	std::ifstream projectInput(projectPath, std::ios::binary);
 	assets.project = nlohmann::json::parse(projectInput, nullptr, false);
 	if (assets.project.is_discarded()) {
-		MessageBoxA(g_hWnd, ("Cannot read project JSON: " + projectPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(g_hWnd, ("Cannot read project JSON: " + projectPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
 	auto sceneResult = sceneLoader.loadFromDocument(
@@ -2743,7 +2829,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 			message += error;
 		}
 
-		MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
 
@@ -2764,13 +2850,13 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		std::ifstream worldInput(worldPath, std::ios::binary);
 		assets.externalWorld = nlohmann::json::parse(worldInput, nullptr, false);
 		if (!assets.externalWorld.is_object()) {
-			MessageBoxA(g_hWnd, ("Cannot read world JSON: " + worldPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+			showMessage(g_hWnd, ("Cannot read world JSON: " + worldPath).c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 			return false;
 		}
 	}
 	const auto& worldDocument = assets.world();
 	if (!g_openGLRenderer && worldDocument.contains("version") && worldDocument["version"] == 3) {
-		MessageBoxA(g_hWnd, "Version 3 worlds require OpenGL. Select OpenGL and open the world again.",
+		showMessage(g_hWnd, "Version 3 worlds require OpenGL. Select OpenGL and open the world again.",
 			g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
@@ -2803,7 +2889,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 				message += error;
 			}
 
-			MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+			showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 			return false;
 		}
 	}
@@ -2848,6 +2934,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	g_currentProjectPath = projectPath;
 	g_currentWorldPath = worldPath;
 	g_currentWorldDir = worldDir;
+	loadWorldTexts(worldDir);
 	g_currentProjectDir = projectDir;
 	if (g_resuming) {
 		resumeSavedGame(*g_resuming);
@@ -3045,7 +3132,8 @@ bool OpenProjectFromMenu(HWND hWnd)
 	openFile.lpstrFile = fileName;
 	openFile.nMaxFile = MAX_PATH;
 	openFile.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-	openFile.lpstrTitle = "Open nuRCADE Project or World";
+	const auto title = translated("Open nuRCADE Project or World");
+	openFile.lpstrTitle = title.c_str();
 
 	if (!GetOpenFileName(&openFile)) {
 		return false;
@@ -3201,10 +3289,11 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	MSG msg = { 0 };
 	const auto options = parseCommandLineOptions(lpCmdLine);
 	if (!options.rendererError.empty()) {
-		MessageBoxA(nullptr, options.rendererError.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(nullptr, options.rendererError.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return 1;
 	}
 	g_developerMode = options.developerMode;
+	setLanguage(startLanguage(options.language));
 
 	if (InitInstance(hInstance, nCmdShow, !options.startWindowed) != S_OK) {
 		return FALSE;
@@ -3220,7 +3309,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		}
 		catch (const std::exception& error) {
 			g_loadingScreen.reset();
-			MessageBoxA(g_hWnd, error.what(), "nuRCADE OpenGL startup failed", MB_OK | MB_ICONERROR);
+			showMessage(g_hWnd, error.what(), "nuRCADE OpenGL startup failed", MB_OK | MB_ICONERROR);
 			DestroyWindow(g_hWnd);
 			return 1;
 		}
@@ -3233,8 +3322,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	g_backgroundMusicEnabled = options.backgroundMusicEnabled;
 	g_soundEffectsEnabled = options.soundEffectsEnabled;
 	g_playerLife.immortal = g_developerMode && options.playerImmortal;
-	configureDeveloperMenus();
-	updateBackgroundMusicMenu();
+	rebuildMenus();
 
 	const auto resumed = options.resume && loadSavedGame();
 	const auto loaded = resumed || (options.projectPath.empty()
@@ -3320,7 +3408,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 				Render3DEnvironment();
 			}
 			catch (const std::exception& error) {
-				MessageBoxA(g_hWnd, error.what(), "nuRCADE renderer failed", MB_OK | MB_ICONERROR);
+				showMessage(g_hWnd, error.what(), "nuRCADE renderer failed", MB_OK | MB_ICONERROR);
 				DestroyWindow(g_hWnd);
 				return 1;
 			}
@@ -3380,7 +3468,7 @@ bool SwitchToActiveLayer(
 			message += error;
 		}
 
-		MessageBox(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return false;
 	}
 
@@ -3792,7 +3880,7 @@ static const FrameBuffer& renderActiveFrame(const RenderSceneView& scene, int wi
 			return frame;
 		}
 		catch (const std::exception& error) {
-			MessageBoxA(g_hWnd, error.what(), "nuRCADE renderer switch failed", MB_OK | MB_ICONERROR);
+			showMessage(g_hWnd, error.what(), "nuRCADE renderer switch failed", MB_OK | MB_ICONERROR);
 		}
 	}
 
@@ -3998,7 +4086,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				, X_RES, Y_RES, RENDER_X_RES, RENDER_Y_RES, PROJ_X_RES, PROJ_Y_RES,
 				g_projectionWindowScale, VISUAL_DEGREE
 			);
-			MessageBox(hWnd, info, g_szAppTitle, 0);
+			showMessage(hWnd, info, g_szAppTitle, 0);
 		}
 						 break;
 
@@ -4103,6 +4191,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			SetProjectionWindowScale(1.00, true);
 			break;
 
+		case ID_VIEW_LANGUAGE_ENGLISH:
+			chooseLanguage(Language::English);
+			break;
+
+		case ID_VIEW_LANGUAGE_ITALIAN:
+			chooseLanguage(Language::Italian);
+			break;
+
 		case ID_GAME_IMMORTAL:
 			TogglePlayerImmortal();
 			break;
@@ -4142,7 +4238,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_CLOSE:
-		if (MessageBoxA(
+		if (showMessage(
 			hWnd,
 			"Exit the game?\nUnsaved progress will be lost.",
 			"Confirm exit",
@@ -4429,6 +4525,7 @@ LRESULT CALLBACK About(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 			std::string text = kAboutText;
 			replaceAllInPlace(text, "\n", "\r\n");
 			SetDlgItemTextA(hDlg, IDC_ABOUT_TEXT, text.c_str());
+			SetWindowTextW(hDlg, wideText(translated("About...")).c_str());
 		}
 		return TRUE;
 
@@ -4455,7 +4552,7 @@ static void DbgTrace(HWND hWnd, LPCTSTR szError, ...)
 	//ReleaseAllObjects();
 
 	DdxDevice::getInstance().releaseObjects();
-	MessageBox(hWnd, szBuff, g_szAppTitle, MB_OK);
+	showMessage(hWnd, szBuff, g_szAppTitle, MB_OK);
 	DestroyWindow(hWnd);
 	va_end(vl);
 }

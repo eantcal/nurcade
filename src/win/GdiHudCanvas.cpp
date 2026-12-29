@@ -3,6 +3,8 @@
 
 #include "GdiHudCanvas.h"
 
+#include "WideText.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -162,27 +164,30 @@ void GdiHudCanvas::line(const std::vector<HudPoint>& points, HudPen pen)
     }
 }
 
-int GdiHudCanvas::textWidth(const std::string& text, HudFont font)
+int GdiHudCanvas::measure(const std::string& text, HudFont font)
 {
     SelectObject(m_dc, gdiFont(font));
     SIZE size{};
-    GetTextExtentPoint32A(m_dc, text.c_str(), static_cast<int>(text.size()), &size);
+    const auto wide = wideText(text);
+    GetTextExtentPoint32W(m_dc, wide.c_str(), static_cast<int>(wide.size()), &size);
     return size.cx;
 }
 
-void GdiHudCanvas::text(int x, int y, const std::string& text, HudColor color, HudFont font)
+void GdiHudCanvas::write(int x, int y, const std::string& text, HudColor color, HudFont font)
 {
     SelectObject(m_dc, gdiFont(font));
     SetTextColor(m_dc, gdiColor(color));
-    TextOutA(m_dc, x, y, text.c_str(), static_cast<int>(text.size()));
+    const auto wide = wideText(text);
+    TextOutW(m_dc, x, y, wide.c_str(), static_cast<int>(wide.size()));
 }
 
-void GdiHudCanvas::textIn(const HudRect& area, const std::string& text, HudColor color, HudFont font)
+void GdiHudCanvas::writeIn(const HudRect& area, const std::string& text, HudColor color, HudFont font)
 {
     SelectObject(m_dc, gdiFont(font));
     SetTextColor(m_dc, gdiColor(color));
     auto bounds = gdiRect(area);
-    DrawTextA(m_dc, text.c_str(), static_cast<int>(text.size()), &bounds,
+    const auto wide = wideText(text);
+    DrawTextW(m_dc, wide.c_str(), static_cast<int>(wide.size()), &bounds,
         DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 }
 

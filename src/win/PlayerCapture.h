@@ -49,7 +49,7 @@ private:
     unsigned m_recording = 0; // Number of the current or last one.
     std::atomic<unsigned> m_failedRecording = 0;
     ULONGLONG m_next = 0, m_until = 0;
-    const wchar_t* m_message = nullptr;
-    std::atomic<const wchar_t*> m_result{nullptr};
+    const char* m_message = nullptr;
+    std::atomic<const char*> m_result{nullptr};
 };
 

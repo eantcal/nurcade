@@ -1,6 +1,9 @@
 // Part of nuRCADE. Licensed under the MIT License, see COPYING.
 #define NOMINMAX
 #include "PlayerCapture.h"
+
+#include "Language.h"
+#include "WideText.h"
 #include "FrameBuffer.h"
 #include "GifWriter.h"
 #include <shlobj.h>
@@ -256,7 +259,7 @@ void PlayerCapture::run()
                 png.writePhoto(factory.Get(),job.pixels.data());
                 png.save();
                 recycle(std::move(job.pixels));
-                m_result = L"PNG saved";
+                m_result = "PNG saved";
             } else if (job.action == Action::Start) {
                 gif.emplace().open(factory.Get(),m_folder,true,job.width,job.height);
                 last = std::move(job);
@@ -269,7 +272,7 @@ void PlayerCapture::run()
                 if (last.action == Action::Stop) {
                     gif->save();
                     gif.reset();
-                    m_result = L"GIF saved";
+                    m_result = "GIF saved";
                 }
             }
         } catch (...) {
@@ -278,7 +281,7 @@ void PlayerCapture::run()
                 last = {};
                 m_failedRecording = job.recording;
             }
-            m_result = L"Capture failed";
+            m_result = "Capture failed";
         }
     }
     gif.reset();
@@ -306,7 +309,8 @@ void PlayerCapture::overlay(HDC dc, int x, int y)
     }
     if (now < m_until) {
         SetBkColor(dc,RGB(20,25,30));
-        TextOutW(dc,left,y+72,m_message,int(wcslen(m_message)));
+        const auto message = wideText(translated(m_message));
+        TextOutW(dc, left, y + 72, message.c_str(), int(message.size()));
     }
     RestoreDC(dc,state);
 }

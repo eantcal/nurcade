@@ -64,7 +64,7 @@ void MenuBar::open() noexcept
 bool MenuBar::open(char initial) noexcept
 {
     for (std::size_t menu = 0; menu < m_menus.size(); ++menu) {
-        if (!m_menus[menu].title.empty() && upper(m_menus[menu].title.front()) == upper(initial)) {
+        if (!m_menus[menu].title.empty() && upper(translated(m_menus[menu].title).front()) == upper(initial)) {
             show(menu);
             return true;
         }

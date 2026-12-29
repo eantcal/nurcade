@@ -25,9 +25,9 @@ public:
     void ellipse(const HudRect& area, std::optional<HudColor>, HudPen) override { inside(area), ++marks; }
     void polygon(const std::vector<HudPoint>&, std::optional<HudColor>, HudPen) override {}
     void line(const std::vector<HudPoint>&, HudPen) override {}
-    int textWidth(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 8; }
-    void text(int, int, const std::string&, HudColor, HudFont) override {}
-    void textIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
+    int measure(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 8; }
+    void write(int, int, const std::string&, HudColor, HudFont) override {}
+    void writeIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
     {
         inside(area);
         texts[text] = { (area.left + area.right) / 2, (area.top + area.bottom) / 2 };

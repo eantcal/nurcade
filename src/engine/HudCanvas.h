@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Language.h"
 #include "Texture.h"
 
 #include <cstdint>
@@ -50,6 +51,7 @@ struct HudPen {
 };
 
 // The drawing operations that the HUD needs. Each player implements them with its own graphics library.
+// Every text of the game passes through here, so this is where it takes the language of the player.
 class HudCanvas {
 public:
     virtual ~HudCanvas() = default;
@@ -61,10 +63,13 @@ public:
     virtual void polygon(const std::vector<HudPoint>& corners, std::optional<HudColor> fill, HudPen pen) = 0;
     virtual void line(const std::vector<HudPoint>& points, HudPen pen) = 0;
 
-    virtual int textWidth(const std::string& text, HudFont font) = 0;
-    virtual void text(int x, int y, const std::string& text, HudColor color, HudFont font) = 0;
+    int textWidth(const std::string& text, HudFont font) { return measure(translated(text), font); }
+    void text(int x, int y, const std::string& text, HudColor color, HudFont font) { write(x, y, translated(text), color, font); }
     // One line, centered from top to bottom and shortened with dots when it does not fit.
-    virtual void textIn(const HudRect& area, const std::string& text, HudColor color, HudFont font) = 0;
+    void textIn(const HudRect& area, const std::string& text, HudColor color, HudFont font)
+    {
+        writeIn(area, translated(text), color, font);
+    }
 
     virtual void picture(const Texture& image, const HudRect& area) = 0; // Ignores transparency.
     virtual void icon(const Texture& image, const HudRect& area, HudColor background) = 0;
@@ -72,7 +77,13 @@ public:
     // Limits the drawing to an area until endClip().
     virtual void beginClip(const HudRect& area) = 0;
     virtual void endClip() = 0;
+
+protected:
+    // These receive UTF-8, already in the right language.
+    virtual int measure(const std::string& text, HudFont font) = 0;
+    virtual void write(int x, int y, const std::string& text, HudColor color, HudFont font) = 0;
+    virtual void writeIn(const HudRect& area, const std::string& text, HudColor color, HudFont font) = 0;
 };
 
-// Breaks a paragraph into lines of the given width.
-std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font);
+// Breaks a paragraph into lines of the given width, in the language of the player.
+std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& text, int width, HudFont font);
