@@ -105,7 +105,7 @@ The coastal demo tells a story in five buildings and an escape, **The Breach**. 
 3. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
 4. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and take the train again.
 5. **Prison.** The last stop. Dr. Marsh, the scientist who built the nodes, is locked up in the Isolation Wing behind three barred gates in a row. Find the green key in the Cell Block, the red one in the Guard Quarters and the blue one at the Exercise Yard, then walk up to the doctor. Dr. Marsh follows you, also in the lift, and the dropship on the rooftop takes off only with both of you on board. There are no nodes here, only guards and androids.
-6. **School.** The second chapter begins on the way back: the dropship crashes in the yard of a school, and Dr. Marsh leaves you a formula for the headquarters. You have only the knife, and a submachine gun with 14 rounds lies near the wreck. Cross the yard, the classrooms and the dining hall, and climb down the manhole in the boiler room. There are no lifts: each corridor locks behind you, and you cannot go back. This chapter is still being built.
+6. **School.** The second chapter begins on the way back: the dropship crashes in the yard of a school, and Dr. Marsh leaves you a formula for the headquarters. You have only the knife, and a submachine gun with 14 rounds lies near the wreck. Cross the yard, the classrooms, the dining hall, an old churchyard and its church, and find the way down to the crypt in the sacristy. There are no lifts: each corridor locks behind you, and you cannot go back. This chapter is still being built.
 
 The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero. Each building has its own music.
 
@@ -318,6 +318,9 @@ increasing south. Heights use the same world units as wall spans. OpenGL draws
 both sides of the segment. Turn on **Collision** for a segment that should
 block movement and line of sight in the map plane. Each endpoint stays finite,
 so a character with enough clearance can go around it.
+
+A segment may show a part of its image: `u` gives the horizontal range from the first end to the second, and `v` the
+vertical range from the top to the bottom. An image continues along a round wall made of many segments.
 
 The first save with a segment creates a version 3 world through **Save As**.
 Open that file with `--renderer=opengl`. To use the same map with the tagged

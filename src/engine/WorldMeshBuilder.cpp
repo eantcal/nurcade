@@ -262,10 +262,10 @@ void appendWallSegment(WorldMesh& mesh, const CellBounds& bounds, const nu::rcad
     const auto bottom = static_cast<float>(segment.bottom);
     const auto top = static_cast<float>(segment.top);
     std::array<WorldMeshVertex, 4> corners{{
-        { x0, bottom, z0, 0, 1 },
-        { x1, bottom, z1, 1, 1 },
-        { x1, top, z1, 1, 0 },
-        { x0, top, z0, 0, 0 },
+        { x0, bottom, z0, segment.u[0], segment.v[1] },
+        { x1, bottom, z1, segment.u[1], segment.v[1] },
+        { x1, top, z1, segment.u[1], segment.v[0] },
+        { x0, top, z0, segment.u[0], segment.v[0] },
     }};
     appendQuad(mesh, segment.textureKey, corners);
     std::swap(corners[1], corners[3]);

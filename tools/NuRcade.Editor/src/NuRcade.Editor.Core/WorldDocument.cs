@@ -344,16 +344,24 @@ public sealed class WorldWallSegment
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Collision { get; set; }
 
+    // The part of the image from one end to the other and from the top to the bottom.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? U { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? V { get; set; }
+
     public bool HasValidGeometry() =>
         From is { Length: 2 } && To is { Length: 2 }
         && From.All(coordinate => coordinate is >= 0 and <= 1)
         && To.All(coordinate => coordinate is >= 0 and <= 1)
         && ((float)From[0] != (float)To[0] || (float)From[1] != (float)To[1])
-        && Top > Bottom;
+        && Top > Bottom
+        && (U is null || (U.Length == 2 && U.All(double.IsFinite)))
+        && (V is null || (V.Length == 2 && V.All(double.IsFinite)));
 
     public WorldWallSegment Clone() => new() {
         From = [.. From], To = [.. To], Bottom = Bottom, Top = Top,
-        Texture = Texture, Collision = Collision
+        Texture = Texture, Collision = Collision, U = U?.ToArray(), V = V?.ToArray()
     };
 }
 

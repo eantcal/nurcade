@@ -468,6 +468,17 @@ TEST(WorldMeshBuilderTests, BuildsDecorativeSegmentsOnBothSidesWithoutCollision)
     expectVertex(mesh, mesh.surfaces[1], 1, { 80, 80, 120, 0, 0 });
     expectVertex(mesh, mesh.surfaces[1], 2, { 112, 80, 168, 1, 0 });
 
+    // A round wall shows a part of the image on each piece.
+    auto part = world;
+    part.insert(part.find("\"bottom\""), "\"u\": [0.5, 1.25], \"v\": [-1, 1], ");
+    WorldMap round;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(part, round).success);
+    const auto pieces = WorldMeshBuilder{}.build(round);
+    expectVertex(pieces, pieces.surfaces[0], 0, { 80, 4, 120, 0.5f, 1 });
+    expectVertex(pieces, pieces.surfaces[0], 2, { 112, 80, 168, 1.25f, -1 });
+    part.replace(part.find("[0.5, 1.25]"), 11, "[0.5]");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(part, round).success);
+
     auto invalidWorld = world;
     invalidWorld.replace(invalidWorld.find("\"version\": 3"), 12, "\"version\": 2");
     EXPECT_FALSE(WorldJsonLoader{}.loadFromString(invalidWorld, map).success);

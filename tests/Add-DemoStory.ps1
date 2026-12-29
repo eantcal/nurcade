@@ -113,11 +113,50 @@ function New-StoryBars($Arms, $Bars) {
     }
 }
 
+# Cuts the slanted and round walls of a level at the borders of the cells. Returns the pieces by "row,column".
+# The image runs along the whole wall. Its first point is on the left for who looks at it.
+function Split-StoryWalls($Factory, $Walls) {
+    $pieces = @{}
+    foreach ($wall in $Walls) {
+        $texture = Get-StoryTexture $Factory $wall.texture
+        $bottom, $top, $tile = ($wall.bottom ?? 0), ($wall.top ?? 512), ($wall.tile ?? 1.0)
+        $along = 0.0
+        for ($i = 1; $i -lt $wall.points.Count; ++$i) {
+            $x0, $z0 = $wall.points[$i - 1]; $x1, $z1 = $wall.points[$i]
+            $length = [Math]::Sqrt(($x1 - $x0) * ($x1 - $x0) + ($z1 - $z0) * ($z1 - $z0))
+            $cuts = @(0.0; 1.0)
+            foreach ($axis in @($x0, $x1), @($z0, $z1)) {
+                $low, $high = $axis | Sort-Object
+                for ($border = [Math]::Floor($low) + 1; $border -lt $high; ++$border) { $cuts += ($border - $axis[0]) / ($axis[1] - $axis[0]) }
+            }
+            $cuts = @($cuts | Sort-Object)
+            for ($k = 1; $k -lt $cuts.Count; ++$k) {
+                $a, $b = $cuts[$k - 1], $cuts[$k]
+                if (($b - $a) * $length -lt 0.002) { continue }
+                $middle = ($a + $b) / 2
+                $column = [Math]::Floor($x0 + ($x1 - $x0) * $middle); $row = [Math]::Floor($z0 + ($z1 - $z0) * $middle)
+                $inCell = { param($t)
+                    @([Math]::Round([Math]::Clamp($x0 + ($x1 - $x0) * $t - $column, 0.0, 1.0), 5), [Math]::Round([Math]::Clamp($z0 + ($z1 - $z0) * $t - $row, 0.0, 1.0), 5)) }
+                $from = ($along + $a * $length) / $tile; $to = ($along + $b * $length) / $tile
+                $whole = [Math]::Floor($from + 1e-6)
+                $piece = @{
+                    from = & $inCell $a; to = & $inCell $b; bottom = $bottom; top = $top; texture = $texture
+                    u = @([Math]::Round($from - $whole, 5), [Math]::Round($to - $whole, 5))
+                    v = @((1 - $top / 512), (1 - $bottom / 512)); collision = !$wall.passable
+                }
+                $pieces["$row,$column"] = @($pieces["$row,$column"] | Where-Object { $_ }) + $piece
+            }
+            $along += $length
+        }
+    }
+    $pieces
+}
+
 function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
     $texture = { param($name) Get-StoryTexture $Factory $name }
     $room = @{
         floor = @{ texture = & $texture $Theme.floor; height = 0 }
-        ceiling = @{ texture = & $texture $Theme.ceiling; height = 512 }
+        ceiling = @{ texture = & $texture $Theme.ceiling; height = $Theme.ceilingHeight ?? 512 }
         walls = @()
     }
     $track = @{
@@ -168,11 +207,12 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
         }
         'F' {
             $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.wall))
-            foreach ($wall in $room.walls) { $wall.faceTextures.south = & $texture $Theme.facade }
+            foreach ($wall in $room.walls) { $wall.faceTextures[$Theme.facadeSide ?? 'south'] = & $texture $Theme.facade }
             return $room
         }
         'v' {
-            $room.walls = @(New-StoryWindow 'x' 0.45 0.55 (& $texture $Theme.wall) (& $texture $Theme.facade) 'north' $glass @('north', 'south'))
+            $room.walls = @(New-StoryWindow 'x' 0.45 0.55 (& $texture $Theme.wall) (& $texture $Theme.facade) `
+                ($Theme.facadeSide -eq 'north' ? 'south' : 'north') $glass @('north', 'south'))
             return $room
         }
         '_' { return @{ walls = @(@{ kind = 'solid'; texture = '9e'; bottom = 0; top = 512; collision = $true }) } }
@@ -201,11 +241,11 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
                 ($Theme.window ? (& $texture $Theme.window) : $glass) @($side[1]))
             return $room
         }
-        { $_ -cin 'd', 'p', 'x', 'D', 'b', 'J', 'K', 'Q' } {
+        { $_ -cin 'd', 'p', 'a', 'x', 'D', 'b', 'J', 'K', 'Q' } {
             $block = Copy-DemoValue $Factory.CorridorDoor
             if ($Theme.doorway) {
                 # Only the doorway is an image. The leaves are models that turn on their hinges.
-                $opening = New-StorySpan 0 0.48 1 0.52 (& $texture ($Symbol -ceq 'p' ? $Theme.doorway.narrow : $Theme.doorway.wide))
+                $opening = New-StorySpan 0 0.48 1 0.52 (& $texture ($Theme.doorway[($Symbol -ceq 'p' ? 'narrow' : ($Symbol -ceq 'a' ? 'arch' : 'wide'))]))
                 $opening.kind = 'transparent'
                 $block.walls = @($opening)
                 $block.door.frames = @($opening.texture)
@@ -311,29 +351,40 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
     # Partitions run up to these, the solid sides of the tunnel included. A partition that stops short shows the sky.
-    $walls = '#PSwdpDGMOBbJKQuLR123xFvf'
+    $walls = '#PSwdpaDGMOBbJKQuLR123xFvf'
     $size = $Factory.World.grid.rows
     $last = $size - 1
+    $pieces = Split-StoryWalls $Factory $Plan.walls
     $cells = @(foreach ($row in 0..$last) {
         if ($Plan.rows[$row].Length -ne $size) { throw "Row $row of '$($Plan.id)' does not have $size cells." }
         ,@(foreach ($column in 0..$last) {
             $symbol = $Plan.rows[$row][$column].ToString()
             $arms = ''
-            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'p', 'F', 'f') {
+            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'p', 'a', 'F', 'f') {
                 foreach ($side in @('n', -1, 0), @('e', 0, 1), @('s', 1, 0), @('w', 0, -1)) {
                     $r = $row + $side[1]; $c = $column + $side[2]
                     if ($r -in 0..$last -and $c -in 0..$last -and $walls.Contains($Plan.rows[$r][$c])) { $arms += $side[0] }
                 }
             }
-            $key = "$symbol/$arms/$($Plan.theme)/$Moving"
+            # A part of the level may look different.
+            $style = $Plan.theme
+            foreach ($zone in $Plan.zones) {
+                if ($row -ge $zone.row -and $row -lt $zone.row + $zone.rows -and $column -ge $zone.column -and
+                    $column -lt $zone.column + $zone.columns) { $style = $zone.theme }
+            }
+            $cut = $pieces["$row,$column"]
+            $key = "$symbol/$arms/$style/$Moving"
+            if ($cut) { $key += "/$($Plan.id)/$row/$column" }
             if ($symbol -ceq 'w') { $key += "/$($row -eq 0)/$($row -eq $last)/$($column -eq 0)" }
             if ($symbol -cin 'u', 'M', 'E') { $key = $symbol }
             # Hashtable keys ignore case, the symbols do not.
             $key = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($key))
             if (!$Factory.Ids.ContainsKey($key)) {
                 if (!$Factory.Spares.Count) { throw 'No block IDs left for the story levels.' }
-                $block = New-StoryBlock $Factory $symbol $arms $theme $row $column
-                $block.name = "Story $symbol $arms $($Plan.theme)"
+                $look = $style -eq $Plan.theme ? $theme : (Copy-DemoValue $Factory.Story.themes[$style])
+                $block = New-StoryBlock $Factory $symbol $arms $look $row $column
+                $block.name = "Story $symbol $arms $style"
+                if ($cut) { $block.wallSegments = $cut }
                 $id = $Factory.Spares.Dequeue()
                 $Factory.World.blocks[$id] = $block
                 $Factory.Ids[$key] = $id
@@ -374,6 +425,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         # Pictures and screens hang on a wall, out of the way.
         if ($item[4]) { $model.elevationCells = $item[4]; $model.collision = $false }
         if ($item[5]) { $model.swingDegrees = $item[5] }
+        if ($item[6]) { $model.light = $item[6] }
         $model
     }) + @(foreach ($scenery in $Plan.backdrop) {
         @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = $scenery[3] ?? 0; scaleCells = 1.0; collision = $false; backdrop = $true }
@@ -679,7 +731,19 @@ function Add-DemoStory {
         'archives.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.archives
         'prison.world.json' = New-StoryBuilding $penitentiary $story $factory $prison
     }
-    # The images of the school take the places of those of the prison.
+    # The school and the church have many images of their own, so their world keeps only what they show.
+    $campus.blocks = @{ '00' = $campus.blocks['00'] }
+    $campus.layers = @(@{
+        models = @(@('Ceiling strip light', 'Street lamp') + @($school.furniture.Values.like) + @($school.stages.models | ForEach-Object { $_[0] }) |
+            Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { @{ asset = $_ } })
+        spriteInstances = @($school.stages.actors | ForEach-Object { $_[0] } | Sort-Object -Unique | ForEach-Object { $factory.Sprites[$_] }) +
+            @{ spriteSet = 'guide_robot' }
+    })
+    Remove-UnusedStoryAssets $campus @(
+        @($school.themes.Values.Values; $school.surfaces.Values.Values; 'facility-window') | Where-Object { $_ -is [string] } |
+            ForEach-Object { $TextureKeys[$_] ?? $_ }
+        $factory.CorridorDoor; $factory.Lamp; $factory.SkyMask
+    )
     Add-StoryOutfit $campus $factory $school $Fixtures $PropsDirectory
     $worlds[$school.file] = New-StoryEscape $campus $factory $school
     return $worlds
@@ -835,7 +899,7 @@ function New-StoryBuilding($World, $Story, $Factory, $Plan) {
     return $World
 }
 
-function Remove-UnusedStoryAssets($World) {
+function Remove-UnusedStoryAssets($World, $Extra) {
     $models = [Collections.Generic.HashSet[string]]::new()
     foreach ($level in $World.layers) {
         foreach ($model in $level.models) { [void]$models.Add($model.asset) }
@@ -858,7 +922,7 @@ function Remove-UnusedStoryAssets($World) {
         if (!$models.Contains($name)) { $World.modelAssets.Remove($name) }
     }
 
-    Remove-UnusedStoryTextures $World
+    Remove-UnusedStoryTextures $World $Extra
 }
 
 # Keeps the textures of the blocks, the models and the levels, and any ID found in the extra values.

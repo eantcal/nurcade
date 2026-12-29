@@ -289,6 +289,22 @@ void drawMinimap(HudCanvas& canvas, int left, int top, int size, const MinimapVi
         }
     }
 
+    // Slanted and round walls.
+    for (int row = 0; row < rows; ++row) {
+        for (int column = 0; column < columns; ++column) {
+            const auto* block = map.blockAtCell(row, column);
+            if (!block) continue;
+            for (const auto& wall : block->wallSegments) {
+                if (!wall.collision) continue;
+                const auto at = [&](const std::array<float, 2>& end) {
+                    return HudPoint{ mapLeft + static_cast<int>(std::lround((column + end[0]) * cellSize)),
+                        mapTop + static_cast<int>(std::lround((row + end[1]) * cellSize)) };
+                };
+                canvas.line({ at(wall.from), at(wall.to) }, { hudRgb(168, 172, 178), 2 });
+            }
+        }
+    }
+
     canvas.frame(frame, { hudRgb(230, 210, 150) });
     constexpr auto compass = hudRgb(255, 225, 120);
     canvas.text(left + size / 2 - 4, top + 3, "N", compass, HudFont::Small);

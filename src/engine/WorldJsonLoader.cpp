@@ -153,6 +153,20 @@ namespace {
 		return true;
 	}
 
+	// A missing range keeps the whole image.
+	bool readImageRange(const nlohmann::json& node, const char* key, std::array<float, 2>& range)
+	{
+		const auto field = node.find(key);
+		if (field == node.end() || field->is_null()) {
+			return true;
+		}
+		if (!field->is_array() || field->size() != 2 || !(*field)[0].is_number() || !(*field)[1].is_number()) {
+			return false;
+		}
+		range = { (*field)[0].get<float>(), (*field)[1].get<float>() };
+		return std::isfinite(range[0]) && std::isfinite(range[1]);
+	}
+
 	bool readSegmentPoint(const nlohmann::json& node, const char* key, std::array<float, 2>& point)
 	{
 		const auto field = node.find(key);
@@ -1295,6 +1309,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 						|| !readWorldHeight(node, "bottom", segment.bottom)
 						|| !readWorldHeight(node, "top", segment.top)
 						|| segment.top <= segment.bottom
+						|| !readImageRange(node, "u", segment.u)
+						|| !readImageRange(node, "v", segment.v)
 						|| (node.contains("collision") && !node["collision"].is_boolean())
 						|| !tryParseHexByte(readString(node, "texture", {}), segment.textureKey)
 						|| !isMappedOpaqueTexture(segment.textureKey)) {

@@ -215,6 +215,14 @@ void paintMapHologram(Texture& image, const MinimapView& view,
                 paint.fill(x + inset, y + inset, x + cell - inset, y + cell - inset,
                     key.empty() ? hudRgb(150, 240, 255) : keyColor(key), map.doorOpenAmountAt(row, column) > 0.75 ? 0.35 : 0.85);
             }
+            if (const auto* block = map.blockAtCell(row, column)) {
+                for (const auto& wall : block->wallSegments) {
+                    if (wall.collision) {
+                        paint.line({ x + wall.from[0] * cell, y + wall.from[1] * cell },
+                            { x + wall.to[0] * cell, y + wall.to[1] * cell }, 2, kLight, 0.95);
+                    }
+                }
+            }
             if (view.lifts.startsAt(view.layer, map, row, column)) {
                 const Point center{ x + cell / 2, y + cell / 2 };
                 paint.disc(center, cell * 0.36, hudRgb(150, 112, 250), 0.95);

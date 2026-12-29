@@ -124,6 +124,9 @@ namespace nu::rcade {
 		int32_t top;
 		MapCell::TextureKey textureKey;
 		bool collision = false;
+		// The part of the image from one end to the other and from the top to the bottom.
+		std::array<float, 2> u{ 0.0f, 1.0f };
+		std::array<float, 2> v{ 0.0f, 1.0f };
 	};
 
 	struct FloorRamp {
