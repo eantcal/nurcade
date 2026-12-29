@@ -296,7 +296,7 @@ void drawMinimap(HudCanvas& canvas, int left, int top, int size, const MinimapVi
             const auto* block = map.blockAtCell(row, column);
             if (!block) continue;
             for (const auto& wall : block->wallSegments) {
-                if (!wall.collision) continue;
+                if (!wall.collision || wall.bottom >= static_cast<int>(map.getCellDy())) continue;
                 const auto at = [&](const std::array<float, 2>& end) {
                     return HudPoint{ mapLeft + static_cast<int>(std::lround((column + end[0]) * cellSize)),
                         mapTop + static_cast<int>(std::lround((row + end[1]) * cellSize)) };
@@ -367,7 +367,7 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
     for (const auto& [text, color] : { std::pair{ &view.objective, kAccentColor },
              std::pair{ &view.guide, kGuideColor }, std::pair{ &view.performance, kLabelColor } }) {
         if (!text->empty()) {
-            drawHudLabel(canvas, { left, lineTop, left + panelWidth, lineTop + lineHeight }, *text, color);
+            drawHudLabel(canvas, { left, lineTop, left + std::clamp(width * 2 / 5, 100, 420), lineTop + lineHeight }, *text, color);
             lineTop += lineHeight + 4;
         }
     }

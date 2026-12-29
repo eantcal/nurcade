@@ -536,6 +536,11 @@ TEST(WorldMeshBuilderTests, SolidSegmentBlocksSweptMovementAndSightFromBothSides
     ActorSystem{}.update(player, sprites, map, actors, 0.1);
     EXPECT_EQ(ActorState::Idle, actors[0].state);
 
+    block.wallSegments.front().bottom = 96;
+    map.setBlockDefinition(1, block);
+    EXPECT_FALSE(map.solidWallSegmentBlocks(west, east)) << "It is above the actors, like the wall over a door.";
+
+    block.wallSegments.front().bottom = 0;
     block.wallSegments.front().collision = false;
     map.setBlockDefinition(1, block);
     EXPECT_FALSE(map.solidWallSegmentBlocks(west, east));

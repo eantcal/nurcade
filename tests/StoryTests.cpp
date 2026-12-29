@@ -10,6 +10,7 @@
 #include "Pickups.h"
 #include "Player.h"
 #include "SpriteCollection.h"
+#include "WorldJsonLoader.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
@@ -696,3 +697,48 @@ TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)
     EXPECT_FALSE(guide.present());
     EXPECT_FALSE(guide.hologram());
 }
+
+#ifdef NURCADE_STORY_DIR
+TEST(StoryWorldTests, EveryOpenDoorLetsThePlayerThrough)
+{
+    int doors = 0;
+    for (const std::string name : { "school", "hospital", "hangar", "office", "annex", "research", "archives", "prison" }) {
+        std::ifstream input(std::filesystem::path(NURCADE_STORY_DIR) / (name + ".world.json"), std::ios::binary);
+        auto world = nlohmann::json::parse(input);
+        // This is about the walls. Without the furniture the test is quick.
+        world.erase("modelAssets");
+        world.erase("spriteModels");
+        for (auto& layer : world.at("layers")) {
+            layer.erase("models");
+        }
+        for (const auto& layer : world.at("layers")) {
+            WorldMap map;
+            const auto id = layer.at("id").get<std::string>();
+            const auto loaded = WorldJsonLoader{}.loadFromDocument(world, map, id);
+            ASSERT_TRUE(loaded.success) << name << ' ' << (loaded.errors.empty() ? "" : loaded.errors.front());
+            const auto cell = static_cast<double>(map.getCellDx());
+            for (int row = 0; row < map.getRowCount(); ++row) {
+                for (int column = 0; column < map.getColCount(); ++column) {
+                    const auto* block = map.blockAtCell(row, column);
+                    if (!block || !block->door.enabled || block->walls.empty() || !block->walls.front().footprint) {
+                        continue;
+                    }
+                    const auto& leaf = *block->walls.front().footprint;
+                    const bool alongX = leaf.maxX - leaf.minX < leaf.maxZ - leaf.minZ;
+                    map.forceDoorOpenAt(row, column);
+                    const WorldMap::Point2d middle{ (column + 0.5) * cell, (row + 0.5) * cell };
+                    const auto reach = 0.7 * cell;
+                    const WorldMap::Point2d from{ middle.first - (alongX ? reach : 0.0), middle.second - (alongX ? 0.0 : reach) };
+                    const WorldMap::Point2d to{ middle.first + (alongX ? reach : 0.0), middle.second + (alongX ? 0.0 : reach) };
+                    const auto place = name + ' ' + id + " row " + std::to_string(row) + " column " + std::to_string(column);
+                    EXPECT_FALSE(map.blocksMovement(from, to, 0.1 * cell)) << place;
+                    EXPECT_FALSE(map.blocksAttack(from, to)) << place;
+                    EXPECT_FALSE(map.blocksLineOfSight(from, to)) << place;
+                    ++doors;
+                }
+            }
+        }
+    }
+    EXPECT_GT(doors, 50);
+}
+#endif

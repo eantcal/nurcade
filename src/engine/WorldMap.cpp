@@ -408,7 +408,8 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 				return { (col + static_cast<double>(point[0])) * width, (row + static_cast<double>(point[1])) * depth };
 			};
 			for (const auto& segment : block->wallSegments) {
-				if (segment.collision
+				// Like the other walls, one that starts above the actors, such as the one over a door, is not in the way.
+				if (segment.collision && segment.bottom < static_cast<int32_t>(getCellDy())
 					&& wallBlocksPath(from, to, toWorld(segment.from), toWorld(segment.to), radius)) {
 					return true;
 				}
