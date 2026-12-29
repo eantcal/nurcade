@@ -29,6 +29,7 @@ constexpr HudColor kAlarmColor = hudRgb(255, 170, 70);
 constexpr HudColor kSlotColor = hudRgb(18, 21, 26);
 constexpr HudColor kPanelColor = hudRgb(18, 22, 30);
 constexpr std::uint64_t kMessageMs = 4000;
+constexpr std::uint64_t kCharacterMs = 60; // A long message stays until it can be read.
 constexpr std::size_t kLoggedEvents = 8;
 
 HudRect centered(const HudRect& viewport, int width, int height)
@@ -401,10 +402,15 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
         auto messageBottom = bottom - 2 * lineHeight - 8;
         auto remaining = std::clamp(log.maxLines, 1, 2);
         for (auto event = view.events.rbegin();
-            event != view.events.rend() && remaining-- > 0 && view.nowMs - event->timeMs <= kMessageMs; ++event) {
-            drawHudLabel(canvas, { left, messageBottom - lineHeight, left + messageWidth, messageBottom },
-                event->text, kLabelColor);
-            messageBottom -= lineHeight + 4;
+            event != view.events.rend() && remaining-- > 0 && view.nowMs - event->timeMs <= std::max(kMessageMs, kCharacterMs * event->text.size()); ++event) {
+            constexpr int margins = 16;
+            const auto lines = wrapText(canvas, event->text, messageWidth - margins, HudFont::Small);
+            for (auto line = lines.rbegin(); line != lines.rend(); ++line) {
+                drawHudLabel(canvas, { left, messageBottom - lineHeight, left + messageWidth, messageBottom },
+                    *line, kLabelColor);
+                messageBottom -= lineHeight;
+            }
+            messageBottom -= 4;
         }
     }
 

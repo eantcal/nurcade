@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,11 @@ public:
     static void prepare(Sprite& robot, const SceneLoader::PlayerStart* arrival, double cell);
 
     void enterLevel(std::size_t spriteIndex = kInvalidSpriteIndex); // Invalid on levels without a guide.
-    void forgetTips() { m_tips = {}; } // For a new game.
+    void forgetTips() // For a new game.
+    {
+        m_tips = {};
+        m_remarked.clear();
+    }
 
     bool present() const noexcept { return m_body.index != kInvalidSpriteIndex; }
     std::size_t spriteIndex() const noexcept { return m_body.index; }
@@ -123,6 +128,7 @@ private:
     std::optional<Target> target(const GuideScene& scene) const;
     void say(const std::string& message);
     void offerTip(const GuideScene& scene);
+    bool remark(const GuideScene& scene); // On what the player sees nearby. Returns false when there is nothing to say.
     std::optional<GuideLift> findLift(const GuideScene& scene) const;
     bool positionFree(const GuideScene& scene, const Sprite& robot, WorldMap::Point2d p) const;
     std::optional<WorldMap::Point2d> liftWaitingSpot(
@@ -131,6 +137,7 @@ private:
 
     std::function<void(const std::string&)> m_say;
     Tips m_tips;
+    std::set<std::string> m_remarked; // Said already.
     Body m_body;
     Projection m_projection;
 };

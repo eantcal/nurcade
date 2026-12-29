@@ -39,6 +39,15 @@ struct MissionPlan {
     // The person to rescue, named by a sprite "mission_captive". The goal opens once they are free.
     std::string captiveName = "the captive";
     std::string captiveThanks = "Thank you. I will stay close to you.";
+    // What the guide says once, when the player gets near a place and can see it.
+    struct Remark {
+        std::string layerId;
+        double xCell = 0.0;
+        double yCell = 0.0;
+        double radiusCells = 2.0;
+        std::string text;
+    };
+    std::vector<Remark> remarks;
     bool restartOnDeath = false; // Any number of attempts, from the entrance or the latest passage. No recovery stations.
     bool losesWeapons = false; // Those of the previous world stay behind.
 };

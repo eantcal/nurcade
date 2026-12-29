@@ -29,8 +29,9 @@ HudRect openPanel(HudCanvas& canvas, const HudRect& viewport, int width, int hei
     return panel;
 }
 
-// Breaks a paragraph into lines of the given width.
-std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font = HudFont::Small)
+} // namespace
+
+std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font)
 {
     std::vector<std::string> lines;
     std::string line;
@@ -52,8 +53,6 @@ std::vector<std::string> wrap(HudCanvas& canvas, const std::string& paragraph, i
     return lines;
 }
 
-} // namespace
-
 void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan)
 {
     if (viewport.width() < 240 || viewport.height() < 180) {
@@ -62,7 +61,7 @@ void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan&
     const auto width = std::min(640, viewport.width() - 32);
     std::vector<std::string> lines;
     for (const auto& paragraph : plan.briefing) {
-        const auto wrapped = wrap(canvas, paragraph, width - 2 * kMargin);
+        const auto wrapped = wrapText(canvas, paragraph, width - 2 * kMargin, HudFont::Small);
         lines.insert(lines.end(), wrapped.begin(), wrapped.end());
     }
     const auto panel = openPanel(canvas, viewport, width,
@@ -81,7 +80,7 @@ void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan&
 void drawSubtitle(HudCanvas& canvas, const HudRect& viewport, const std::string& speaker, const std::string& text)
 {
     constexpr int kHintHeight = 52; // Kept free for the hint below.
-    const auto lines = wrap(canvas, speaker.empty() ? text : speaker + ": " + text,
+    const auto lines = wrapText(canvas, speaker.empty() ? text : speaker + ": " + text,
         std::min(900, viewport.width() - 4 * kMargin), HudFont::Large);
     auto width = 0;
     for (const auto& line : lines) {

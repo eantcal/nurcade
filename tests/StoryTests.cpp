@@ -596,6 +596,23 @@ TEST_F(GuideTests, LeadsThroughThePassageToTheNextLevel)
     EXPECT_EQ(guide.direction(player, map), "Turn right");
 }
 
+TEST_F(GuideTests, RemarksOnceOnWhatThePlayerSees)
+{
+    const auto place = player.getPosition();
+    const double x = place.first / kCell, y = place.second / kCell;
+    const auto remark = [](const char* layer, double column, double row, const char* text) {
+        return nlohmann::json{ { "layer", layer }, { "xCell", column }, { "yCell", row }, { "radiusCells", 1.5 }, { "text", text } };
+    };
+    mission.load("world", { { "gameGoal", { { "layer", "hall" }, { "row", 6 }, { "column", 10 } } },
+        { "layers", { { { "id", "hall" } } } },
+        { "mission", { { "remarks", { remark("hall", x, y, "Look at this."), remark("attic", x, y, "Not here."),
+            remark("hall", x + 4.0, y, "Too far.") } } } } });
+    run(30.0);
+    EXPECT_EQ(std::count(messages.begin(), messages.end(), "Look at this."), 1);
+    EXPECT_EQ(std::count(messages.begin(), messages.end(), "Not here."), 0);
+    EXPECT_EQ(std::count(messages.begin(), messages.end(), "Too far."), 0);
+}
+
 TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)
 {
     run(1.0);

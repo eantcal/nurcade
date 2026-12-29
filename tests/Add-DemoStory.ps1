@@ -591,10 +591,12 @@ function Add-StoryOutfit($World, $Factory, $Plan, $Fixtures, $PropsDirectory) {
             continue
         }
         $images = $Plan.furniture[$name].images ?? 'office-furniture'
+        # Two skins may share a relief.
+        $relief = $Plan.furniture[$name].relief ?? $images
         $mesh.texture = $keys[$images]
         $mesh.material = @{
             metallic = 1.0; roughness = 1.0
-            normalTexture = $keys["$images-normal"]; metallicRoughnessTexture = $keys["$images-material"]
+            normalTexture = $keys["$relief-normal"]; metallicRoughnessTexture = $keys["$relief-material"]
         }
         if ($Plan.furniture[$name].reflection) { $mesh.material.panoramaReflection = $Plan.furniture[$name].reflection }
         if ($keys["$images-glow"]) { $mesh.material.emissiveTexture = $keys["$images-glow"] }

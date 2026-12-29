@@ -185,6 +185,25 @@ TEST_F(HudTests, ShowsTheLastTwoMessagesForFourSeconds)
     EXPECT_FALSE(canvas.shows("message 9"));
 }
 
+TEST_F(HudTests, ALongMessageTakesMoreLinesAndMoreTime)
+{
+    std::string text = "first";
+    for (int word = 0; word < 40; ++word) {
+        text += " word" + std::to_string(word);
+    }
+    addEvent(events, text, 1000);
+    draw(5500);
+    EXPECT_FALSE(canvas.shows(text));
+    bool begins = false, ends = false;
+    for (const auto& line : canvas.texts) {
+        begins = begins || line.starts_with("first");
+        ends = ends || line.ends_with("word39");
+    }
+    EXPECT_TRUE(begins && ends);
+    draw(60000);
+    EXPECT_FALSE(canvas.shows("word39"));
+}
+
 TEST_F(HudTests, ShowsTheFlashlightOnceFound)
 {
     draw();

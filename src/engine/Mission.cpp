@@ -102,6 +102,15 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
             m_plan.captiveName = readJsonString(*captive, "name", m_plan.captiveName);
             m_plan.captiveThanks = readJsonString(*captive, "thanks", m_plan.captiveThanks);
         }
+        if (const auto remarks = mission->find("remarks"); remarks != mission->end() && remarks->is_array()) {
+            for (const auto& remark : *remarks) {
+                if (remark.is_object()) {
+                    m_plan.remarks.push_back({ readJsonString(remark, "layer", {}), readJsonDouble(remark, "xCell", 0.0),
+                        readJsonDouble(remark, "yCell", 0.0), readJsonDouble(remark, "radiusCells", 2.0),
+                        readJsonString(remark, "text", {}) });
+                }
+            }
+        }
         m_plan.restartOnDeath = readJsonBool(*mission, "restartOnDeath", false);
         m_plan.losesWeapons = readJsonBool(*mission, "losesWeapons", false);
         if (const auto lines = mission->find("briefing"); lines != mission->end() && lines->is_array()) {

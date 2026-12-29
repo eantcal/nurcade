@@ -217,9 +217,27 @@ void Guide::say(const std::string& message)
     m_body.speechDelay = 8.0;
 }
 
+bool Guide::remark(const GuideScene& scene)
+{
+    const double cell = scene.map.getCellDx();
+    const auto player = scene.player.getPosition();
+    for (const auto& remark : scene.mission.plan().remarks) {
+        const WorldMap::Point2d place{ remark.xCell * cell, remark.yCell * cell };
+        if (remark.layerId == scene.layer && !m_remarked.contains(remark.text)
+            && std::hypot(place.first - player.first, place.second - player.second) <= remark.radiusCells * cell && !scene.map.blocksLineOfSight(player, place)) {
+            m_remarked.insert(remark.text);
+            say(remark.text);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Guide::offerTip(const GuideScene& scene)
 {
-    if (m_body.speechDelay > 0 || scene.talking || scene.listening || scene.lifts.panel().visible) return;
+    if (scene.talking || scene.listening || scene.lifts.panel().visible) return;
+    if (m_body.speechDelay <= 3 && remark(scene)) return; // More urgent than a tip.
+    if (m_body.speechDelay > 0) return;
     if (!m_tips.health && scene.life.stats.health < scene.life.stats.maxHealth - 0.5) {
         m_tips.health = true;
         say("You're hurt. Walk over a first aid kit to restore energy.");

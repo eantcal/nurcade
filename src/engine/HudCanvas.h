@@ -73,3 +73,6 @@ public:
     virtual void beginClip(const HudRect& area) = 0;
     virtual void endClip() = 0;
 };
+
+// Breaks a paragraph into lines of the given width.
+std::vector<std::string> wrapText(HudCanvas& canvas, const std::string& paragraph, int width, HudFont font);

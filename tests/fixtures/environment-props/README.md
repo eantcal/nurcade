@@ -102,7 +102,11 @@ It has a `camera`, the `lines`, and the `speaker`, which is the nearest sprite w
 body. Nobody sees the `wreckage` during the flight. `dropship-wreck` is the dropship described below, bent and covered with soot.
 The last level is the command post. Add new levels to `stages` before it, and move the `passage` of the church. A `passage`
 without an `entrance` is a hatch: nothing closes, and the player is in the next level at once. The tent, the sandbags and the other
-objects of the command post (`command-*`) were generated for nuRCADE.
+objects of the command post (`command-*`) were generated for nuRCADE, and so were the bricks, the water, the pipes and the
+other objects of the sewers (`sewer-*`), the alien matter with the marks of plasma and blood (`alien-*`, `plasma-mark-*`, `blood-*`)
+and the bodies (`body-*`, `dead-*`). `relief` in a piece of furniture names the images of another skin on the same shape.
+
+`remarks` in a `mission` are lines that the robot says once, when the player comes within `radiusCells` of a place and can see it.
 
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.
