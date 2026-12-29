@@ -41,7 +41,7 @@ $required = @(
     'vcruntime140_1.dll'
     'LICENSE.txt'
     'THIRD-PARTY-NOTICES.md'
-) + ('school', 'office', 'annex', 'research', 'archives', 'prison', 'demo' |
+) + ('school', 'hospital', 'hangar', 'office', 'annex', 'research', 'archives', 'prison', 'demo' |
     ForEach-Object { "res\worlds\demo_embedded\$_.world.json" })
 foreach ($file in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)) {

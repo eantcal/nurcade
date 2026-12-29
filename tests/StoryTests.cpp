@@ -434,6 +434,54 @@ TEST_F(LandingIntroTests, AMissileEndsTheFlightWithACrash)
     EXPECT_NEAR(this->fly(*intro), 6.0, 3 * kStep);
 }
 
+TEST_F(LandingIntroTests, ACarFollowsTheRoad)
+{
+    addModel("cabin");
+    addModel("car");
+    SpriteCollection sprites;
+    auto intro = LandingIntro::create(nlohmann::json::parse(R"({ "landingIntroModel": "cabin",
+        "landingIntroApproach": { "vehicle": "car", "seconds": 8, "pitchDegrees": 0, "lookDown": 0, "hidden": [ "car" ],
+            "eyeStart": { "forwardCells": 0, "heightCells": 0.4, "rightCells": -0.1 },
+            "eyeEnd": { "forwardCells": 0, "heightCells": 0.4, "rightCells": -0.1 },
+            "path": [ { "xCell": 40, "heightCells": 0, "yCell": 60 }, { "xCell": 40, "heightCells": 0, "yCell": 40 },
+                { "xCell": 40, "heightCells": 0, "yCell": 20 }, { "xCell": 20, "heightCells": 0, "yCell": 10 },
+                { "xCell": 0, "heightCells": 0, "yCell": 10 }, { "xCell": -20, "heightCells": 0, "yCell": 10 } ] } })"), map, player);
+    ASSERT_TRUE(intro);
+    EXPECT_TRUE(intro->drives());
+    EXPECT_FALSE(intro->crashes());
+    EXPECT_GT(intro->veil().opacity, 0.99); // It opens from black.
+
+    InstrumentReadings readings;
+    const auto drive = [&](double seconds) {
+        for (double time = 0.0; time < seconds - 0.5 * kStep; time += kStep) {
+            EXPECT_TRUE(intro->advance(kStep, [this](const char* file, int, std::stop_token) { sounds.push_back(file); }));
+        }
+        const auto poses = intro->pose(map);
+        intro->carry(sprites, map);
+        intro->measure(readings);
+        return poses;
+    };
+    // North along the first stretch. The parked car stays out of sight.
+    const auto poses = drive(1.5);
+    ASSERT_EQ(poses.size(), 2u);
+    EXPECT_EQ(poses[1].modelIndex, 1u);
+    EXPECT_LT(poses[1].transform[13], -kCell);
+    EXPECT_NEAR(readings[InstrumentReadings::Heading], 0.0, 5.0);
+    EXPECT_NEAR(readings[InstrumentReadings::Altitude], 0.0, 0.01);
+    EXPECT_GT(readings[InstrumentReadings::Speed], 10.0);
+    EXPECT_DOUBLE_EQ(intro->veil().opacity, 0.0);
+    EXPECT_LT(intro->camera().getX(), 40 * kCell); // The driver sits on the left.
+
+    // Then west, slower toward the end.
+    const auto fast = readings[InstrumentReadings::Speed];
+    drive(6.2);
+    EXPECT_NEAR(readings[InstrumentReadings::Heading], 270.0, 2.0);
+    EXPECT_LT(readings[InstrumentReadings::Speed], 0.7 * fast);
+    EXPECT_NEAR(fly(*intro), 0.3, 2 * kStep); // No landing after the road.
+    EXPECT_TRUE(intro->pose(map).empty());
+    EXPECT_EQ(sounds, (std::vector<std::string>{ "effects/car/drive.ogg" }));
+}
+
 TEST_F(FootstepsTests, RunningTakesLongerSteps)
 {
     const auto walking = walk(10.0, false);

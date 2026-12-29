@@ -2,6 +2,7 @@
 #include "Footing.h"
 #include "GuideRoute.h"
 #include "GuideYield.h"
+#include "LandingIntro.h"
 #include "Lifts.h"
 #include "Player.h"
 #include "SceneLoader.h"
@@ -429,6 +430,26 @@ TEST(ActorSystemTests, TheHospitalOpensFloorByFloor)
     EXPECT_TRUE(guideRoute(map, lift, car).empty());
     map.setDoorKeyring({ "blue" });
     EXPECT_FALSE(guideRoute(map, lift, car).empty());
+}
+
+TEST(ActorSystemTests, ACarTakesThePlayerToTheHangar)
+{
+    std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "hangar.world.json");
+    const auto world = nlohmann::json::parse(stream);
+    EXPECT_EQ(world.at("mission").at("nextWorld"), "office.world.json");
+    expectTidyLevels(world);
+
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, map, "level_airfield").success);
+    const double cell = map.getCellDx();
+    const auto intro = LandingIntro::create(world, map, Player{});
+    ASSERT_TRUE(intro);
+    EXPECT_TRUE(intro->drives());
+
+    // The only way on board leads through the open front of the hangar.
+    const WorldMap::Point2d gate{ 3.4 * cell, 18.2 * cell }, ramp{ 20.3 * cell, 8.5 * cell };
+    EXPECT_FALSE(guideRoute(map, gate, ramp).empty());
+    EXPECT_TRUE(map.blocksMovement({ 17 * cell, 15 * cell }, { 17 * cell, 13 * cell }, 0.2 * cell));
 }
 
 TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)

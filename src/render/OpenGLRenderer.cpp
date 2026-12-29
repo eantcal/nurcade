@@ -2273,7 +2273,12 @@ struct OpenGLRenderer::Impl {
         for (const auto& pose : scene.modelPoses) {
             for (auto& light : lights) {
                 if (light.emitter == pose.modelIndex) {
-                    light.positionRange[1] += pose.transform[13];
+                    const auto rest = light.positionRange;
+                    for (std::size_t axis = 0; axis < 3; ++axis) {
+                        light.positionRange[axis] = pose.transform[axis] * rest[0] + pose.transform[4 + axis] * rest[1]
+                            + pose.transform[8 + axis] * rest[2] + pose.transform[12 + axis];
+                    }
+                    light.shadow = -1; // Its shadow map belongs to the place where it rests.
                 }
             }
         }

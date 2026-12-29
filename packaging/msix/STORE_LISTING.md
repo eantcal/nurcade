@@ -68,9 +68,10 @@ nuRCADE is a first-person shooter, the engine that runs it, and an editor to bui
 
 THE BREACH
 A missile brings down your dropship at dusk, in the yard of a school. With a knife and a talking robot as your guide, reach the company on the coast that is about to open a passage to an alien world.
-- An escape through a school, an old churchyard and a church, then five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
+- An escape through a school, an old church, the sewers and a hospital full of strange patients, then a drive to an airfield and a stolen dropship.
+- Five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
 - Keys, lifts, secure doors, dark storage floors and a flashlight.
-- Soldiers, androids, flying sentinels and aliens that come through passages in time.
+- Soldiers, infected soldiers, androids, flying sentinels and aliens that come through passages in time.
 - A knife, firearms and an alien plasma gun taken from its owner.
 - Your partner, a scientist, to free from a cell and lead to safety.
 - Save at almost any point. No lives to count.
@@ -152,9 +153,10 @@ nuRCADE è uno sparatutto in prima persona, il motore che lo fa girare e un edit
 
 THE BREACH
 Al tramonto un missile abbatte la tua astronave nel cortile di una scuola. Con un coltello e un robot parlante come guida, raggiungi l'azienda sulla costa che sta per aprire un passaggio verso un mondo alieno.
-- Una fuga attraverso una scuola, un vecchio sagrato e una chiesa, poi cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
+- Una fuga attraverso una scuola, una vecchia chiesa, le fogne e un ospedale pieno di strani pazienti, poi un viaggio in auto fino a un aeroporto e una navetta da rubare.
+- Cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
 - Chiavi, ascensori, porte di sicurezza, magazzini al buio e una torcia.
-- Soldati, androidi, sentinelle volanti e alieni che escono da passaggi nel tempo.
+- Soldati, soldati infetti, androidi, sentinelle volanti e alieni che escono da passaggi nel tempo.
 - Un coltello, armi da fuoco e un fucile al plasma alieno da togliere al suo proprietario.
 - La tua compagna, una scienziata, da liberare dalla cella e portare in salvo.
 - Salvataggio quasi in ogni momento. Nessuna vita da contare.

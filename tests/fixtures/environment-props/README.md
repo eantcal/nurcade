@@ -100,9 +100,12 @@ elevation. `crash` in `landingIntroApproach` ends the flight: the `missile` arri
 leans by `rollDegrees` and dips by `pitchDegrees` until it reaches the end of the `path`. `landingIntroAftermath` is the scene on the ground.
 It has a `camera`, the `lines`, and the `speaker`, which is the nearest sprite with a `wounded` clip. It dies at `deathSeconds`, and its `idle` clip is the
 body. Nobody sees the `wreckage` during the flight. `dropship-wreck` is the dropship described below, bent and covered with soot.
-The last level is the command post. Add new levels to `stages` before it, and move the `passage` of the church. A `passage`
-without an `entrance` is a hatch: nothing closes, and the player is in the next level at once. The tent, the sandbags and the other
-objects of the command post (`command-*`) were generated for nuRCADE, and so were the bricks, the water, the pipes and the
+Add new levels at the end of `stages`, and move the `passage` of the last one. A `passage`
+without an `entrance` is a hatch: nothing closes, and the player is in the next level at once.
+`story-hangar.json` opens with a drive: with `"vehicle": "car"`, `landingIntroApproach` follows the road, starts and ends in
+black, and leaves no landing after it. Nobody sees the models in `hidden` until it ends, so the car stands at the gate only then.
+The road, the airfield, the hangar and the inside of the car (`airfield-*`, `hangar-*`, `car-*`) were generated for nuRCADE. The tent, the sandbags and the other
+objects of the camp (`command-*`) were generated for nuRCADE, and so were the bricks, the water, the pipes and the
 other objects of the sewers (`sewer-*`), the alien matter with the marks of plasma and blood (`alien-*`, `plasma-mark-*`, `blood-*`)
 the bodies (`body-*`, `dead-*`), the hospital with its furniture (`hospital-*`) and its patients (`patient-*`). `relief` in a piece of furniture names the images of another skin on the same shape.
 

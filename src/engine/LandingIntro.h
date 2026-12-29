@@ -28,6 +28,7 @@ inline constexpr std::string_view kDropshipAsset = "Tevy dropship";
 // The arrival that opens a world. The player may first watch the flight from inside the model. Then it
 // descends, seen from the ground, and may lower its ramp. Nothing else moves meanwhile.
 // Instead of landing, the flight may end in a crash. The player then comes to on the ground.
+// The model may also be a car that follows a road. The arrival then ends with the drive.
 class LandingIntro {
 public:
     // Receives a file relative to the world and a volume in percent.
@@ -53,7 +54,8 @@ public:
     Veil veil() const noexcept;
 
     bool crashes() const noexcept { return m_approach && m_approach->crash; }
-    const char* title() const noexcept { return crashes() ? "Flight home" : "Rooftop arrival"; }
+    bool drives() const noexcept { return m_approach && m_approach->car; }
+    const char* title() const noexcept { return drives() ? "On the road" : crashes() ? "Flight home" : "Rooftop arrival"; }
 
     // What somebody in the cabin says. Times are seconds from the start of the flight.
     struct Line {
@@ -116,7 +118,6 @@ private:
         std::vector<Line> lines;
         std::optional<std::array<double, 2>> speaker; // The place of the sprite that speaks, in world units.
         double death = 0.0; // When it dies.
-        std::vector<std::size_t> wreckage; // Models that nobody sees before the crash.
         std::optional<std::size_t> spriteIndex;
     };
 
@@ -141,6 +142,8 @@ private:
         double roll = 0.0; // The right side leans down, in radians.
         double shake = 0.0; // Of the camera, from 0 to 1.
         std::optional<Crash> crash;
+        bool car = false; // It turns with the road and stays level.
+        std::vector<std::size_t> hidden; // Models that nobody sees before the end of the path.
 
         void move();
         double travelled(double moment) const noexcept; // Share of the path.
