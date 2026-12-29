@@ -209,6 +209,7 @@ void Plasma::clear()
     bolts.clear();
     marks.clear();
     bursts.clear();
+    smoke.clear();
     m_reach.clear();
 }
 
@@ -220,10 +221,14 @@ void Plasma::advance(const WorldMap& map, double deltaSeconds)
     for (auto& burst : bursts) {
         burst.age += deltaSeconds;
     }
+    for (auto& puff : smoke) {
+        puff.age += deltaSeconds;
+    }
+    std::erase_if(smoke, [](const Puff& puff) { return puff.age >= kPuffSeconds; });
     std::erase_if(marks, [&map](const Mark& mark) {
         return mark.door && map.doorOpenAmountAt(mark.door->first, mark.door->second) > 0.0;
     });
-    std::erase_if(bursts, [](const Burst& burst) { return burst.age >= kBurstSeconds; });
+    std::erase_if(bursts, [](const Burst& burst) { return burst.age >= burst.seconds(); });
 }
 
 void Plasma::burn(Mark mark)

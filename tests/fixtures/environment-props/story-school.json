@@ -57,7 +57,8 @@
       "wall": "sewer-wall",
       "floor": "sewer-floor",
       "ceiling": "sewer-ceiling",
-      "carpet": "sewer-water"
+      "carpet": "sewer-water",
+      "water": {"cellsPerSecond": 0.32, "damagePerSecond": 1.5}
     },
     "schoolyard": {
       "doorway": {"arch": "church-doorway", "narrow": "school-doorway-narrow", "wide": "school-doorway-wide", "sound": "effects/door_hinged.ogg"},
@@ -69,6 +70,10 @@
     }
   },
   "textures": {
+    "storage-props": "Storage objects",
+    "storage-props-glow": "Storage objects lights",
+    "storage-props-normal": "Storage objects relief",
+    "storage-props-material": "Storage objects finish",
     "alien-growth": "Alien matter",
     "alien-growth-normal": "Alien matter relief",
     "alien-growth-material": "Alien matter finish",
@@ -196,6 +201,7 @@
     "Deep water": {"id": "sewer-warning", "scaleCells": 1.0, "images": "sewer-props", "passable": true},
     "Brick arch": {"id": "sewer-arch", "scaleCells": 1.0, "images": "sewer-props", "passable": true},
     "Dead guard on his back": {"id": "body-man-back", "scaleCells": 1.0, "images": "dead-guard", "relief": "dead-man", "passable": true},
+    "Flashlight": {"id": "flashlight", "scaleCells": 0.13, "images": "storage-props"},
     "Mess table": {"id": "prison-table", "scaleCells": 0.2833, "images": "prison-props"},
     "Basketball hoop": {"id": "prison-hoop", "scaleCells": 1.0, "images": "prison-props"},
     "School desk": {"id": "school-desk", "scaleCells": 1.0, "images": "school-props"},
@@ -684,11 +690,6 @@
         [19.5, 11.9],
         [3.5, 5.8],
         [3.5, 8.4],
-        [9.5, 5.8],
-        [9.5, 8.4],
-        [14.7, 5.8],
-        [14.7, 8.4],
-        [20.0, 6.8],
         [3.8, 15.6],
         [3.8, 18.2],
         [11.5, 14.6],
@@ -705,7 +706,15 @@
         ["item_ammo_box", 21.8, 15.0, 0],
         ["item_medikit", 21.8, 18.8, 0],
         ["item_ammo_box", 1.6, 4.7, 0],
-        ["item_computer", 1.7, 15.0, 0]
+        ["item_computer", 1.7, 15.0, 0],
+        ["item_flashlight", 11.5, 17.0, 200],
+        ["item_medikit", 11.2, 4.8, 0],
+        ["item_ammo_box", 16.2, 9.3, 0]
+      ],
+      "darkAreas": [
+        {"xCell": 6.5, "yCell": 3.5, "columns": 6, "rows": 7, "light": 0.06},
+        {"xCell": 12.5, "yCell": 3.5, "columns": 5, "rows": 7, "light": 0.06},
+        {"xCell": 17.5, "yCell": 3.5, "columns": 6, "rows": 7, "light": 0.3}
       ],
       "models": [
         ["School desk", 1.9, 6.6, 0],
@@ -843,7 +852,8 @@
         "__________________#.#___",
         "__________________#x#___"
       ],
-      "lights": [[19.5, 21.6, 1.5], [17.2, 17.0], [20.8, 17.0], [17.2, 13.5], [20.8, 13.5], [17.4, 7.5], [20.8, 7.5], [4.5, 6.0], [11.5, 6.0]],
+      "darkAreas": [{"xCell": 15.5, "yCell": 11.5, "columns": 7, "rows": 9, "light": 0.12}],
+      "lights": [[19.5, 21.6, 1.5], [17.4, 7.5], [20.8, 7.5], [4.5, 6.0], [11.5, 6.0]],
       "actors": [
         ["rifleman", 17.0, 14.0, 0],
         ["rifleman", 11.5, 12.0, 0],
@@ -1086,7 +1096,8 @@
         ["item_medikit", 2.2, 11.4, 0],
         ["item_ammo_box", 20.9, 14.6, 0],
         ["item_ammo_box", 4.2, 5.2, 0],
-        ["item_medikit", 19.2, 18.9, 0]
+        ["item_medikit", 19.2, 18.9, 0],
+        ["item_weapon_sniper_rifle", 9.8, 18.6, 0]
       ],
       "models": [
         ["Dry fountain", 10.4, 8.9, 0],
@@ -1470,24 +1481,24 @@
         "########################",
         "########################",
         "#...####################",
-        "#..............B...,.###",
-        "#.,,,,,,,,,,,,,B,,,,.###",
-        "########.##########,.###",
-        "########.##########,.###",
-        "########.##########,.###",
-        "########.##########,.###",
-        "########.##########,.###",
-        "##,,,,,,,,,,,,,,,,,,.###",
-        "##.................,.###",
-        "####.#######.######,.###",
-        "##.....###......###,.###",
-        "##.....###......###,.###",
-        "##.....###......###,.###",
-        "##.....###......###,.###",
-        "##.....###......###,.###",
-        "##.....###......###,.###",
-        "###################,.###",
-        "###################,.###",
+        "#..............B...~.###",
+        "#.,,,,,,,,,,,,,B,,,~.###",
+        "########.##########~.###",
+        "########.##########~.###",
+        "########.##########~.###",
+        "########.##########~.###",
+        "########.##########~.###",
+        "##,,,,,,,,,,,,,,,,,~.###",
+        "##.................~.###",
+        "####.#######.######~.###",
+        "##.....###......###~.###",
+        "##.....###......###~.###",
+        "##.....###......###~.###",
+        "##.....###......###~.###",
+        "##.....###......###~.###",
+        "##.....###......###~.###",
+        "###################~.###",
+        "###################~.###",
         "################......##",
         "################......##",
         "########################"

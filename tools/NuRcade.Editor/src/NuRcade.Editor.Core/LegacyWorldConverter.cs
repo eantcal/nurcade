@@ -29,6 +29,7 @@ public static class LegacyWorldConverter
             DefaultHorizonImage = map.Layers.Count == 0 ? map.DefaultHorizonImage : map.RootHorizonImage,
             Panorama360 = map.Layers.Count == 0 && map.Panorama360,
             SolarSkyMask = !exportVersion2 && map.Layers.Count == 0 ? map.SolarSkyMask : null,
+            DarkAreas = !exportVersion2 && map.Layers.Count == 0 ? map.DarkAreas?.ToList() : null,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
                 Rows = map.RowCount,
@@ -125,6 +126,7 @@ public static class LegacyWorldConverter
                 clone.Columns = null;
                 clone.Models = null;
                 clone.SolarSkyMask = null;
+                clone.DarkAreas = null;
             }
             world.Layers.Add(clone);
         }
@@ -145,6 +147,7 @@ public static class LegacyWorldConverter
             activeLayer.DefaultHorizonImage = map.DefaultHorizonImage;
             activeLayer.Panorama360 = map.Panorama360;
             activeLayer.SolarSkyMask = exportVersion2 ? null : map.SolarSkyMask;
+            activeLayer.DarkAreas = exportVersion2 ? null : map.DarkAreas?.ToList();
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
                 .Where(map.ActiveLayerSprites.Contains)
@@ -200,6 +203,7 @@ public static class LegacyWorldConverter
             DefaultHorizonImage = activeLayer is null ? world.DefaultHorizonImage : activeLayer.DefaultHorizonImage,
             Panorama360 = activeLayer?.Panorama360 ?? world.Panorama360,
             SolarSkyMask = activeLayer is null ? world.SolarSkyMask : activeLayer.SolarSkyMask,
+            DarkAreas = (activeLayer is null ? world.DarkAreas : activeLayer.DarkAreas)?.ToList(),
             PlayerStart = new WorldPlayerStart {
                 XCell = activePlayerStart.XCell,
                 YCell = activePlayerStart.YCell,
@@ -416,7 +420,8 @@ public static class LegacyWorldConverter
             clone.Floor = new WorldSurface {
                 Texture = block.Floor.Texture,
                 Height = block.Floor.Height,
-                FootstepMaterial = block.Floor.FootstepMaterial
+                FootstepMaterial = block.Floor.FootstepMaterial,
+                Liquid = block.Floor.Liquid
             };
         }
 
@@ -484,6 +489,7 @@ public static class LegacyWorldConverter
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
+            DarkAreas = layer.DarkAreas?.ToList(),
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
             Models = layer.Models is { Count: > 0 } ? layer.Models.Select(model => model with { }).ToList() : null,
@@ -597,6 +603,10 @@ public static class LegacyWorldConverter
             AttackBurstShots = sprite.AttackBurstShots,
             AttackBurstPauseSeconds = sprite.AttackBurstPauseSeconds,
             ProjectileSpeedCells = sprite.ProjectileSpeedCells,
+            MissileDamage = sprite.MissileDamage,
+            MissileSpeedCells = sprite.MissileSpeedCells,
+            MissileBlastCells = sprite.MissileBlastCells,
+            MissileIntervalSeconds = sprite.MissileIntervalSeconds,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,

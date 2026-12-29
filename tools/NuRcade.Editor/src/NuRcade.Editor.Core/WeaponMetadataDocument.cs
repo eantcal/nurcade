@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace NuRcade.Editor.Core;
 
 public sealed class WeaponMetadataDocument
@@ -9,6 +11,11 @@ public sealed class WeaponMetadataDocument
     public double ScreenHeightFraction { get; set; } = 0.45;
     public double Damage { get; set; }
     public double RangeCells { get; set; } = 8.0;
+    /// <summary>Zero for rounds that hit at once.</summary>
+    public double ProjectileSpeedCells { get; set; }
+    /// <summary>The telescopic sight and the display with the rounds. The editor only keeps them.</summary>
+    public JsonElement? Scope { get; set; }
+    public JsonElement? Counter { get; set; }
     /// <summary>Firing does not alert the enemies.</summary>
     public bool Silent { get; set; }
     public WeaponFireBehaviorMetadata? FireBehavior { get; set; }
@@ -61,4 +68,6 @@ public sealed class WeaponAnimationMetadata
     public double FrameDurationMs { get; set; } = 100.0;
     public bool Loop { get; set; } = true;
     public List<string> Files { get; set; } = [];
+    /// <summary>Where each frame shows the rounds. The editor only keeps it.</summary>
+    public JsonElement? Counters { get; set; }
 }

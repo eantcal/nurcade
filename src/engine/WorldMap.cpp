@@ -464,6 +464,19 @@ double WorldMap::floorHeightAt(double x, double y) const noexcept
 	return floorHeight(blockAtCell(row, column), u - column, v - row);
 }
 
+const nu::rcade::Liquid* WorldMap::liquidAt(double x, double y) const noexcept
+{
+	if (!(x >= 0.0 && y >= 0.0 && x < getMaxX() && y < getMaxY())) {
+		return nullptr;
+	}
+	const auto* block = blockAtCell(static_cast<int>(y / getCellDy()), static_cast<int>(x / getCellDx()));
+	const WorldModelMesh* support = nullptr;
+	if (!block || !block->floor.liquid || (groundHeightAt(x, y, &support), support)) {
+		return nullptr;
+	}
+	return &*block->floor.liquid;
+}
+
 nu::rcade::FootstepMaterial WorldMap::floorFootstepMaterialAt(double x, double y) const noexcept
 {
 	if (x >= 0.0 && y >= 0.0 && x < getMaxX() && y < getMaxY()) {
@@ -735,7 +748,7 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolic
 
 double WorldMap::actorSoundGain(Point2d listener, Point2d source, ActorSound kind) const noexcept
 {
-	const double rangeCells = kind == ActorSound::Shot ? 10.0 : 4.0;
+	const double rangeCells = kind == ActorSound::Shot ? 28.0 : 4.0;
 	const auto distance = std::hypot((source.first - listener.first) / getCellDx(),
 		(source.second - listener.second) / getCellDy());
 	if (distance >= rangeCells || blocksDirectPath(listener, source, true)) {

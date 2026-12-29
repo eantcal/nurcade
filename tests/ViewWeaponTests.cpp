@@ -221,3 +221,37 @@ TEST(ViewWeaponTests, AutomaticFireCooldownAndAnimationRestart)
     weapon.advance(0.04, false);
     EXPECT_EQ("fire", weapon.activeAnimationName());
 }
+
+TEST(ViewWeaponTests, TheDisplayCountsEveryRoundInEveryAnimation)
+{
+    ViewWeapon weapon;
+    const CounterCorners corners{ { { 10, 10 }, { 50, 10 }, { 50, 40 }, { 10, 40 } } };
+    for (const auto* name : { "idle", "fire", "reload" }) {
+        weapon.addAnimation({ name, { std::make_shared<Texture>(64, 64) }, 100.0, false, { corners } });
+    }
+    weapon.setAmmo(8, 16, 16);
+    weapon.setCounterColors(0x00D2FF, 0xFF5A30);
+    weapon.setAnimation("idle");
+    const auto lit = [&weapon](Color color) {
+        const auto* frame = weapon.currentFrame();
+        int count = 0;
+        for (uint32_t y = 0; y < 64; ++y) {
+            for (uint32_t x = 0; x < 64; ++x) count += (frame->getPixel(x, y) & 0xFFFFFF) == color;
+        }
+        return count;
+    };
+    const auto eight = lit(0x00D2FF);
+    EXPECT_GT(eight, 0);
+    EXPECT_EQ(weapon.currentFrame(), weapon.currentFrame()) << "The image is drawn once.";
+
+    ASSERT_TRUE(weapon.consumeRound());
+    weapon.setAnimation("fire");
+    const auto seven = lit(0x00D2FF);
+    EXPECT_GT(seven, 0);
+    EXPECT_LT(seven, eight);
+    for (int i = 0; i < 5; ++i) weapon.consumeRound();
+    EXPECT_EQ(lit(0x00D2FF), 0);
+    EXPECT_GT(lit(0xFF5A30), 0) << "Two of eight rounds are left.";
+    weapon.setAnimation("reload");
+    EXPECT_GT(lit(0xFF5A30), 0);
+}

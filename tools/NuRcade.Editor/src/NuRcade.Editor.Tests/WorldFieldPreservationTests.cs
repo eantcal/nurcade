@@ -31,7 +31,8 @@ public sealed class WorldFieldPreservationTests
                             "instruments": { "texture": "01", "displays": [ { "window": [0,0,8,8],
                               "layers": [ { "source": [0,0,4,4], "x": { "signal": "speed", "scale": 0.5 } } ] } ] } },
               "vertices": [[0,0,0,0,1,0,0,0],[1,0,0,0,1,0,1,0],[0,1,1,0,1,0,0,1]],
-              "indices": [0,1,2]
+              "indices": [0,1,2],
+              "falls": [ { "from": [0,0.8,0], "to": [0,0.1,0.2], "width": 0.3 } ]
             }
           },
           "spriteModels": { "robot": { "asset": "Robot", "scale": 0.5, "growSeconds": 1.5 } },
@@ -40,10 +41,12 @@ public sealed class WorldFieldPreservationTests
                         "light": { "enabled": true, "color": "#FFDDA6", "rangeCells": 2.4, "intensity": 0.95, "heightFraction": 0.8 } } ],
           "blocks": {
             "00": { "name": "Empty",
-                    "floor": { "texture": "01", "height": 0, "footstepMaterial": "tile" },
+                    "floor": { "texture": "01", "height": 0, "footstepMaterial": "tile",
+                               "liquid": { "flowEast": 0.3, "flowSouth": 0.1, "damagePerSecond": 1.5 } },
                     "walls": [ { "kind": "solid", "texture": "04", "bottom": 0, "top": 640,
                                  "footprint": { "minX": 0, "minZ": 0.4, "maxX": 1, "maxZ": 0.6 } } ] }
           },
+          "darkAreas": [ { "xCell": 0.1, "yCell": 0.2, "columns": 0.5, "rows": 0.6, "light": 0.05 } ],
           "cells": [["00"]]
         }
         """;

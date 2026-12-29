@@ -21,6 +21,9 @@ namespace {
 
 constexpr double kPi = std::numbers::pi;
 constexpr const char* kExplosionSound = "effects/explosions/cannon1.ogg";
+constexpr double kMissileTurnPerSecond = 0.55; // Radians.
+constexpr double kLauncherAside = 0.17; // Shares of the height of the shooter.
+constexpr double kLauncherHeight = 0.86;
 constexpr const char* kMeleeAttackSound = "effects/enemies/punch1.ogg";
 constexpr double kNoiseAlertSeconds = 6.0;
 constexpr double kNoiseRadiusMultiplier = 2.75;
@@ -228,6 +231,12 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.attackFovDegrees = (std::max)(1.0, instance.attackFovDegrees);
     actor.attackBurstShots = (std::max)(1, instance.attackBurstShots);
     actor.attackBurstPauseSeconds = (std::max)(0.1, instance.attackBurstPauseSeconds);
+    actor.missileDamage = (std::max)(0.0, instance.missileDamage);
+    actor.missileSpeedCells = (std::max)(1.0, instance.missileSpeedCells);
+    actor.missileBlastCells = (std::max)(0.3, instance.missileBlastCells);
+    actor.missileIntervalSeconds = (std::max)(1.0, instance.missileIntervalSeconds);
+    // The first plasma comes first, and two of them never launch together.
+    actor.missileSecondsRemaining = 1.5 + static_cast<double>(spriteIndex % 4) * 0.7;
     actor.mind.enabled = actor.chasePlayer && actor.attackDamage > 0.0 && actor.collidesWithWorld;
     actor.mind.homeFacing = sprite.facingRadians;
     actor.mind.random = static_cast<std::uint32_t>(spriteIndex * 2654435761u + 12345u);
@@ -404,6 +413,7 @@ std::vector<std::pair<double, double>> Combat::actorPositions(const SpriteCollec
 
 void Combat::update(const ActorScene& scene, double deltaSeconds)
 {
+    updateWading(scene, deltaSeconds);
     updatePlasma(scene, deltaSeconds);
     if (actors.empty()) {
         return;
@@ -416,6 +426,23 @@ void Combat::update(const ActorScene& scene, double deltaSeconds)
     m_sounds.updateVoices(scene, actors, deltaSeconds);
     updateMeleeAttacks(scene);
     syncActorStates(scene.sprites);
+}
+
+// Foul water wears the player down a point at a time.
+void Combat::updateWading(const ActorScene& scene, double deltaSeconds)
+{
+    const auto [x, y] = scene.player.getPosition();
+    const auto* water = deltaSeconds > 0.0 ? scene.map.liquidAt(x, y) : nullptr;
+    if (!water || water->damagePerSecond <= 0.0) {
+        m_wadingDamage = (std::min)(m_wadingDamage, 0.5); // Crossing it again and again is not free.
+        return;
+    }
+    m_wadingDamage += water->damagePerSecond * deltaSeconds;
+    if (m_wadingDamage >= 1.0) {
+        m_wadingDamage -= 1.0;
+        m_player.takeDamage(1.0);
+        m_sounds.play(wadingSound, 60);
+    }
 }
 
 void Combat::advanceAnimations(SpriteCollection& sprites, double deltaSeconds)
@@ -496,7 +523,7 @@ bool Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
         launchPlayerPlasma(scene, weapon);
         return false;
     }
-    const auto [actor, prop] = aimedTarget(scene, weapon.rangeCells() * averageCellSize(scene.map));
+    const auto [actor, prop] = aimedTarget(scene, weapon.rangeCells() * averageCellSize(scene.map), weapon.aiming());
     if (prop) {
         damageProp(scene, *prop, weapon.damage());
     }
@@ -516,9 +543,12 @@ void Combat::hitActor(const ActorScene& scene, SpriteActor& actor, double damage
     }
 }
 
-Combat::Target Combat::aimedTarget(const ActorScene& scene, double range)
+Combat::Target Combat::aimedTarget(const ActorScene& scene, double range, bool precise)
 {
     const auto aim = cameraRadians(scene.player);
+    const auto [playerX, playerY] = scene.player.getPosition();
+    const auto eye = scene.map.groundHeightAt(playerX, playerY) + scene.map.getCellDy() * scene.player.getCenterProj();
+    const auto climb = viewClimb(scene.player, scene.map);
     Target best;
     auto bestDistance = std::numeric_limits<double>::infinity();
     auto bestError = std::numeric_limits<double>::infinity();
@@ -533,6 +563,16 @@ Combat::Target Combat::aimedTarget(const ActorScene& scene, double range)
         const auto distance = std::sqrt(dx * dx + dy * dy);
         if (distance <= 1.0 || distance > range) {
             return false;
+        }
+        if (precise) {
+            // Through a telescopic sight the shot goes where the cross is, not somewhere near it.
+            minimumHalfAngle = kPi / 720.0;
+            const auto height = eye + climb * distance;
+            const auto feet = scene.map.groundHeightAt(sprite->x, sprite->y) + sprite->verticalOffset;
+            const auto slack = sprite->scale * 0.06;
+            if (height < feet - slack || height > feet + sprite->scale + slack) {
+                return false;
+            }
         }
         const auto error = std::abs(normalizeAngle(std::atan2(dy, dx) - aim));
         if (error > (std::max)(minimumHalfAngle, std::atan2(hitRadius(*sprite, share), distance))
@@ -613,6 +653,59 @@ void Combat::launchEnemyPlasma(const ActorScene& scene, const SpriteActor& shoot
         shooter.attackDamage, kPlasmaRangeCells * cell, shooter.spriteIndex });
 }
 
+void Combat::launchMissile(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite)
+{
+    const auto cell = averageCellSize(scene.map);
+    const double x = scene.player.getX();
+    const double y = scene.player.getY();
+    const auto dx = std::cos(sprite.facingRadians);
+    const auto dy = std::sin(sprite.facingRadians);
+    // From the launcher on the right shoulder.
+    Plasma::Point from{ sprite.x + (dx * 0.18 - dy * kLauncherAside) * sprite.scale,
+        scene.map.groundHeightAt(sprite.x, sprite.y) + sprite.verticalOffset + sprite.scale * kLauncherHeight,
+        sprite.y + (dy * 0.18 + dx * kLauncherAside) * sprite.scale };
+    if (scene.map.blocksAttack({ sprite.x, sprite.y }, { from[0], from[2] })) {
+        from[0] = sprite.x;
+        from[2] = sprite.y;
+    }
+    const Plasma::Point toward{ x - from[0],
+        scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * scene.player.getCenterProj() * 0.7 - from[1], y - from[2] };
+    const auto speed = shooter.missileSpeedCells * cell / (std::max)(1.0, std::hypot(toward[0], toward[1], toward[2]));
+    plasma.bolts.push_back({ from, { toward[0] * speed, toward[1] * speed, toward[2] * speed },
+        shooter.missileDamage, kPlasmaRangeCells * cell, shooter.spriteIndex, shooter.missileBlastCells });
+}
+
+// A missile follows the player, but it turns slowly: a step aside at the right moment is enough.
+void Combat::steerMissile(const ActorScene& scene, Plasma::Bolt& missile, double deltaSeconds)
+{
+    const auto [x, y] = scene.player.getPosition();
+    const Plasma::Point target{ x,
+        scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * scene.player.getCenterProj() * 0.7, y };
+    const auto& velocity = missile.velocity;
+    const auto speed = std::hypot(velocity[0], velocity[1], velocity[2]);
+    const auto away = std::hypot(target[0] - missile.at[0], target[1] - missile.at[1], target[2] - missile.at[2]);
+    if (speed <= 0.0 || away <= 1.0) {
+        return;
+    }
+    double aligned = 0.0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        aligned += velocity[axis] / speed * (target[axis] - missile.at[axis]) / away;
+    }
+    const auto angle = std::acos(std::clamp(aligned, -1.0, 1.0));
+    if (angle < 1.0e-4 || angle > kPi * 0.45) {
+        return; // It has gone past.
+    }
+    const auto share = (std::min)(1.0, kMissileTurnPerSecond * deltaSeconds / angle);
+    Plasma::Point turned{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        turned[axis] = std::lerp(velocity[axis] / speed, (target[axis] - missile.at[axis]) / away, share);
+    }
+    const auto length = std::hypot(turned[0], turned[1], turned[2]);
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        missile.velocity[axis] = turned[axis] / length * speed;
+    }
+}
+
 void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
 {
     if (deltaSeconds <= 0.0) {
@@ -620,7 +713,22 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
     }
     plasma.advance(scene.map, deltaSeconds);
     const auto cell = averageCellSize(scene.map);
+    struct Blast {
+        Plasma::Point at;
+        double damage;
+        double radiusCells;
+        std::optional<std::size_t> shooter;
+    };
+    std::vector<Blast> blasts;
     for (auto& bolt : plasma.bolts) {
+        if (bolt.missile()) {
+            steerMissile(scene, bolt, deltaSeconds);
+            bolt.smokeSeconds -= deltaSeconds;
+            if (bolt.smokeSeconds <= 0.0) {
+                bolt.smokeSeconds = 0.05;
+                plasma.smoke.push_back({ bolt.at });
+            }
+        }
         const auto from = bolt.at;
         const Plasma::Point to{ from[0] + bolt.velocity[0] * deltaSeconds,
             from[1] + bolt.velocity[1] * deltaSeconds, from[2] + bolt.velocity[2] * deltaSeconds };
@@ -669,6 +777,9 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
         }
         const bool body = hurtPlayer || hurtActor || hurtProp;
         if (!body && !impact) {
+            if (bolt.missile() && bolt.remaining <= 0.0) {
+                blasts.push_back({ bolt.at, bolt.damage, bolt.blastCells, bolt.shooter });
+            }
             continue;
         }
 
@@ -680,7 +791,9 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
         if (!body && impact->outside) {
             continue;
         }
-        plasma.burst(at);
+        if (!bolt.missile()) {
+            plasma.burst(at);
+        }
         Sprite place;
         place.x = at[0];
         place.y = at[2];
@@ -688,7 +801,14 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
             // From just in front of the wall, or the wall itself would silence it.
             place.x += impact->mark->normal[0] * 4.0;
             place.y += impact->mark->normal[2] * 4.0;
+            if (bolt.missile()) {
+                impact->mark->age = 30.0; // Soot without the green embers.
+            }
             plasma.burn(std::move(*impact->mark));
+        }
+        if (bolt.missile()) {
+            blasts.push_back({ { place.x, at[1], place.y }, damage, bolt.blastCells, shooter });
+            continue;
         }
         if (const auto volume = static_cast<int>(std::lround(90.0 * m_sounds.gain(scene, place, ActorSounds::Kind::Shot)));
             volume > 0) {
@@ -708,6 +828,24 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
         }
     }
     std::erase_if(plasma.bolts, [](const Plasma::Bolt& bolt) { return bolt.remaining <= 0.0; });
+    for (const auto& blast : blasts) {
+        plasma.burst(blast.at, blast.radiusCells * cell);
+        Sprite place;
+        place.x = blast.at[0];
+        place.y = blast.at[2];
+        // An explosion is heard from behind a corner too.
+        const auto away = std::hypot(place.x - scene.player.getX(), place.y - scene.player.getY()) / cell;
+        const auto volume = (std::max)(m_sounds.gain(scene, place, ActorSounds::Kind::Shot), 0.45 * (std::max)(0.0, 1.0 - away / 14.0));
+        if (volume > 0.02) {
+            m_sounds.play(kExplosionSound, static_cast<int>(std::lround(100.0 * volume)));
+        }
+        const auto shooter = std::find_if(props.begin(), props.end(),
+            [&](const RuntimeSpriteInfo& info) { return blast.shooter && info.spriteIndex == *blast.shooter; });
+        RuntimeSpriteInfo source = shooter != props.end() ? *shooter : RuntimeSpriteInfo{};
+        source.explosionDamage = blast.damage;
+        source.explosionRadiusCells = blast.radiusCells;
+        damageAround(scene, source, place.x, place.y, blast.shooter);
+    }
 }
 
 void Combat::damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage)
@@ -954,7 +1092,8 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
     }
 }
 
-void Combat::damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y)
+void Combat::damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y,
+    std::optional<std::size_t> shooter)
 {
     const auto cellSize = averageCellSize(scene.map);
     if (cellSize <= 0.0 || source.explosionDamage <= 0.0) {
@@ -966,13 +1105,14 @@ void Combat::damageAround(const ActorScene& scene, const RuntimeSpriteInfo& sour
         const auto dy = targetY - y;
         const auto distance = std::sqrt(dx * dx + dy * dy);
         return distance > radiusCells * cellSize
+                || (shooter && distance > cellSize * 0.4 && scene.map.blocksAttack({ x, y }, { targetX, targetY }))
             ? 0.0
             : source.explosionDamage * std::clamp(1.0 - distance / cellSize / radiusCells, 0.0, 1.0);
     };
 
     for (auto& actor : actors) {
         auto* sprite = scene.sprites.get(actor.spriteIndex);
-        if (!canBeHurt(actor) || !sprite || !sprite->visible) {
+        if (!canBeHurt(actor) || !sprite || !sprite->visible || actor.spriteIndex == shooter) {
             continue;
         }
         if (const auto damage = damageAt(sprite->x, sprite->y); damage > 0.0) {
@@ -985,7 +1125,7 @@ void Combat::damageAround(const ActorScene& scene, const RuntimeSpriteInfo& sour
     std::vector<std::pair<std::size_t, double>> damagedProps;
     for (std::size_t index = 0; index < props.size(); ++index) {
         const auto* sprite = scene.sprites.get(props[index].spriteIndex);
-        if (&props[index] == &source || !canBeBroken(props[index]) || !sprite || !sprite->visible) {
+        if (&props[index] == &source || props[index].spriteIndex == shooter || !canBeBroken(props[index]) || !sprite || !sprite->visible) {
             continue;
         }
         if (const auto damage = damageAt(sprite->x, sprite->y); damage > 0.0) {
@@ -1087,6 +1227,7 @@ void Combat::updateRangedAttacks(const ActorScene& scene, double deltaSeconds)
         if (!sprite || !sprite->visible) {
             continue;
         }
+        actor.missileSecondsRemaining = (std::max)(0.0, actor.missileSecondsRemaining - deltaSeconds);
         const auto range = cellSize
             * (actor.attackRangeCells > 0.0 ? actor.attackRangeCells : actor.detectionRadiusCells);
         if (!seesPlayer(scene, actor, *sprite, range)) {
@@ -1107,6 +1248,19 @@ void Combat::updateRangedAttacks(const ActorScene& scene, double deltaSeconds)
         }
         sprite->setAnimationOrFallback("attack", "idle");
         sprite->restartModelAttack();
+        // Never so near that the blast would reach the shooter too.
+        if (actor.missileDamage > 0.0 && actor.missileSecondsRemaining <= 0.0 && actor.attackBurstShotsRemaining == (std::max)(1, actor.attackBurstShots)
+            && std::hypot(scene.player.getX() - sprite->x, scene.player.getY() - sprite->y) > (actor.missileBlastCells + 1.0) * cellSize) {
+            if (!m_sounds.playEvent(scene, *sprite, "attack", actor.shotStop.get_token(), ActorSounds::Kind::Shot)) {
+                m_sounds.playEffect(scene, actor, *sprite, plasmaFireSound, 80, ActorSounds::Kind::Shot);
+            }
+            launchMissile(scene, actor, *sprite);
+            actor.missileSecondsRemaining = actor.missileIntervalSeconds;
+            actor.attackBurstShotsRemaining = 0;
+            actor.attackHoldSecondsRemaining = 0.5;
+            actor.attackCooldownRemaining = 1.1;
+            continue;
+        }
         const bool flies = actor.projectileSpeedCells > 0.0;
         if (flies) {
             m_sounds.playEffect(scene, actor, *sprite, plasmaFireSound, 80, ActorSounds::Kind::Shot);

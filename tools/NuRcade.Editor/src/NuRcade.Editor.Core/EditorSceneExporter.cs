@@ -223,6 +223,7 @@ public static class EditorSceneExporter
             RootHorizonImage = document.RootHorizonImage,
             Panorama360 = document.Panorama360,
             SolarSkyMask = document.SolarSkyMask,
+            DarkAreas = document.DarkAreas?.ToList(),
             PlayerTurn = LegacyWorldConverter.ClonePlayerTurn(document.PlayerTurn),
             MessageLog = document.MessageLog,
             PlayerStart = new WorldPlayerStart {
@@ -552,6 +553,7 @@ public static class EditorSceneExporter
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
+            DarkAreas = layer.DarkAreas?.ToList(),
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),

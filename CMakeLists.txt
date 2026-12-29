@@ -48,6 +48,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/ActorSounds.cpp
     src/engine/ActorSystem.cpp
     src/engine/ActorTactics.cpp
+    src/engine/AmmoCounter.cpp
     src/engine/Arsenal.cpp
     src/engine/Cheats.cpp
     src/engine/Checkpoint.cpp
@@ -81,6 +82,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
+    src/engine/ScopeView.cpp
     src/engine/ViewWeapon.cpp
     src/engine/Voice.cpp
     src/engine/WorldJsonLoader.cpp

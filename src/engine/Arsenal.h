@@ -48,6 +48,7 @@ public:
     struct Controls {
         bool fire = false;
         bool reload = false;
+        bool aim = false; // Looks through the telescopic sight, or stops.
         std::array<bool, 9> select{};
         bool unarmed = false; // Puts the weapon away.
     };
@@ -86,6 +87,7 @@ public:
     Pickup pickUp(const std::string& file, bool equipNew = false);
     // Display name of a weapon of the arsenal, or empty.
     std::string displayName(const std::string& file) const;
+    bool hasScope(const std::string& file) const;
 
     // Refills the weapon in hand, or else one that ran out, which returns to the hand.
     // Returns the refilled weapon, or null when none needs ammunition.

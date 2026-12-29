@@ -940,14 +940,16 @@ TEST(ActorSystemTests, ShotsPassOverFurnitureLowerThanTheEyes)
 TEST(ActorSystemTests, ActorSoundsFadeToSilenceAtFourCells)
 {
     WorldMap map;
-    const Cell cells[12]{};
-    ASSERT_TRUE(map.setCells(cells, 1, 12));
+    const Cell cells[32]{};
+    ASSERT_TRUE(map.setCells(cells, 1, 32));
     map.resizeCell(64, 64);
     using Sound = WorldMap::ActorSound;
     EXPECT_DOUBLE_EQ(0.75, map.actorSoundGain({ 32, 32 }, { 96, 32 }, Sound::Speech));
     EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 288, 32 }, Sound::Speech));
-    EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 352, 32 }, Sound::Shot));
-    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 672, 32 }, Sound::Shot));
+    // Gunfire carries through a whole hall.
+    EXPECT_DOUBLE_EQ(0.5625, map.actorSoundGain({ 32, 32 }, { 480, 32 }, Sound::Shot));
+    EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 928, 32 }, Sound::Shot));
+    EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 1824, 32 }, Sound::Shot));
     EXPECT_DOUBLE_EQ(1.0, map.actorSoundGain({ 32, 32 }, { 32, 32 }));
     EXPECT_DOUBLE_EQ(0.25, map.actorSoundGain({ 32, 32 }, { 160, 32 }));
     EXPECT_DOUBLE_EQ(0.0, map.actorSoundGain({ 32, 32 }, { 288, 32 }));

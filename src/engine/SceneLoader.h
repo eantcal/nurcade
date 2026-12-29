@@ -43,6 +43,10 @@ public:
 		double attackFovDegrees = 70.0;
 		int attackBurstShots = 3;
 		double attackBurstPauseSeconds = 1.2;
+		double missileDamage = 0.0; // Also launches missiles, unless zero.
+		double missileSpeedCells = 6.0;
+		double missileBlastCells = 1.5;
+		double missileIntervalSeconds = 6.0;
 		double pickupHealth = 0.0;
 		bool unlocksMap = false;
 		bool savePoint = false;

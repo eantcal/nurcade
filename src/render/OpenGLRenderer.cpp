@@ -462,15 +462,16 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
     const auto projectionHeight = camera.getYProjRes();
     const auto outerRay = std::max(halfVisual, projectionWidth - halfVisual);
     const auto horizonRow = (projectionHeight + camera.getSlope()) / 2;
-    const auto focalX = 1.0 / std::tan(outerRay * angleUnit);
+    const auto zoom = view.viewWeapon ? view.viewWeapon->zoom() : 1.0;
+    const auto focalX = zoom / std::tan(outerRay * angleUnit);
     // At a fixed viewport height each world unit retains its horizontal pixel size.
     const auto scaleX = projection == OpenGLProjection::Panoramic ? static_cast<double>(height) / width : 1.0;
     return {
         static_cast<float>(focalX * scaleX),
-        static_cast<float>(2.0 * wallProjectionScale / view.map.getCellDy() / projectionHeight),
-        1.0f - 2.0f * horizonRow / projectionHeight,
-        static_cast<float>(-halfVisual * angleUnit),
-        static_cast<float>(angleUnit * projectionWidth / width),
+        static_cast<float>(2.0 * zoom * wallProjectionScale / view.map.getCellDy() / projectionHeight),
+        static_cast<float>(zoom) * (1.0f - 2.0f * horizonRow / projectionHeight),
+        static_cast<float>(-halfVisual * angleUnit / zoom),
+        static_cast<float>(angleUnit * projectionWidth / width / zoom),
         projection == OpenGLProjection::Panoramic ? static_cast<float>(view.cameraRoll) : 0.0f,
         static_cast<float>(width) / static_cast<float>(height),
     };
@@ -608,7 +609,14 @@ in vec3 restPosition;
 in float occlusion;
 uniform bool rigged;
 uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
-uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Four for flames, then the time. Zero for everything else.
+uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Four for flames, then the time.
+// Five for falling water and six for the foam where it lands, then the time. Seven for a missile, a quarter more when it comes head on, eight for its smoke and nine for its explosion.
+uniform float liquid; // The time plus one. Zero for surfaces that do not flow.
+uniform vec4 flowNorth; // The current at the two corners to the north, then at those to the south.
+uniform vec4 flowSouth;
+uniform int darkAreaCount;
+uniform vec4 darkAreas[8]; // West, north, east and south.
+uniform vec4 darkAreaLight[8]; // Only x.
 uniform float contactShadow; // Opacity of a soft shadow on the floor. Zero for everything else.
 uniform float emissive;
 uniform sampler2D emissiveMap;
@@ -738,6 +746,34 @@ float lampVisibility(int map, vec3 fromLamp, vec3 normal, float range) {
 }
 
 vec2 surfaceUv; // Scanned surfaces can repeat inside a cell.
+vec2 laterUv; // Of the second image of moving water, half a period later.
+float laterShare = 0.0;
+
+// Moves the image of water along the current. Two images take turns, so that neither is ever stretched far.
+void moveWater(float time) {
+    vec2 flow = mix(mix(flowNorth.xy, flowNorth.zw, texcoord.x), mix(flowSouth.xy, flowSouth.zw, texcoord.x), texcoord.y);
+    const float period = 1.6;
+    float first = fract(time / period), second = fract(time / period + 0.5);
+    surfaceUv = texcoord - flow * (first - 0.5) * period;
+    laterUv = texcoord - flow * (second - 0.5) * period + 0.37;
+    laterShare = abs(1.0 - 2.0 * first);
+}
+
+vec4 surfaceTexture(sampler2D map) {
+    vec4 value = texture(map, surfaceUv);
+    return liquid > 0.0 ? mix(value, texture(map, laterUv), laterShare) : value;
+}
+
+float roomBrightness() {
+    float light = brightness;
+    for (int i = 0; i < darkAreaCount; ++i) {
+        vec4 area = darkAreas[i];
+        if (worldPosition.x > area.x && worldPosition.z > area.y && worldPosition.x < area.z && worldPosition.z < area.w) {
+            light *= darkAreaLight[i].x;
+        }
+    }
+    return light;
+}
 
 // Set by materialLight for the ambient light of rigged bodies.
 vec3 bodyNormal;
@@ -813,7 +849,7 @@ vec3 materialLight(vec3 base, out float cavity) {
     if (pbr) {
         view = normalize(vec3(-cameraOffset.x, cameraHeight - worldPosition.y, -cameraOffset.y));
         if (modelMaterial.z > 0.0) {
-            vec3 packedProperties = texture(metallicRoughnessMap, surfaceUv).rgb;
+            vec3 packedProperties = surfaceTexture(metallicRoughnessMap).rgb;
             parameters *= packedProperties.bg;
             reflectionOcclusion = packedProperties.r;
             if (modelMaterial.w > 2.5) cavity = packedProperties.r;
@@ -828,6 +864,13 @@ vec3 materialLight(vec3 base, out float cavity) {
                 vec3 bitangent = cross(normal, tangent) * sign(det);
                 vec4 detail = textureGrad(normalMap, surfaceUv, uvDx, uvDy);
                 vec3 mapped = detail.rgb * 2.0 - 1.0;
+                if (liquid > 0.0) {
+                    // Small waves run over the large ones.
+                    vec2 shiver = vec2(0.031, -0.043) * liquid;
+                    mapped = mix(mapped, textureGrad(normalMap, laterUv, uvDx, uvDy).rgb * 2.0 - 1.0, laterShare) * vec3(1.5, 1.5, 1.0)
+                        + (textureGrad(normalMap, surfaceUv * 2.7 + shiver, uvDx * 2.7, uvDy * 2.7).rgb * 2.0 - 1.0)
+                        + (textureGrad(normalMap, laterUv * 2.7 - shiver, uvDx * 2.7, uvDy * 2.7).rgb * 2.0 - 1.0) * vec3(0.6, 0.6, 1.0);
+                }
                 if (modelMaterial.w > 2.5) {
                     // Architectural UVs increase downward. OpenGL normal maps use +Y up.
                     mapped.y = -mapped.y;
@@ -934,6 +977,118 @@ float distanceLight() {
     return min(1.0, projectedHeight * inverseDepthShading);
 }
 
+)" /* Another literal, for the same reason. */ R"(
+// Light on something without a surface, like foam or smoke.
+vec3 airLight() {
+    vec3 light = vec3(roomBrightness() * 0.55);
+    for (int i = 0; i < pointLightCount; ++i) {
+        vec3 relative = (pointLightPositionRange[i].xyz - worldPosition) / pointLightPositionRange[i].w;
+        float attenuation = max(0.0, 1.0 - dot(relative, relative));
+        light += pointLightColorIntensity[i].rgb * pointLightColorIntensity[i].w * attenuation * attenuation * 0.42;
+    }
+    if (flashlight > 0.0) {
+        vec3 delta = worldPosition - flashlightPositionRange.xyz;
+        float away = length(delta);
+        float reach = away / flashlightPositionRange.w;
+        if (reach < 1.0) light += flashlight * 0.45 * smoothstep(0.80, 0.97, dot(delta / away, flashlightDirection)) * (1.0 - reach * reach) / (1.0 + 6.0 * reach);
+    }
+    return min(light, vec3(1.25));
+}
+
+// Across goes from -1 to 1 and along from zero, at the edge, to the length of the fall. The seed is the light of the vertex.
+vec4 fallingWater(vec2 at, float time, float seed) {
+    float along = at.y;
+    float share = clamp(surfaceLight, 0.0, 1.0);
+    float ragged = 0.16 * (valueNoise(vec3(along * 5.0 - time * 5.0, seed, sign(at.x) * 3.0)) - 0.2) * (0.4 + 1.6 * share);
+    float body = smoothstep(1.0, 0.80, abs(at.x) + ragged);
+    // The water speeds up as it falls: the streaks grow longer.
+    float down = sqrt(along + 0.04) * 4.2 - time * 3.4;
+    float coarse = valueNoise(vec3(at.x * 3.4, down * 1.1, 7.0));
+    float fine = valueNoise(vec3(at.x * 11.0, down * 1.9, 11.0));
+    float thread = valueNoise(vec3(at.x * 27.0, down * 1.3, 19.0));
+    float white = 0.20 + 0.75 * smoothstep(0.35, 0.85, 0.45 * coarse + 0.35 * fine + 0.20 * thread) + 0.35 * share * share;
+    float holes = smoothstep(0.10, 0.42, coarse * 0.6 + thread * 0.4 + 0.30 * (1.0 - share));
+    float cover = body * holes * mix(0.62, 0.92, clamp(white, 0.0, 1.0));
+    vec3 water = mix(vec3(0.20, 0.25, 0.20), vec3(0.86, 0.92, 0.86), clamp(white, 0.0, 1.0));
+    return vec4(water * airLight() * cover, cover);
+}
+
+// Foam that spreads on the water, and with a seed above one the spray that rises from it.
+vec4 landingFoam(vec2 at, float time, float seed) {
+    float away = length(at);
+    if (seed > 1.0) {
+        float rise = valueNoise(vec3(at.x * 2.4, at.y * 2.2 - time * 2.6, 3.0)) * 0.6 + valueNoise(vec3(at.x * 7.0, at.y * 6.0 - time * 5.2, 5.0)) * 0.4;
+        float mist = smoothstep(1.0, 0.0, away) * smoothstep(0.38, 0.85, rise) * 0.55;
+        return vec4(vec3(0.85, 0.90, 0.86) * airLight() * mist, mist);
+    }
+    float angle = atan(at.y, at.x);
+    vec3 outward = vec3(cos(angle) * 2.2, sin(angle) * 2.2, away * 3.2 - time * 1.5);
+    float bubbles = valueNoise(outward * 1.7) * 0.55 + valueNoise(vec3(at * 7.0, time * 1.6)) * 0.45;
+    float rings = 0.5 + 0.5 * sin(away * 21.0 - time * 7.5 + 2.0 * valueNoise(vec3(at * 2.0, time * 0.4)));
+    float foam = smoothstep(1.0, 0.15, away) * (smoothstep(0.42 + 0.30 * away, 0.80, bubbles) + 0.16 * rings * (1.0 - away));
+    foam = clamp(foam + smoothstep(0.34, 0.05, away) * 0.75, 0.0, 0.92);
+    return vec4(vec3(0.82, 0.88, 0.80) * airLight() * foam, foam);
+}
+
+// The tail of the flame is at zero and the point of the missile at one.
+vec4 missileColor(vec2 at) {
+    float flame = 0.0;
+    vec3 light = vec3(0.0);
+    float tail = (0.34 - at.y) / 0.34;
+    if (tail > 0.0 && tail < 1.0) {
+        float width = 0.30 * (1.0 - tail) * (0.75 + 0.5 * valueNoise(vec3(at.y * 9.0 + plasma.y * 26.0, plasma.z, 1.0)));
+        flame = smoothstep(width, width * 0.2, abs(at.x)) * (1.0 - tail);
+        light = mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.93, 0.70), flame) * flame * 1.6;
+    }
+    float glow = pow(max(0.0, 1.0 - length(vec2(at.x, (at.y - 0.30) * 2.0))), 2.5) * 0.55;
+    light += vec3(1.0, 0.52, 0.16) * glow;
+    float wide = at.y > 0.80 ? 0.115 * sqrt(max(0.0, 1.0 - (at.y - 0.80) / 0.20)) : at.y > 0.30 ? 0.115 : 0.0;
+    if (at.y > 0.30 && at.y < 0.48) wide = mix(0.30, 0.115, (at.y - 0.30) / 0.18); // Fins.
+    float body = wide > 0.0 ? smoothstep(wide, wide - 0.03, abs(at.x)) : 0.0;
+    float round_ = sqrt(max(0.0, 1.0 - pow(at.x / 0.12, 2.0)));
+    vec3 paint = at.y > 0.78 ? vec3(0.62, 0.10, 0.06) : at.y > 0.70 ? vec3(0.75, 0.62, 0.12) : vec3(0.30, 0.33, 0.27);
+    vec3 shell = paint * (0.25 + 0.75 * round_) * (airLight() + 0.25);
+    return vec4(mix(light, shell, body), max(body, flame * 0.4));
+}
+
+// Head on: the round nose in front of the fins, with the flame around them.
+vec4 missileFront(vec2 at) {
+    float away = length(at);
+    float flicker = 0.85 + 0.3 * valueNoise(vec3(plasma.y * 24.0, plasma.z, 2.0));
+    vec3 light = vec3(1.0, 0.55, 0.18) * pow(max(0.0, 1.0 - away * 2.0), 2.0) * 1.8 * flicker;
+    vec2 turned = abs(vec2(at.x + at.y, at.x - at.y)) * 0.7071;
+    float fins = smoothstep(0.022, 0.012, min(turned.x, turned.y)) * smoothstep(0.31, 0.29, away);
+    float body = smoothstep(0.120, 0.105, away);
+    float round_ = sqrt(max(0.0, 1.0 - away * away / 0.0144));
+    vec3 paint = away < 0.085 ? vec3(0.62, 0.10, 0.06) : vec3(0.75, 0.62, 0.12);
+    vec3 shell = mix(vec3(0.16, 0.18, 0.15), paint * (0.3 + 0.7 * round_), body) * (airLight() + 0.25);
+    float solid = max(body, fins);
+    return vec4(mix(light, shell, solid), solid);
+}
+
+vec4 missileSmoke(vec2 at) {
+    float grain = valueNoise(vec3(at * 1.8, plasma.z + plasma.y)) * 0.6 + valueNoise(vec3(at * 4.6, plasma.z - plasma.y)) * 0.4;
+    float cover = smoothstep(1.0, 0.15, length(at) + (grain - 0.5) * 0.9) * 0.50 * (1.0 - plasma.y) * (1.0 - plasma.y);
+    vec3 warm = vec3(1.0, 0.42, 0.10) * smoothstep(0.16, 0.0, plasma.y) * 0.8;
+    return vec4((vec3(0.52, 0.50, 0.48) * airLight() + warm) * cover, cover);
+}
+
+vec4 missileBlast(vec2 at) {
+    float age = plasma.y;
+    float grow = 0.30 + 0.70 * sqrt(age);
+    vec2 p = at / grow;
+    float away = length(p);
+    float grain = 0.55 * valueNoise(vec3(p * 2.1, plasma.z + age * 1.6)) + 0.30 * valueNoise(vec3(p * 5.3, plasma.z - age * 2.0))
+        + 0.15 * valueNoise(vec3(p * 12.0, plasma.z));
+    float shape = smoothstep(1.0, 0.45, away + (grain - 0.5) * 0.95);
+    float heat = clamp(shape * (1.55 - 2.1 * age) + (grain - 0.45) * 0.9, 0.0, 1.0) * smoothstep(0.85, 0.35, age);
+    vec3 fire = vec3(1.5, 0.95, 0.42) * vec3(sqrt(heat), heat, heat * heat);
+    float smoke = shape * smoothstep(0.02, 0.35, age) * (1.0 - smoothstep(0.5, 1.0, age)) * 0.80;
+    float flash = smoothstep(0.16, 0.0, age) * pow(max(0.0, 1.0 - length(at)), 1.5);
+    vec3 soot = vec3(0.13, 0.12, 0.115) * (0.5 + grain) * (airLight() + 0.2);
+    return vec4(soot * smoke + fire * shape + vec3(1.0, 0.85, 0.6) * flash, max(smoke, heat * shape * 0.6));
+}
+
 // The colour is already multiplied by its opacity, so that light adds and soot covers.
 vec4 plasmaColor() {
     const vec3 glow = vec3(0.16, 1.0, 0.42);
@@ -1017,6 +1172,26 @@ void main() {
         color = vec4(0.0, 0.0, 0.0, contactShadow * fade * fade);
         return;
     }
+    if (plasma.x > 8.5) {
+        color = missileBlast(texcoord);
+        return;
+    }
+    if (plasma.x > 7.5) {
+        color = missileSmoke(texcoord);
+        return;
+    }
+    if (plasma.x > 6.5) {
+        color = plasma.x > 7.1 ? missileFront(texcoord) : missileColor(texcoord);
+        return;
+    }
+    if (plasma.x > 5.5) {
+        color = landingFoam(texcoord, plasma.y, surfaceLight);
+        return;
+    }
+    if (plasma.x > 4.5) {
+        color = fallingWater(texcoord, plasma.y, plasma.z);
+        return;
+    }
     if (plasma.x > 3.5) {
         // The seed of a candle is above one.
         color = surfaceLight > 1.0 ? candleFlame(texcoord, plasma.y, surfaceLight - 1.0) : fireFlame(texcoord, plasma.y, surfaceLight);
@@ -1032,7 +1207,8 @@ void main() {
         return;
     }
     surfaceUv = modelMaterial.w > 2.5 ? texcoord * modelMaterial.z : texcoord;
-    vec4 texel = texture(albedo, surfaceUv);
+    if (liquid > 0.0) moveWater(liquid - 1.0);
+    vec4 texel = surfaceTexture(albedo);
     if (alphaMode == 0) {
         texel.a = 1.0;
     } else if (alphaMode == 1) {
@@ -1065,7 +1241,7 @@ void main() {
         discard;
     }
     if (pbr) {
-        float ambient = brightness * surfaceLight;
+        float ambient = roomBrightness() * surfaceLight;
         if (inverseDepthShading > 0.0) ambient *= distanceLight();
         vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
         // Match the surrounding legacy walls' ambient gain in linear space.
@@ -1075,9 +1251,9 @@ void main() {
         if (emissive > 0.0) localLight += pow(texture(emissiveMap, texcoord).rgb, vec3(2.2)) * emissive;
         vec3 lit = rigged ? bodyAmbient(base, fill) + localLight * mix(1.0, occlusion, 0.5) : base * fill + localLight;
         texel.rgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
-    } else if (solarActive || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
+    } else if (solarActive || darkAreaCount > 0 || brightness != 1.0 || inverseDepthShading > 0.0 || surfaceLight < 1.0
         || any(greaterThan(localLight, vec3(0.0)))) {
-        float light = brightness * surfaceLight;
+        float light = roomBrightness() * surfaceLight;
         if (inverseDepthShading > 0.0) {
             light *= distanceLight();
         }
@@ -1589,6 +1765,12 @@ struct OpenGLRenderer::Impl {
     GLint injuryLocation = -1;
     GLint contactShadowLocation = -1;
     GLint plasmaLocation = -1;
+    GLint liquidLocation = -1;
+    GLint flowNorthLocation = -1;
+    GLint flowSouthLocation = -1;
+    GLint darkAreaCountLocation = -1;
+    GLint darkAreasLocation = -1;
+    GLint darkAreaLightLocation = -1;
     GLint cameraXZLocation = -1;
     GLint cameraHeightLocation = -1;
     GLint modelMaterialLocation = -1;
@@ -1646,6 +1828,12 @@ struct OpenGLRenderer::Impl {
         injuryLocation = gl.getUniformLocation(worldProgram, "injury");
         contactShadowLocation = gl.getUniformLocation(worldProgram, "contactShadow");
         plasmaLocation = gl.getUniformLocation(worldProgram, "plasma");
+        liquidLocation = gl.getUniformLocation(worldProgram, "liquid");
+        flowNorthLocation = gl.getUniformLocation(worldProgram, "flowNorth");
+        flowSouthLocation = gl.getUniformLocation(worldProgram, "flowSouth");
+        darkAreaCountLocation = gl.getUniformLocation(worldProgram, "darkAreaCount");
+        darkAreasLocation = gl.getUniformLocation(worldProgram, "darkAreas");
+        darkAreaLightLocation = gl.getUniformLocation(worldProgram, "darkAreaLight");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
         cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
@@ -1674,7 +1862,9 @@ struct OpenGLRenderer::Impl {
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0
-            || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0 || overlayLocation < 0
+            || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0
+            || liquidLocation < 0 || flowNorthLocation < 0 || flowSouthLocation < 0
+            || darkAreaCountLocation < 0 || darkAreasLocation < 0 || darkAreaLightLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
             || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
@@ -2300,10 +2490,19 @@ struct OpenGLRenderer::Impl {
             lights.push_back({ { static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2]),
                 map.getCellDx() * cells }, { 0.22f, 1.0f, 0.46f, intensity } });
         };
+        const auto fire = [&](const Plasma::Point& at, float cells, float intensity) {
+            add(at, cells, intensity);
+            lights.back().colorIntensity = { 1.0f, 0.56f, 0.20f, intensity };
+        };
         for (const auto& bolt : plasma.bolts) {
-            add(bolt.at, 1.8f, 1.1f);
+            bolt.missile() ? fire(bolt.at, 2.2f, 1.3f) : add(bolt.at, 1.8f, 1.1f);
         }
         for (const auto& burst : plasma.bursts) {
+            if (burst.blast > 0.0) {
+                const auto left = static_cast<float>(1.0 - burst.age / burst.seconds());
+                fire(burst.at, 4.5f, 3.2f * left * left);
+                continue;
+            }
             add(burst.at, 2.4f, 1.8f * static_cast<float>(1.0 - burst.age / Plasma::kBurstSeconds));
         }
     }
@@ -2341,6 +2540,19 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(cameraHeightLocation, static_cast<float>(
             scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(x, z)));
         gl.uniform1f(brightnessLocation, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)));
+        std::array<GLfloat, 4 * WorldMap::kMaxDarkAreas> dark{}, darkLight{};
+        const auto& areas = scene.map.darkAreas();
+        for (std::size_t i = 0; i < areas.size(); ++i) {
+            const auto& area = areas[i];
+            const std::array edges{ area.minX, area.minZ, area.maxX, area.maxZ };
+            std::copy(edges.begin(), edges.end(), dark.begin() + static_cast<std::ptrdiff_t>(4 * i));
+            darkLight[4 * i] = area.light;
+        }
+        if (!areas.empty()) {
+            gl.uniform4fv(darkAreasLocation, static_cast<GLsizei>(areas.size()), dark.data());
+            gl.uniform4fv(darkAreaLightLocation, static_cast<GLsizei>(areas.size()), darkLight.data());
+        }
+        gl.uniform1i(darkAreaCountLocation, static_cast<GLint>(areas.size()));
         gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
         auto lights = pointLights;
@@ -2756,10 +2968,42 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
+    // A picture along the path, turned toward the camera. From the front only its light and the round nose remain.
+    template <typename Draw>
+    static void drawMissile(const Plasma::Bolt& bolt, const Plasma::Point& eye, double cell, double seconds, const Draw& draw)
+    {
+        const auto length = [](const Plasma::Point& p) { return std::max(1.0e-6, std::hypot(p[0], p[1], p[2])); };
+        const auto across = [](const Plasma::Point& a, const Plasma::Point& b) {
+            return Plasma::Point{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        };
+        const auto scaled = [](Plasma::Point p, double factor) {
+            for (auto& value : p) value *= factor;
+            return p;
+        };
+        const auto ahead = scaled(bolt.velocity, 1.0 / length(bolt.velocity));
+        const Plasma::Point view{ bolt.at[0] - eye[0], bolt.at[1] - eye[1], bolt.at[2] - eye[2] };
+        auto side = across(ahead, scaled(view, 1.0 / length(view)));
+        const auto seen = std::hypot(side[0], side[1], side[2]); // The sine of the angle between path and view.
+        const auto size = cell * 0.30; // From the tail of the flame to the point.
+        if (seen < 0.35) {
+            const auto flat = (std::max)(1.0e-6, std::hypot(view[0], view[2]));
+            draw(7.25f, seconds, bolt.at, { -view[2] / flat, 0.0, view[0] / flat }, { 0.0, 1.0, 0.0 },
+                { size * 0.5, size * 0.5, size * 0.5, size * 0.5 }, size);
+            return;
+        }
+        side = scaled(side, 1.0 / seen);
+        const auto& up = ahead;
+        auto at = bolt.at;
+        for (std::size_t axis = 0; axis < at.size(); ++axis) {
+            at[axis] -= up[axis] * size * 0.65;
+        }
+        draw(7.0f, seconds, at, side, up, { size * 0.5, size * 0.5, size * 0.3, size }, size);
+    }
+
     void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading)
     {
         const auto* plasma = scene.plasma;
-        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty())) {
+        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty() && plasma->smoke.empty())) {
             return;
         }
         glEnable(GL_BLEND);
@@ -2798,7 +3042,28 @@ struct OpenGLRenderer::Impl {
             draw(kind, age, at, right, { 0.0, 1.0, 0.0 }, { radius, radius, radius, radius }, radius);
         };
         const auto cell = static_cast<double>(scene.map.getCellDx());
+        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        const Plasma::Point eye{ cameraX,
+            scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(cameraX, cameraZ), cameraZ };
+        const auto distance = [&](const Plasma::Point& at) {
+            return (at[0] - eye[0]) * heading.first + (at[2] - eye[2]) * heading.second;
+        };
+        std::vector<const Plasma::Puff*> puffs;
+        for (const auto& puff : plasma->smoke) {
+            puffs.push_back(&puff);
+        }
+        std::sort(puffs.begin(), puffs.end(), [&](const auto* a, const auto* b) { return distance(a->at) > distance(b->at); });
+        for (const auto* puff : puffs) {
+            const auto age = puff->age / Plasma::kPuffSeconds;
+            auto at = puff->at;
+            at[1] += cell * 0.10 * age;
+            light(8.0f, age, at, cell * (0.05 + 0.15 * std::sqrt(age)));
+        }
         for (const auto& bolt : plasma->bolts) {
+            if (bolt.missile()) {
+                drawMissile(bolt, eye, cell, sceneSeconds(scene), draw);
+                continue;
+            }
             const auto speed = std::hypot(bolt.velocity[0], bolt.velocity[1], bolt.velocity[2]);
             constexpr int tail = 5;
             for (int i = tail; i >= 0; --i) {
@@ -2810,9 +3075,99 @@ struct OpenGLRenderer::Impl {
             }
         }
         for (const auto& burst : plasma->bursts) {
-            light(2.0f, burst.age / Plasma::kBurstSeconds, burst.at, cell * 0.32);
+            const auto age = burst.age / burst.seconds();
+            if (burst.blast <= 0.0) {
+                light(2.0f, age, burst.at, cell * 0.32);
+                continue;
+            }
+            // Three balls of fire side by side, because the floor and the ceiling would cut a single large one.
+            // One in the face must not hide the whole picture.
+            const auto room = std::hypot(burst.at[0] - eye[0], burst.at[2] - eye[2]) * 0.6;
+            const auto radius = (std::min)({ burst.blast * 0.6, cell * 0.55, (std::max)(room, cell * 0.12) });
+            for (const double aside : { -0.55, 0.55, 0.0 }) {
+                auto at = burst.at;
+                at[0] += right[0] * aside * radius;
+                at[1] = (std::max)(at[1], scene.map.groundHeightAt(at[0], at[2]) + radius * 0.85);
+                at[2] += right[2] * aside * radius;
+                light(9.0f, age, at, aside == 0.0 ? radius : radius * 0.75);
+            }
         }
         gl.uniform3f(plasmaLocation, 0.0f, 0.0f, 0.0f);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
+    // A curved sheet of water for each fall, with foam where it lands.
+    void drawFalls(const RenderSceneView& scene)
+    {
+        using Point = std::array<float, 3>;
+        std::vector<WorldMeshVertex> sheets, foam;
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        for (const auto& model : scene.map.getModels()) {
+            const auto angle = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+            const auto cs = static_cast<float>(std::cos(angle)), sn = static_cast<float>(std::sin(angle));
+            const auto size = static_cast<float>(model.height);
+            const auto floor = static_cast<float>(scene.map.modelBaseHeight(model));
+            const auto place = [&](const Point& point) {
+                return Point{ static_cast<float>(model.x) + size * (point[0] * cs - point[2] * sn), floor + size * point[1],
+                    static_cast<float>(model.y) + size * (point[0] * sn + point[2] * cs) };
+            };
+            const auto rectangle = [](std::vector<WorldMeshVertex>& list, const std::array<WorldMeshVertex, 4>& corners) {
+                for (const auto i : { 0, 1, 2, 2, 1, 3 }) {
+                    list.push_back(corners[static_cast<std::size_t>(i)]);
+                }
+            };
+            for (const auto& fall : model.mesh->falls) {
+                const auto from = place(fall.from), to = place(fall.to);
+                const auto dx = to[0] - from[0], dz = to[2] - from[2], drop = from[1] - to[1];
+                const auto reach = std::hypot(dx, dz);
+                const auto half = fall.width * size * 0.5f;
+                const Point side{ -dz / reach, 0.0f, dx / reach };
+                constexpr int steps = 12;
+                const auto across = [&](int step, float edge) {
+                    const auto t = static_cast<float>(step) / steps;
+                    const auto wide = half * (1.0f + 0.22f * t) * edge;
+                    // Along is in cells, so that every fall has streaks of the same size.
+                    return WorldMeshVertex{ from[0] + dx * t + side[0] * wide, from[1] - drop * t * t, from[2] + dz * t + side[2] * wide,
+                        edge, drop * t * t / cell, t };
+                };
+                for (int i = 0; i < steps; ++i) {
+                    rectangle(sheets, { across(i, -1.0f), across(i, 1.0f), across(i + 1, -1.0f), across(i + 1, 1.0f) });
+                }
+                // On the water, a little above it.
+                const auto spread = half * 2.6f;
+                const auto flat = [&](float u, float v) {
+                    return WorldMeshVertex{ to[0] + u * spread, to[1] + cell * 0.004f, to[2] + v * spread, u, v, 0.5f };
+                };
+                rectangle(foam, { flat(-1, -1), flat(1, -1), flat(-1, 1), flat(1, 1) });
+                const auto viewX = to[0] - static_cast<float>(cameraX), viewZ = to[2] - static_cast<float>(cameraZ);
+                const auto away = std::max(1.0f, std::hypot(viewX, viewZ));
+                const auto spray = [&](float u, float v) {
+                    const auto wide = half * 1.7f;
+                    return WorldMeshVertex{ to[0] - viewZ / away * u * wide, to[1] + (v + 0.55f) * wide * 0.7f, to[2] + viewX / away * u * wide, u, v, 2.0f };
+                };
+                rectangle(foam, { spray(-1, -1), spray(1, -1), spray(-1, 1), spray(1, 1) });
+            }
+        }
+        if (sheets.empty()) {
+            return;
+        }
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        const auto culling = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE);
+        bindSpriteBuffers();
+        for (const auto& [kind, vertices] : { std::pair{ 6.0f, &foam }, std::pair{ 5.0f, &sheets } }) {
+            gl.uniform3f(plasmaLocation, kind, sceneSeconds(scene), 0.0f);
+            gl.bufferData(kArrayBuffer, static_cast<std::ptrdiff_t>(vertices->size() * sizeof(WorldMeshVertex)), vertices->data(), kStreamDraw);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices->size()));
+        }
+        gl.uniform3f(plasmaLocation, 0.0f, 0.0f, 0.0f);
+        if (culling) {
+            glEnable(GL_CULL_FACE);
+        }
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
@@ -3065,7 +3420,14 @@ struct OpenGLRenderer::Impl {
             }
             const bool backdrop = isBackdrop(scene.map, quad);
             if (backdrop) gl.uniform1f(inverseDepthShadingLocation, 0.0f); // Meant for rooms.
+            if (quad.flow) {
+                const auto& flow = *quad.flow;
+                gl.uniform1f(liquidLocation, 1.0f + sceneSeconds(scene));
+                gl.uniform4fv(flowNorthLocation, 1, flow[0].data());
+                gl.uniform4fv(flowSouthLocation, 1, flow[2].data());
+            }
             drawSurface(quad);
+            if (quad.flow) gl.uniform1f(liquidLocation, 0.0f);
             if (backdrop) gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
             if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, kIdentityModelTransform.data());
@@ -3078,6 +3440,7 @@ struct OpenGLRenderer::Impl {
         drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        drawFalls(scene);
         drawFlames(scene, heading);
         drawPlasma(scene, heading);
         drawHologram(scene, heading);

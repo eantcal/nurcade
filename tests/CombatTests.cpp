@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -195,6 +196,68 @@ TEST_F(CombatTests, PlasmaTakesTimeToArriveAndCanBeDodged)
     player.setPos({ 1.5 * kCell, 2.5 * kCell });
     for (int step = 0; step < 60; ++step) update();
     EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
+}
+
+TEST_F(CombatTests, AMissileFollowsThePlayerAndItsBlastReachesAround)
+{
+    auto alien = gunner("alien", 9.5);
+    alien.missileDamage = 30.0;
+    alien.missileBlastCells = 1.0;
+    alien.missileIntervalSeconds = 60.0;
+    spawn(alien);
+    auto& shooter = combat.actors.front();
+    shooter.speedCellsPerSecond = 0.0;
+    shooter.missileSecondsRemaining = 0.0;
+    update();
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    ASSERT_TRUE(combat.plasma.bolts.front().missile());
+    const auto speed = std::hypot(combat.plasma.bolts.front().velocity[0], combat.plasma.bolts.front().velocity[2]);
+    shooter.attackDamage = 0.0; // Only the missile counts now.
+
+    // It turns after a player who moves early, and hits.
+    player.setPos({ 1.5 * kCell, 2.2 * kCell });
+    for (int step = 0; step < 10; ++step) update();
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    EXPECT_GT(combat.plasma.bolts.front().velocity[2], 0.0);
+    EXPECT_NEAR(std::hypot(combat.plasma.bolts.front().velocity[0], combat.plasma.bolts.front().velocity[2]), speed, speed * 0.02);
+    EXPECT_FALSE(combat.plasma.smoke.empty());
+    for (int step = 0; step < 60; ++step) update();
+    EXPECT_TRUE(combat.plasma.bolts.empty());
+    EXPECT_LT(life.stats.health, 100.0);
+    EXPECT_GE(life.stats.health, 70.0);
+    for (int step = 0; step < 200; ++step) update();
+    EXPECT_TRUE(combat.plasma.smoke.empty());
+    EXPECT_TRUE(combat.plasma.bursts.empty());
+}
+
+TEST_F(CombatTests, NobodyLaunchesAMissileAtArmsLength)
+{
+    auto alien = gunner("alien", 3.0);
+    alien.missileDamage = 30.0;
+    alien.missileBlastCells = 1.5;
+    spawn(alien);
+    combat.actors.front().missileSecondsRemaining = 0.0;
+    update();
+    EXPECT_TRUE(combat.plasma.bolts.empty());
+    EXPECT_LT(life.stats.health, 100.0) << "It shoots in the usual way instead.";
+}
+
+TEST_F(CombatTests, FoulWaterWearsThePlayerDownSlowly)
+{
+    nu::rcade::BlockDefinition canal;
+    canal.floor.present = true;
+    canal.floor.liquid = nu::rcade::Liquid{ 0.3f, 0.0f, 1.5 };
+    map.setBlockDefinition(1, canal);
+    map.setBlockId(1, 1, 1);
+    for (int step = 0; step < 15; ++step) update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+    for (int step = 0; step < 50; ++step) update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 97.0);
+    EXPECT_EQ(std::count(played.begin(), played.end(), std::string(Combat::wadingSound)), 3);
+
+    player.setPos({ 3.5 * kCell, 1.5 * kCell });
+    for (int step = 0; step < 90; ++step) update();
+    EXPECT_DOUBLE_EQ(life.stats.health, 97.0);
 }
 
 TEST_F(CombatTests, ThePlayersPlasmaBurnsTheFirstBodyOnItsWay)

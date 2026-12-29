@@ -54,6 +54,11 @@ struct SpriteActor {
     int attackBurstShots = 3;
     int attackBurstShotsRemaining = 0;
     double attackBurstPauseSeconds = 1.2;
+    double missileDamage = 0.0; // Also launches missiles, unless zero.
+    double missileSpeedCells = 6.0;
+    double missileBlastCells = 1.5;
+    double missileIntervalSeconds = 6.0;
+    double missileSecondsRemaining = 0.0; // Until the next one.
     double attackHoldSecondsRemaining = 0.0;
     double noiseAlertSecondsRemaining = 0.0;
     double noiseAlertRadiusCells = 0.0;

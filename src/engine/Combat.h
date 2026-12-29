@@ -104,6 +104,8 @@ public:
     static constexpr const char* plasmaFireSound = "weapons/plasma_gun/sounds/fire.wav";
     static constexpr const char* plasmaImpactSound = "weapons/plasma_gun/sounds/impact.wav";
 
+    static constexpr const char* wadingSound = "effects/wading.wav";
+
     Combat(PlayerLife& player, ActorSounds& sounds) noexcept
         : m_player(player)
         , m_sounds(sounds)
@@ -165,17 +167,22 @@ private:
     // Leaves the pieces of an enemy whose model has debris. False when it has none.
     bool shatter(const ActorScene& scene, SpriteActor& actor, Sprite& sprite);
     void explode(const ActorScene& scene, RuntimeSpriteInfo& info);
-    void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y);
+    // Walls stop the blast of a missile, which spares its shooter.
+    void damageAround(const ActorScene& scene, const RuntimeSpriteInfo& source, double x, double y,
+        std::optional<std::size_t> shooter = {});
     void shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const Sprite& shooterSprite);
     // The actor or the breakable prop under the sights.
     struct Target {
         SpriteActor* actor = nullptr;
         RuntimeSpriteInfo* prop = nullptr;
     };
-    Target aimedTarget(const ActorScene& scene, double range);
+    Target aimedTarget(const ActorScene& scene, double range, bool precise = false);
     void hitActor(const ActorScene& scene, SpriteActor& actor, double damage);
     void launchPlayerPlasma(const ActorScene& scene, const ViewWeapon& weapon);
     void launchEnemyPlasma(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
+    void launchMissile(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
+    void steerMissile(const ActorScene& scene, Plasma::Bolt& missile, double deltaSeconds);
+    void updateWading(const ActorScene& scene, double deltaSeconds);
     void updatePlasma(const ActorScene& scene, double deltaSeconds);
     void updateMeleeAttacks(const ActorScene& scene);
     void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
@@ -184,4 +191,5 @@ private:
     Portals m_portals;
     PlayerLife& m_player;
     ActorSounds& m_sounds;
+    double m_wadingDamage = 0.0; // Less than a point, not taken yet.
 };

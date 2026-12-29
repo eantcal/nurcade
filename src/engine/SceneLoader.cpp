@@ -180,6 +180,10 @@ namespace {
 			sprite.attackBurstShots = static_cast<int>(
 				std::max(1.0, readDouble(entry, "attackBurstShots", 3.0)));
 			sprite.attackBurstPauseSeconds = readDouble(entry, "attackBurstPauseSeconds", 1.2);
+			sprite.missileDamage = readDouble(entry, "missileDamage", 0.0);
+			sprite.missileSpeedCells = readDouble(entry, "missileSpeedCells", 6.0);
+			sprite.missileBlastCells = readDouble(entry, "missileBlastCells", 1.5);
+			sprite.missileIntervalSeconds = readDouble(entry, "missileIntervalSeconds", 6.0);
 			sprite.pickupHealth = readDouble(entry, "pickupHealth", 0.0);
 			sprite.unlocksMap = readBool(entry, "unlocksMap", false);
 			sprite.savePoint = readBool(entry, "savePoint", false);

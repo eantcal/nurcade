@@ -72,7 +72,7 @@ A missile brings down your dropship at dusk, in the yard of a school. With a kni
 - Five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
 - Keys, lifts, secure doors, dark storage floors and a flashlight.
 - Soldiers, infected soldiers, androids, flying sentinels and aliens that come through passages in time.
-- A knife, firearms and an alien plasma gun taken from its owner.
+- A knife, firearms, a sniper rifle with a scope and an alien plasma gun taken from its owner.
 - Your partner, a scientist, to free from a cell and lead to safety.
 - Save at almost any point. No lives to count.
 
@@ -157,7 +157,7 @@ Al tramonto un missile abbatte la tua astronave nel cortile di una scuola. Con u
 - Cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
 - Chiavi, ascensori, porte di sicurezza, magazzini al buio e una torcia.
 - Soldati, soldati infetti, androidi, sentinelle volanti e alieni che escono da passaggi nel tempo.
-- Un coltello, armi da fuoco e un fucile al plasma alieno da togliere al suo proprietario.
+- Un coltello, armi da fuoco, un fucile di precisione con cannocchiale e un fucile al plasma alieno da togliere al suo proprietario.
 - La tua compagna, una scienziata, da liberare dalla cella e portare in salvo.
 - Salvataggio quasi in ogni momento. Nessuna vita da contare.
 

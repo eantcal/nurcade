@@ -149,6 +149,10 @@ public static class EditorProjectDocumentService
                         AttackBurstShots = Math.Max(1, (int)ReadOptionalDouble(entry, "attackBurstShots", 3.0)),
                         AttackBurstPauseSeconds = ReadOptionalDouble(entry, "attackBurstPauseSeconds", 1.2),
                         ProjectileSpeedCells = ReadOptionalDouble(entry, "projectileSpeedCells"),
+                        MissileDamage = ReadNumber(entry, "missileDamage"),
+                        MissileSpeedCells = ReadNumber(entry, "missileSpeedCells"),
+                        MissileBlastCells = ReadNumber(entry, "missileBlastCells"),
+                        MissileIntervalSeconds = ReadNumber(entry, "missileIntervalSeconds"),
                         PickupHealth = ReadOptionalDouble(entry, "pickupHealth"),
                         UnlocksMap = ReadOptionalBool(entry, "unlocksMap", false),
                         SavePoint = ReadOptionalBool(entry, "savePoint", false),
@@ -233,6 +237,10 @@ public static class EditorProjectDocumentService
                 attackBurstShots = sprite.AttackBurstShots,
                 attackBurstPauseSeconds = sprite.AttackBurstPauseSeconds,
                 projectileSpeedCells = sprite.ProjectileSpeedCells > 0.0 ? sprite.ProjectileSpeedCells : (double?)null,
+                missileDamage = sprite.MissileDamage,
+                missileSpeedCells = sprite.MissileSpeedCells,
+                missileBlastCells = sprite.MissileBlastCells,
+                missileIntervalSeconds = sprite.MissileIntervalSeconds,
                 pickupHealth = sprite.PickupHealth,
                 unlocksMap = sprite.UnlocksMap,
                 savePoint = sprite.SavePoint,
@@ -350,6 +358,9 @@ public static class EditorProjectDocumentService
             damage = response.Damage
         };
     }
+
+    private static double? ReadNumber(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? number : null;
 
     private static double ReadOptionalDouble(JsonElement root, string name, double fallback = 0.0)
     {

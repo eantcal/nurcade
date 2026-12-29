@@ -44,6 +44,11 @@ public sealed class EditorSpriteInstance
     public double AttackBurstPauseSeconds { get; set; } = 1.2;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public double ProjectileSpeedCells { get; set; }
+    /// <summary>Missiles that follow the player. The editor only keeps them.</summary>
+    public double? MissileDamage { get; set; }
+    public double? MissileSpeedCells { get; set; }
+    public double? MissileBlastCells { get; set; }
+    public double? MissileIntervalSeconds { get; set; }
     public double PickupHealth { get; set; }
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }

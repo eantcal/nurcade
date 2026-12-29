@@ -110,11 +110,19 @@ namespace nu::rcade {
 
 	enum class FootstepMaterial { Silent, Stone, Tile, Metal, Wood };
 
+	// Water that moves. The current is in cells per second.
+	struct Liquid {
+		float flowEast = 0.0f;
+		float flowSouth = 0.0f;
+		double damagePerSecond = 0.0; // To a player who wades through it.
+	};
+
 	struct BlockSurface {
 		MapCell::TextureKey textureKey = 0;
 		int32_t height = 0;
 		bool present = false;
 		FootstepMaterial footstepMaterial = FootstepMaterial::Silent;
+		std::optional<Liquid> liquid; // Only on floors.
 	};
 
 	struct WallSegment {

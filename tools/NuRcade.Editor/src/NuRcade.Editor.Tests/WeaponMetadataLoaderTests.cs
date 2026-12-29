@@ -96,6 +96,25 @@ public sealed class WeaponMetadataLoaderTests
     }
 
     [TestMethod]
+    public void SavingKeepsTheScopeTheCounterAndTheSpeedOfTheRounds()
+    {
+        var rifle = WeaponMetadataLoader.Load(DemoWeaponPath("sniper_rifle", "sniper_rifle.weapon.json"));
+        var gun = WeaponMetadataLoader.Load(DemoWeaponPath("submachine_gun", "submachine_gun.weapon.json"));
+        var plasma = WeaponMetadataLoader.Load(DemoWeaponPath("plasma_gun", "plasma_gun.weapon.json"));
+        foreach (var weapon in new[] { rifle, gun, plasma }) {
+            Assert.IsTrue(weapon.Success, string.Join(", ", weapon.Errors));
+        }
+
+        StringAssert.Contains(WeaponMetadataWriter.Serialize(rifle.Document!), "\"zoom\": 5");
+        StringAssert.Contains(WeaponMetadataWriter.Serialize(gun.Document!), "\"lowColor\"");
+        StringAssert.Contains(WeaponMetadataWriter.Serialize(plasma.Document!), "\"projectileSpeedCells\": 13");
+        foreach (var animation in gun.Document!.Animations) {
+            Assert.AreEqual(animation.Files.Count, animation.Counters!.Value.GetArrayLength());
+        }
+        Assert.IsNull(rifle.Document!.Counter);
+    }
+
+    [TestMethod]
     public void LoadAcceptsDemoPistolAndSubmachineGunMetadata()
     {
         var pistol = WeaponMetadataLoader.Load(DemoWeaponPath("pistol", "pistol.weapon.json"));

@@ -83,6 +83,22 @@ void appendHorizontalSurface(
     appendQuad(mesh, surface.textureKey, corners);
 }
 
+// Cells of water that touch share the current of their common corner, so that it turns without a seam.
+std::array<float, 2> currentAtCorner(const WorldMap& map, int row, int column) noexcept
+{
+    std::array<float, 2> sum{};
+    int cells = 0;
+    for (const auto& [y, x] : { std::pair{ row - 1, column - 1 }, { row - 1, column }, { row, column - 1 }, { row, column } }) {
+        const auto* block = y >= 0 && x >= 0 && y < map.getRowCount() && x < map.getColCount() ? map.blockAtCell(y, x) : nullptr;
+        if (block && block->floor.liquid) {
+            sum[0] += block->floor.liquid->flowEast;
+            sum[1] += block->floor.liquid->flowSouth;
+            ++cells;
+        }
+    }
+    return cells ? std::array{ sum[0] / cells, sum[1] / cells } : sum;
+}
+
 void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
     const CellBounds& bounds, const BlockSurface& floor)
 {
@@ -384,11 +400,16 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                 static_cast<float>(row + 1) * cellDepth,
             };
 
+            const auto floorSurface = mesh.surfaces.size();
             if (map.hasRampTerrain()) {
                 appendTerrainFloor(mesh, map, row, column, bounds, block->floor);
             }
             else {
                 appendHorizontalSurface(mesh, bounds, block->floor, false);
+            }
+            if (block->floor.liquid && mesh.surfaces.size() > floorSurface) {
+                mesh.surfaces[floorSurface].flow = { currentAtCorner(map, row, column), currentAtCorner(map, row, column + 1),
+                    currentAtCorner(map, row + 1, column), currentAtCorner(map, row + 1, column + 1) };
             }
             appendHorizontalSurface(mesh, bounds, block->ceiling, true);
             for (const auto& segment : block->wallSegments) {

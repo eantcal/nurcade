@@ -295,9 +295,15 @@ When a wall is in the way, they follow a route from the A* search that the guide
 
 ### The player's shot
 
-A bullet has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the combat knife of the demo. `Arsenal` hands it out while the player has no weapon, and when the last round is gone. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. A weapon or an enemy with a `projectileSpeedCells` shoots plasma instead. [`Plasma`](../../src/engine/Plasma.h) holds its bolts, and `Combat::updatePlasma` moves them at every step until one meets a wall, the floor, a model or a body. A surface keeps a burn, a rectangle cut where the surface ends, and the OpenGL renderer draws the latest 64 of the level. Explosions damage everything in their radius, the player included, and can set off other barrels. An enemy whose model names a `debris` model leaves those pieces where it falls, instead of a body.
+A bullet has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the combat knife of the demo. `Arsenal` hands it out while the player has no weapon, and when the last round is gone. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. A weapon or an enemy with a `projectileSpeedCells` shoots plasma instead. [`Plasma`](../../src/engine/Plasma.h) holds its bolts, and `Combat::updatePlasma` moves them at every step until one meets a wall, the floor, a model or a body. A surface keeps a burn, a rectangle cut where the surface ends, and the OpenGL renderer draws the latest 64 of the level. An enemy with `missileDamage` also launches a missile every `missileIntervalSeconds`. It is a bolt with a `blastCells` radius: `Combat::steerMissile` turns it slowly toward the player, and it leaves `smoke` behind. Explosions damage everything in their radius, the player included, and can set off other barrels. An enemy whose model names a `debris` model leaves those pieces where it falls, instead of a body.
 
 A sprite with a `portal` waits out of sight. The field names another sprite of the level, usually a node. `Portals` opens the passage when the player comes within six cells in plain view of the node, or damages it. Enemies then come through one at a time, already aware of the player, and other sprites with the same `portal` show the passage itself. It closes when the node is destroyed. The ledger remembers the open passages, and `Mission` counts the enemies left behind a closed one as stopped.
+
+**Scope.** A weapon file with `scope.zoom` lets `Arsenal` switch the sight on and off. While it is on, both renderers narrow the view, `ScopeView` draws the tube and the reticle in place of the weapon, turning slows down by the same factor, and the shot hits only what is exactly in the middle. Reloading and changing weapon put the sight away.
+
+**Rounds on the weapon.** `counter` in a weapon file gives the colors of a display, and `counters` in each animation gives its four corners in every image. `AmmoCounter` draws the rounds of the magazine there.
+
+**Water.** A `liquid` on the floor of a block has a current in cells per second and a `damagePerSecond`. `Combat::updateWading` takes a point of health at a time while the player stands in it. A model with a `walkway` keeps the feet dry. `falls` in a model asset are water that falls.
 
 ### Lives and checkpoints
 
@@ -329,7 +335,7 @@ The school has no lifts. A `Passage` of `Lifts` is a corridor that two levels sh
 
 **Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.
 
-**Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows.
+**Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.
 
 **Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
 

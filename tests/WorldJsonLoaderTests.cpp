@@ -905,3 +905,59 @@ TEST(WorldJsonLoaderTests, ArgineHasSkinnedGeometryAndAStableFinalPose)
     EXPECT_EQ(12u, soldier->walkSounds.back().frame);
 }
 #endif
+
+namespace {
+
+std::string wetWorld(const std::string& liquid, const std::string& fall, const std::string& area)
+{
+    return R"({ "format": "nurcade.world", "version": 3, "name": "wet",
+        "grid": { "columns": 2, "rows": 1, "cellWidth": 512, "cellDepth": 512, "defaultWallHeight": 512 },
+        "playerStart": { "xCell": 0.5, "yCell": 0.5, "facingDegrees": 0 },
+        "textures": { "01": { "name": "stone", "file": "stone.png" } },
+        "modelAssets": { "Pipe": { "texture": "01", "vertices": [[0,0,0,0,1,0,0,0],[1,0,0,0,1,0,1,0],[0,1,1,0,1,0,0,1]],
+            "indices": [0,1,2], "falls": [)" + fall + R"(] } },
+        "blocks": { "00": { "name": "dry", "floor": { "texture": "01" } },
+            "01": { "name": "canal", "floor": { "texture": "01", "liquid": )" + liquid + R"( } } },
+        "models": [{ "asset": "Pipe", "xCell": 0.5, "yCell": 0.5, "scaleCells": 0.2 }],
+        "darkAreas": [)" + area + R"(], "cells": [["00", "01"]] })";
+}
+
+constexpr const char* kLiquid = R"({ "flowEast": 0.5, "flowSouth": -0.25, "damagePerSecond": 2 })";
+constexpr const char* kFall = R"({ "from": [0, 0.4, 0], "to": [0, 0.1, 0.2], "width": 0.2 })";
+constexpr const char* kArea = R"({ "xCell": 1, "yCell": 0, "columns": 1, "rows": 1, "light": 0.05 })";
+
+} // namespace
+
+TEST(WorldJsonLoaderTests, ReadsWaterFallsAndDarkAreas)
+{
+    WorldMap map;
+    const auto result = WorldJsonLoader{}.loadFromString(wetWorld(kLiquid, kFall, kArea), map);
+    ASSERT_TRUE(result.success) << (result.errors.empty() ? std::string("no errors") : result.errors.front());
+
+    EXPECT_EQ(map.liquidAt(256.0, 256.0), nullptr);
+    const auto* water = map.liquidAt(768.0, 256.0);
+    ASSERT_NE(water, nullptr);
+    EXPECT_FLOAT_EQ(water->flowEast, 0.5f);
+    EXPECT_FLOAT_EQ(water->flowSouth, -0.25f);
+    EXPECT_DOUBLE_EQ(water->damagePerSecond, 2.0);
+    EXPECT_EQ(map.liquidAt(-1.0, 256.0), nullptr);
+
+    ASSERT_EQ(map.darkAreas().size(), 1U);
+    EXPECT_FLOAT_EQ(map.darkAreas().front().light, 0.05f);
+}
+
+TEST(WorldJsonLoaderTests, RejectsImpossibleWaterFallsAndDarkAreas)
+{
+    const std::vector<std::string> broken{
+        wetWorld(R"({ "flowEast": 90 })", kFall, kArea),
+        wetWorld(R"({ "damagePerSecond": -1 })", kFall, kArea),
+        wetWorld(kLiquid, R"({ "from": [0, 1], "to": [0, 0, 0], "width": 0.2 })", kArea),
+        wetWorld(kLiquid, R"({ "from": [0, 1, 0], "to": [0, 0, 0.2], "width": 0 })", kArea),
+        wetWorld(kLiquid, kFall, R"({ "xCell": 0, "yCell": 0, "columns": 0, "rows": 1 })"),
+        wetWorld(kLiquid, kFall, R"({ "xCell": 0, "yCell": 0, "columns": 1, "rows": 1, "light": 2 })"),
+    };
+    for (const auto& json : broken) {
+        WorldMap map;
+        EXPECT_FALSE(WorldJsonLoader{}.loadFromString(json, map).success) << json;
+    }
+}

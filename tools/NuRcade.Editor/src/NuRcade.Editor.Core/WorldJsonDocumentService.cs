@@ -188,6 +188,7 @@ public static class WorldJsonDocumentService
         if (document.Layers.Count > 0 && document.Models is not null) {
             errors.Add("Layered worlds must declare model placements inside each layer.");
         }
+        ValidateDarkAreas(document.DarkAreas, "World", errors);
         ValidateSolarSkyMask(document, document.SolarSkyMask, document.Panorama360, document.DefaultHorizonImage, "World", errors);
         ValidateModelAssets(document, errors);
         foreach (var (spriteSet, entry) in document.SpriteModels ?? []) {
@@ -210,6 +211,7 @@ public static class WorldJsonDocumentService
             }
 
             ValidateBackgroundMusic(layer.BackgroundMusic, $"Layer '{layer.Id}'", errors);
+            ValidateDarkAreas(layer.DarkAreas, $"Layer '{layer.Id}'", errors);
             ValidateColumns(document, layer.Columns, layer.Grid ?? document.Grid, $"Layer '{layer.Id}'", errors);
             ValidateSolarSkyMask(document, layer.SolarSkyMask, layer.Panorama360,
                 layer.DefaultHorizonImage ?? document.DefaultHorizonImage, $"Layer '{layer.Id}'", errors);
@@ -309,6 +311,9 @@ public static class WorldJsonDocumentService
             if (asset?.Flames is { } flames && !flames.All(IsValidFlame)) {
                 errors.Add($"Model asset '{name}' has invalid flames.");
             }
+            if (asset?.Falls is { } falls && !falls.All(IsValidFall)) {
+                errors.Add($"Model asset '{name}' has invalid falls.");
+            }
         }
     }
 
@@ -322,6 +327,21 @@ public static class WorldJsonDocumentService
     private static bool IsValidFlame(WorldModelFlame? flame) =>
         flame is { Base.Length: 3, Tip.Length: 3, Width: > 0 } && float.IsFinite(flame.Width)
         && flame.Base.All(float.IsFinite) && flame.Tip.All(float.IsFinite) && !flame.Base.SequenceEqual(flame.Tip);
+
+    private static bool IsValidFall(WorldModelFall? fall) =>
+        fall is { From.Length: 3, To.Length: 3, Width: > 0 } && float.IsFinite(fall.Width)
+        && fall.From.All(float.IsFinite) && fall.To.All(float.IsFinite) && fall.From[1] > fall.To[1];
+
+    // The renderer takes no more than this.
+    private const int MaxDarkAreas = 8;
+
+    private static void ValidateDarkAreas(List<WorldDarkArea>? areas, string label, List<string> errors)
+    {
+        if (areas is not null && (areas.Count > MaxDarkAreas || areas.Any(area => area is null || area.XCell < 0
+                || area.YCell < 0 || area.Columns <= 0 || area.Rows <= 0 || area.Light is < 0 or > 1))) {
+            errors.Add($"{label} dark areas need a position, a size and a light from 0 to 1, and are at most {MaxDarkAreas}.");
+        }
+    }
 
     public static bool IsValidWalkway(WorldModelWalkway walkway) =>
         walkway.Floors is { Length: > 0 } && walkway.Walls is not null

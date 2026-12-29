@@ -300,25 +300,49 @@ namespace {
 		return node[name].get<double>();
 	}
 
+	bool readPoint(const nlohmann::json& node, const char* key, std::array<float, 3>& point)
+	{
+		const auto field = node.find(key);
+		if (field == node.end() || !field->is_array() || field->size() != point.size()) {
+			return false;
+		}
+		for (std::size_t axis = 0; axis < point.size(); ++axis) {
+			if (!(*field)[axis].is_number()) {
+				return false;
+			}
+			point[axis] = (*field)[axis].get<float>();
+		}
+		return std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); });
+	}
+
+	bool readModelFalls(const nlohmann::json& node, std::vector<WorldModelFall>& falls)
+	{
+		constexpr std::size_t maximum = 16;
+		if (!node.is_array() || node.size() > maximum) {
+			return false;
+		}
+		for (const auto& entry : node) {
+			WorldModelFall fall{};
+			if (!entry.is_object() || !readPoint(entry, "from", fall.from) || !readPoint(entry, "to", fall.to)) {
+				return false;
+			}
+			fall.width = static_cast<float>(readDouble(entry, "width", 0.0));
+			// It needs a direction, to know which way it is wide.
+			if (!(fall.width > 0.0f) || !std::isfinite(fall.width) || fall.from[1] <= fall.to[1]
+				|| (fall.from[0] == fall.to[0] && fall.from[2] == fall.to[2])) {
+				return false;
+			}
+			falls.push_back(fall);
+		}
+		return true;
+	}
+
 	bool readModelFlames(const nlohmann::json& node, std::vector<WorldModelFlame>& flames)
 	{
 		constexpr std::size_t maximum = 64;
 		if (!node.is_array() || node.size() > maximum) {
 			return false;
 		}
-		const auto readPoint = [](const nlohmann::json& flame, const char* key, std::array<float, 3>& point) {
-			const auto field = flame.find(key);
-			if (field == flame.end() || !field->is_array() || field->size() != point.size()) {
-				return false;
-			}
-			for (std::size_t axis = 0; axis < point.size(); ++axis) {
-				if (!(*field)[axis].is_number()) {
-					return false;
-				}
-				point[axis] = (*field)[axis].get<float>();
-			}
-			return std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); });
-		};
 		for (const auto& entry : node) {
 			WorldModelFlame flame{};
 			if (!entry.is_object() || !readPoint(entry, "base", flame.base) || !readPoint(entry, "tip", flame.tip)
@@ -1309,6 +1333,18 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				}
 				block.floor.footstepMaterial = *material;
 			}
+			if (const auto field = floor->find("liquid"); field != floor->end() && !field->is_null()) {
+				nu::rcade::Liquid liquid;
+				liquid.flowEast = static_cast<float>(readDouble(*field, "flowEast", 0.0));
+				liquid.flowSouth = static_cast<float>(readDouble(*field, "flowSouth", 0.0));
+				liquid.damagePerSecond = readDouble(*field, "damagePerSecond", 0.0);
+				if (!field->is_object() || !(std::abs(liquid.flowEast) <= 4.0f) || !(std::abs(liquid.flowSouth) <= 4.0f)
+					|| !(liquid.damagePerSecond >= 0.0)) {
+					result.errors.push_back("Block '" + entry.key() + "' has an invalid liquid.");
+					continue;
+				}
+				block.floor.liquid = liquid;
+			}
 		}
 
 		if (const auto node = entry.value().find("ramp"); node != entry.value().end()) {
@@ -1565,6 +1601,10 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			result.errors.push_back("Model asset '" + name + "' has invalid flames.");
 			return nullptr;
 		}
+		if (const auto falls = asset->find("falls"); falls != asset->end() && !readModelFalls(*falls, parsed->falls)) {
+			result.errors.push_back("Model asset '" + name + "' has invalid falls.");
+			return nullptr;
+		}
 		parsed->assetName = name;
 		parsed->footstepMaterial = footstepMaterials[parsed->textureKey];
 		return loadedModels.emplace(name, std::move(parsed)).first->second;
@@ -1747,6 +1787,25 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 	target.setRampTerrain(hasRampTerrain);
 	target.setPanorama360(panorama360);
 	target.setSolarSkyMask(solarSkyMask);
+	std::vector<DarkArea> darkAreas;
+	if (const auto areas = worldNode.find("darkAreas"); areas != worldNode.end() && !areas->is_null()) {
+		if (!areas->is_array() || areas->size() > WorldMap::kMaxDarkAreas) {
+			result.errors.push_back("darkAreas must be an array of at most 8 areas.");
+			return result;
+		}
+		for (const auto& area : *areas) {
+			const auto x = readDouble(area, "xCell", -1.0), z = readDouble(area, "yCell", -1.0);
+			const auto width = readDouble(area, "columns", 0.0), depth = readDouble(area, "rows", 0.0);
+			const auto light = readDouble(area, "light", 0.1);
+			if (!area.is_object() || !(x >= 0.0) || !(z >= 0.0) || !(width > 0.0) || !(depth > 0.0) || !(light >= 0.0 && light <= 1.0)) {
+				result.errors.push_back("Each dark area needs a position, a size and a light from 0 to 1.");
+				return result;
+			}
+			darkAreas.push_back({ static_cast<float>(x * cellWidth), static_cast<float>(z * cellDepth),
+				static_cast<float>((x + width) * cellWidth), static_cast<float>((z + depth) * cellDepth), static_cast<float>(light) });
+		}
+	}
+	target.setDarkAreas(std::move(darkAreas));
 	target.setColumns(std::move(decorativeColumns));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {

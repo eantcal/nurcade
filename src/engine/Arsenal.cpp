@@ -9,8 +9,28 @@
 #include "Texture.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <utility>
+
+namespace {
+
+std::optional<CounterCorners> readCorners(const nlohmann::json& node)
+{
+    if (!node.is_array() || node.size() != 4) {
+        return std::nullopt;
+    }
+    CounterCorners corners{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        if (!node[i].is_array() || node[i].size() != 2 || !node[i][0].is_number() || !node[i][1].is_number()) {
+            return std::nullopt;
+        }
+        corners[i] = { node[i][0].get<double>(), node[i][1].get<double>() };
+    }
+    return corners;
+}
+
+} // namespace
 
 std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalSource& source)
 {
@@ -37,6 +57,18 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
     weapon.setDamage(readJsonDouble(document, "damage", 0.0));
     weapon.setRangeCells(readJsonDouble(document, "rangeCells", 8.0));
     weapon.setProjectileSpeed(readJsonDouble(document, "projectileSpeedCells", 0.0));
+    if (const auto* scope = section("scope")) {
+        weapon.setScopeZoom(readJsonDouble(*scope, "zoom", 1.0));
+    }
+    if (const auto* counter = section("counter")) {
+        const auto color = [counter](const char* name, Color fallback) {
+            const auto text = readJsonString(*counter, name, {});
+            char* end = nullptr;
+            const auto value = text.size() == 7 && text[0] == '#' ? std::strtoul(text.c_str() + 1, &end, 16) : 0;
+            return end && !*end ? static_cast<Color>(value) : fallback;
+        };
+        weapon.setCounterColors(color("color", 0x30D0FF), color("lowColor", 0xFF5A30));
+    }
     weapon.setSilent(readJsonBool(document, "silent", false));
     if (const auto* fire = section("fireBehavior")) {
         weapon.setFireBehavior(
@@ -94,6 +126,11 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
                     joinPath(directory, image.get<std::string>()), frameWidth, frameHeight)) {
                 texture->setHasAlpha(true);
                 animation.frames.push_back(std::move(texture));
+            }
+        }
+        if (const auto counters = node.find("counters"); counters != node.end() && counters->is_array()) {
+            for (const auto& corners : *counters) {
+                animation.counters.push_back(readCorners(corners));
             }
         }
         weapon.addAnimation(std::move(animation));
@@ -283,6 +320,12 @@ std::string Arsenal::displayName(const std::string& file) const
     return name.empty() ? "weapon" : prettifyEventName(name);
 }
 
+bool Arsenal::hasScope(const std::string& file) const
+{
+    const auto index = find(file);
+    return index != kNone && m_entries[index].weapon.hasScope();
+}
+
 const ViewWeapon* Arsenal::refill() noexcept
 {
     const auto refilled = [this](std::size_t index) -> const ViewWeapon* {
@@ -352,6 +395,7 @@ bool Arsenal::reload() noexcept
         return false;
     }
     m_reloadPending = false;
+    weapon.setAiming(false);
     weapon.setAnimationOrFallback("reload", "idle");
     return weapon.reload();
 }
@@ -366,6 +410,11 @@ Arsenal::Action Arsenal::operate(const Controls& controls)
     }
     if (controls.unarmed) {
         putAway();
+    }
+    for (std::size_t index = 0; index < m_entries.size(); ++index) {
+        if (index != m_active) {
+            m_entries[index].weapon.setAiming(false);
+        }
     }
 
     Action action;
@@ -399,6 +448,10 @@ Arsenal::Action Arsenal::operate(const Controls& controls)
     if (controls.reload && !m_previous.reload) {
         action.reloaded = reload() || action.reloaded;
     }
+    if (controls.aim && !m_previous.aim && weapon->activeAnimationName() != "reload") {
+        weapon->setAiming(!weapon->aiming());
+    }
+    m_previous.aim = controls.aim;
     m_previous.fire = controls.fire;
     m_previous.reload = controls.reload;
     return action;

@@ -1153,6 +1153,22 @@ renderTranspWall(
 
 /* -------------------------------------------------------------------------- */
 
+// A telescopic sight shows the middle of the picture, larger.
+static void enlargeMiddle(FrameBuffer& frame, double zoom)
+{
+	const auto width = frame.width(), height = frame.height();
+	const std::vector<FrameBuffer::Pixel> source(frame.pixels(), frame.pixels() + static_cast<size_t>(width) * height);
+	const auto from = [zoom](uint32_t at, uint32_t size) {
+		return static_cast<size_t>((at + 0.5 - size * 0.5) / zoom + size * 0.5);
+	};
+	for (uint32_t y = 0; y < height; ++y) {
+		const auto row = from(y, height) * width;
+		for (uint32_t x = 0; x < width; ++x) {
+			frame.pixels()[static_cast<size_t>(y) * width + x] = source[row + from(x, width)];
+		}
+	}
+}
+
 void
 RaycastEngine::
 renderToFrameBuffer(
@@ -1596,6 +1612,9 @@ renderToFrameBuffer(
 
 	const auto profileTransp1 = std::chrono::steady_clock::now();
 
+	if (scene.viewWeapon && scene.viewWeapon->zoom() > 1.0) {
+		enlargeMiddle(m_frameBuffer, scene.viewWeapon->zoom());
+	}
 	if (scene.viewWeapon) {
 		renderViewWeapon(camera, *scene.viewWeapon);
 	}

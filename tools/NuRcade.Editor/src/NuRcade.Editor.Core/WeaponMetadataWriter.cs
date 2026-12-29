@@ -40,12 +40,28 @@ public static class WeaponMetadataWriter
             },
             ["animations"] = document.Animations.ToDictionary(
                 animation => animation.Name,
-                animation => new {
-                    frameDurationMs = animation.FrameDurationMs,
-                    loop = animation.Loop,
-                    files = animation.Files.ToArray()
+                animation => {
+                    var clip = new Dictionary<string, object?> {
+                        ["frameDurationMs"] = animation.FrameDurationMs,
+                        ["loop"] = animation.Loop,
+                        ["files"] = animation.Files.ToArray()
+                    };
+                    if (animation.Counters is { } counters) {
+                        clip["counters"] = counters;
+                    }
+                    return clip;
                 })
         };
+
+        if (document.ProjectileSpeedCells > 0.0) {
+            payload["projectileSpeedCells"] = document.ProjectileSpeedCells;
+        }
+        if (document.Scope is { } scope) {
+            payload["scope"] = scope;
+        }
+        if (document.Counter is { } counter) {
+            payload["counter"] = counter;
+        }
 
         if (document.Silent) {
             payload["silent"] = true;

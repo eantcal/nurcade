@@ -42,6 +42,8 @@ struct WorldMeshSurface {
     std::optional<WorldMeshWallFace> wallFace;
     std::size_t indexCount = kQuadIndexCount;
     std::optional<std::size_t> modelIndex;
+    // Water: the current at the corners north-west, north-east, south-west and south-east, in cells per second.
+    std::optional<std::array<std::array<float, 2>, 4>> flow{};
 };
 
 struct WorldMesh {

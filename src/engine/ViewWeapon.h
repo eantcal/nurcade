@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "AmmoCounter.h"
 #include "Texture.h"
 
 #include <memory>
@@ -22,6 +23,7 @@ public:
         std::vector<std::shared_ptr<Texture>> frames;
         double frameDurationMs = 0.0;
         bool loop = true;
+        std::vector<std::optional<CounterCorners>> counters; // The display in each frame. May be shorter.
     };
 
     struct FramePlacement {
@@ -74,6 +76,16 @@ public:
     bool reload() noexcept;
     bool needsReload() const noexcept;
 
+    // Colors of the rounds on the display of the weapon, as in its images. The second one warns when few are left.
+    void setCounterColors(Color color, Color low) noexcept;
+
+    // Magnification of the telescopic sight. One for a weapon without it.
+    void setScopeZoom(double value) noexcept { m_scopeZoom = value > 1.0 ? value : 1.0; }
+    bool hasScope() const noexcept { return m_scopeZoom > 1.0; }
+    void setAiming(bool value) noexcept { m_aiming = value && hasScope(); }
+    bool aiming() const noexcept { return m_aiming; }
+    double zoom() const noexcept { return m_aiming ? m_scopeZoom : 1.0; }
+
     void setAnchor(double x, double y) noexcept;
     double anchorX() const noexcept;
     double anchorY() const noexcept;
@@ -123,6 +135,7 @@ public:
 
 private:
     std::shared_ptr<const Texture> currentFrameTexture() const noexcept;
+    int roundsShown(const Animation& animation) const noexcept;
     const Animation* activeAnimation() const noexcept;
 
     std::string m_name;
@@ -143,6 +156,19 @@ private:
     int m_maxAmmo = 0;
     int m_ammoInMagazine = 0;
     int m_reserveAmmo = 0;
+    int m_roundsBeforeReload = 0;
+    Color m_counterColor = 0x30D0FF;
+    Color m_lowCounterColor = 0xFF5A30;
+    // The last frame with its rounds, and the last view through the sight.
+    struct DrawnFrame {
+        std::shared_ptr<const Texture> source;
+        int rounds = -1;
+        std::shared_ptr<const Texture> image;
+    };
+    mutable DrawnFrame m_drawnFrame;
+    mutable std::shared_ptr<const Texture> m_scopeImage;
+    double m_scopeZoom = 1.0;
+    bool m_aiming = false;
     double m_anchorX = 0.5;
     double m_anchorY = 1.0;
     double m_baseOffsetX = 0.0;

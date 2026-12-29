@@ -45,6 +45,7 @@ public sealed class WorldDocument
     /// <summary>Models drawn instead of sprite sets, preserved as authored.</summary>
     public Dictionary<string, JsonElement>? SpriteModels { get; set; }
     public List<WorldModelInstance>? Models { get; set; }
+    public List<WorldDarkArea>? DarkAreas { get; set; }
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];
     public WorldGameGoal? GameGoal { get; set; }
@@ -89,6 +90,7 @@ public sealed class WorldLayerDefinition
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
     public List<WorldColumn>? Columns { get; set; }
     public List<WorldModelInstance>? Models { get; set; }
+    public List<WorldDarkArea>? DarkAreas { get; set; }
 }
 
 public sealed record WorldModelAsset
@@ -97,6 +99,7 @@ public sealed record WorldModelAsset
     public WorldModelMaterial? Material { get; init; }
     public WorldModelWalkway? Walkway { get; init; }
     public WorldModelFlame[]? Flames { get; init; }
+    public WorldModelFall[]? Falls { get; init; }
     // Each vertex stores position, normal, and UV in that order.
     public float[][] Vertices { get; init; } = [];
     public uint[] Indices { get; init; } = [];
@@ -109,6 +112,31 @@ public sealed record WorldModelFlame
     public float[] Tip { get; init; } = [];
     public float Width { get; init; }
     public bool Steady { get; init; }
+}
+
+// Water that falls from one point to another. The sizes are fractions of the scale.
+public sealed record WorldModelFall
+{
+    public float[] From { get; init; } = [];
+    public float[] To { get; init; } = [];
+    public float Width { get; init; }
+}
+
+/// <summary>A part of a level where little light arrives. A light of 0 leaves only the lamps and the flashlight.</summary>
+public sealed record WorldDarkArea
+{
+    public double XCell { get; init; }
+    public double YCell { get; init; }
+    public double Columns { get; init; }
+    public double Rows { get; init; }
+    public double Light { get; init; } = 0.1;
+}
+
+public sealed record WorldLiquid
+{
+    public double FlowEast { get; init; }
+    public double FlowSouth { get; init; }
+    public double DamagePerSecond { get; init; }
 }
 
 public sealed record WorldModelWalkway
@@ -418,6 +446,8 @@ public sealed class WorldSurface
     public string Texture { get; set; } = string.Empty;
     public int Height { get; set; }
     public string? FootstepMaterial { get; set; }
+    /// <summary>Water, or worse, that runs over the floor.</summary>
+    public WorldLiquid? Liquid { get; set; }
 }
 
 public sealed record WorldWallFootprint(double MinX, double MinZ, double MaxX, double MaxZ)

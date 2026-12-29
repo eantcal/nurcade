@@ -7,6 +7,8 @@
 
 #include "ViewWeapon.h"
 
+#include "ScopeView.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -180,6 +182,7 @@ bool ViewWeapon::reload() noexcept
         return false;
     }
 
+    m_roundsBeforeReload = m_ammoInMagazine;
     const auto missingRounds = m_magazineSize - m_ammoInMagazine;
     const auto loadedRounds = std::min(missingRounds, m_reserveAmmo);
     m_ammoInMagazine += loadedRounds;
@@ -190,6 +193,19 @@ bool ViewWeapon::reload() noexcept
 bool ViewWeapon::needsReload() const noexcept
 {
     return m_usesAmmo && m_ammoInMagazine <= 0 && m_reserveAmmo > 0;
+}
+
+void ViewWeapon::setCounterColors(Color color, Color low) noexcept
+{
+    m_counterColor = color;
+    m_lowCounterColor = low;
+    m_drawnFrame = {};
+}
+
+// The display changes when the new magazine goes in, halfway through the reload.
+int ViewWeapon::roundsShown(const Animation& animation) const noexcept
+{
+    return animation.name == "reload" && m_frameIndex < animation.frames.size() / 2 ? m_roundsBeforeReload : m_ammoInMagazine;
 }
 
 void ViewWeapon::setAnchor(double x, double y) noexcept
@@ -466,13 +482,32 @@ std::shared_ptr<const Texture> ViewWeapon::currentFrameTexture() const noexcept
     if (animation == nullptr || animation->frames.empty()) {
         return {};
     }
-    return animation->frames[std::min(m_frameIndex, animation->frames.size() - 1)];
+    const auto index = std::min(m_frameIndex, animation->frames.size() - 1);
+    const auto& frame = animation->frames[index];
+    if (!m_usesAmmo || index >= animation->counters.size() || !animation->counters[index]) {
+        return frame;
+    }
+    const auto rounds = roundsShown(*animation);
+    if (m_drawnFrame.source != frame || m_drawnFrame.rounds != rounds) {
+        auto image = std::make_shared<Texture>(*frame);
+        drawAmmoCounter(*image, *animation->counters[index], rounds, m_magazineSize > 99 ? 3 : 2,
+            rounds * 4 <= m_magazineSize ? m_lowCounterColor : m_counterColor);
+        m_drawnFrame = { frame, rounds, std::move(image) };
+    }
+    return m_drawnFrame.image;
 }
 
 std::optional<ViewWeapon::FramePlacement> ViewWeapon::framePlacement(int viewportWidth, int viewportHeight) const noexcept
 {
     if (viewportWidth <= 0 || viewportHeight <= 0) {
         return std::nullopt;
+    }
+    if (m_aiming) {
+        if (!m_scopeImage || static_cast<int>(m_scopeImage->width()) != viewportWidth
+            || static_cast<int>(m_scopeImage->height()) != viewportHeight) {
+            m_scopeImage = drawScope(viewportWidth, viewportHeight);
+        }
+        return FramePlacement{ m_scopeImage, 0, 0, viewportWidth, viewportHeight };
     }
     auto texture = currentFrameTexture();
     if (!texture || texture->empty()) {

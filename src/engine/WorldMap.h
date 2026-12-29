@@ -90,6 +90,19 @@ struct WorldModelFlame {
 	bool steady = false; // The flame of a candle: no sparks, no smoke.
 };
 
+// Water that pours from an edge and lands further ahead. The sizes are fractions of the scale.
+struct WorldModelFall {
+	std::array<float, 3> from;
+	std::array<float, 3> to;
+	float width;
+};
+
+// A part of a level that the light of the whole level hardly reaches. In world units.
+struct DarkArea {
+	float minX, minZ, maxX, maxZ;
+	float light; // Share of the brightness that remains.
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
@@ -98,6 +111,7 @@ struct WorldModelMesh {
 	std::string assetName;
 	std::optional<WorldModelWalkway> walkway;
 	std::vector<WorldModelFlame> flames; // Only in the OpenGL renderer. The light of the model flickers with them.
+	std::vector<WorldModelFall> falls; // Only in the OpenGL renderer.
 	nu::rcade::FootstepMaterial footstepMaterial = nu::rcade::FootstepMaterial::Stone;
 };
 
@@ -315,6 +329,13 @@ public:
 	bool panorama360() const noexcept { return m_panorama360; }
 	void setSolarSkyMask(MapCell::TextureKey key) noexcept { m_solarSkyMask = key; }
 	MapCell::TextureKey solarSkyMask() const noexcept { return m_solarSkyMask; }
+
+	static constexpr std::size_t kMaxDarkAreas = 8;
+	void setDarkAreas(std::vector<DarkArea> areas) { m_darkAreas = std::move(areas); } // Only in the OpenGL renderer.
+	const std::vector<DarkArea>& darkAreas() const noexcept { return m_darkAreas; }
+
+	// The water at a point where someone stands in it, not on something above it.
+	const nu::rcade::Liquid* liquidAt(double x, double y) const noexcept;
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
 	using SpriteModels = std::map<std::string, std::shared_ptr<const SpriteModel>>;
 	void setSpriteModels(SpriteModels models) { m_spriteModels = std::move(models); }
@@ -628,6 +649,7 @@ private:
 	int m_solidSegmentBlockCount = 0;
 	bool m_panorama360 = false;
 	MapCell::TextureKey m_solarSkyMask = 0;
+	std::vector<DarkArea> m_darkAreas;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;

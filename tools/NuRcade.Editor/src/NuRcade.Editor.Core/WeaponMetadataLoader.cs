@@ -49,7 +49,10 @@ public static class WeaponMetadataLoader
                 FrameHeight = ReadPositiveInt(json.RootElement, "frameHeight", 220, result.Errors),
                 ScreenHeightFraction = ReadOptionalDouble(json.RootElement, "screenHeightFraction", 0.45),
                 Damage = ReadOptionalDouble(json.RootElement, "damage", 0.0),
-                RangeCells = ReadOptionalDouble(json.RootElement, "rangeCells", 8.0)
+                RangeCells = ReadOptionalDouble(json.RootElement, "rangeCells", 8.0),
+                ProjectileSpeedCells = ReadOptionalDouble(json.RootElement, "projectileSpeedCells", 0.0),
+                Scope = ReadAsAuthored(json.RootElement, "scope"),
+                Counter = ReadAsAuthored(json.RootElement, "counter")
             };
 
             if (!SupportedFormats.Contains(document.Format)) {
@@ -103,7 +106,8 @@ public static class WeaponMetadataLoader
             var animation = new WeaponAnimationMetadata {
                 Name = animationItem.Name,
                 FrameDurationMs = ReadOptionalDouble(animationItem.Value, "frameDurationMs", 100.0),
-                Loop = ReadOptionalBool(animationItem.Value, "loop", true)
+                Loop = ReadOptionalBool(animationItem.Value, "loop", true),
+                Counters = ReadAsAuthored(animationItem.Value, "counters")
             };
 
             if (!animationItem.Value.TryGetProperty("files", out var filesJson)
@@ -256,6 +260,9 @@ public static class WeaponMetadataLoader
 
         return ammo;
     }
+
+    private static JsonElement? ReadAsAuthored(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) ? value.Clone() : null;
 
     private static string ReadOptionalString(JsonElement root, string name, string fallback)
     {

@@ -43,6 +43,8 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
 - `audio/tension_specimens.ogg`, `audio/tension_machines.ogg`, `audio/tension_vaults.ogg` and `audio/tension_prison.ogg` were composed and synthesised for nuRCADE.
 - `effects/door_hinged.ogg` was generated for nuRCADE.
 - The images and sounds of `weapons/plasma_gun` were generated for nuRCADE. The arms come from the submachine gun.
+- The images and the sound of `weapons/sniper_rifle` and the images of `sprites/items/item_weapon_sniper_rifle` were generated for nuRCADE. The arms come from the submachine gun.
+- `effects/wading.wav` and the sounds in `effects/enemies/sentinel` were generated for nuRCADE.
 - `audio/maglev_ride.ogg` and the `alien_node` and `time_rift` sprites, with the sound of the passage, were generated for nuRCADE.
 - The images of `sprites/items/item_flashlight` and `effects/pickups/flashlight.wav` were generated for nuRCADE.
 - The images of `weapons/combat_knife` and `weapons/combat_knife/sounds/swing.ogg` were generated for nuRCADE.

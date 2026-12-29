@@ -93,6 +93,9 @@ The last two levels are a churchyard and a church. `walls` lists their slanted a
 and the script cuts them at the borders of the cells. `tile` is the width of the image in cells. `zones` gives a part of a level
 another theme. The images and the models of both (`church-*` and `yard-*`) were generated for this project. The graffiti
 are painted over the bricks of `factory_brick`. The neighbourhood uses the images of the city blocks.
+`falls` in a mesh are water that falls in an arc between two points, `from` and `to`, with a `width`. A theme with `water`
+makes its `carpet` flow: east in the cells with `,` and south in those with `~`. `darkAreas` of a level are rooms without light.
+The pines around the airfield (`pine-*`, `pines`) were generated for nuRCADE: three with many branches and two simple ones for the distance.
 `flames` in a mesh are fires that move. Each one goes from its `base` to its `tip`, in the units of the vertices, and `width`
 is its widest part. A `steady` one is the flame of a candle; the others also have smoke and sparks. A light on the same model flickers.
 The cars, the furniture and the gym (`school-cars*`, `school-props*`, `gym-*`), the missile and the burning debris were generated too.
@@ -118,6 +121,8 @@ the bodies (`body-*`, `dead-*`), the hospital with its furniture (`hospital-*`) 
 
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.
+In the yard, `h` is a cell of wire mesh (`prison-fence`), and `walls` raises the concrete two blocks high toward the lift.
+The posts, the razor wire and the grounds outside are models. `rise` is the height of the image of such a wall.
 The bars, the sliding gates in eight frames, the furniture and the signs (`prison-*`) were generated for
 nuRCADE. The painted walls and the floor come from the same concrete scan as the terminal.
 
@@ -334,6 +339,9 @@ The missile brute holds a plasma gun in its right claws. The gun was made for nu
 bone, which follows the forearm and then the torn arm, and it disappears when the player takes it. Its four
 finishes are patches in free space of the `gunner` atlases. An enemy with `projectileSpeedCells` shoots
 plasma that flies at that speed, and a weapon file uses the same field.
+
+It also carries a launcher on its shoulder. The `missile*` fields of the enemy set the damage, the speed, the
+blast and the interval of its missiles.
 
 ## Rooftop rifleman
 

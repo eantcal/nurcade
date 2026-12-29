@@ -119,7 +119,7 @@ function Split-StoryWalls($Factory, $Walls) {
     $pieces = @{}
     foreach ($wall in $Walls) {
         $texture = Get-StoryTexture $Factory $wall.texture
-        $bottom, $top, $tile = ($wall.bottom ?? 0), ($wall.top ?? 512), ($wall.tile ?? 1.0)
+        $bottom, $top, $tile, $rise = ($wall.bottom ?? 0), ($wall.top ?? 512), ($wall.tile ?? 1.0), ($wall.rise ?? 512)
         $along = 0.0
         for ($i = 1; $i -lt $wall.points.Count; ++$i) {
             $x0, $z0 = $wall.points[$i - 1]; $x1, $z1 = $wall.points[$i]
@@ -136,13 +136,13 @@ function Split-StoryWalls($Factory, $Walls) {
                 $middle = ($a + $b) / 2
                 $column = [Math]::Floor($x0 + ($x1 - $x0) * $middle); $row = [Math]::Floor($z0 + ($z1 - $z0) * $middle)
                 $inCell = { param($t)
-                    @([Math]::Round([Math]::Clamp($x0 + ($x1 - $x0) * $t - $column, 0.0, 1.0), 5), [Math]::Round([Math]::Clamp($z0 + ($z1 - $z0) * $t - $row, 0.0, 1.0), 5)) }
+                    @([Math]::Round([Math]::Clamp([double]($x0 + ($x1 - $x0) * $t - $column), 0.0, 1.0), 5), [Math]::Round([Math]::Clamp([double]($z0 + ($z1 - $z0) * $t - $row), 0.0, 1.0), 5)) }
                 $from = ($along + $a * $length) / $tile; $to = ($along + $b * $length) / $tile
                 $whole = [Math]::Floor($from + 1e-6)
                 $piece = @{
                     from = & $inCell $a; to = & $inCell $b; bottom = $bottom; top = $top; texture = $texture
                     u = @([Math]::Round($from - $whole, 5), [Math]::Round($to - $whole, 5))
-                    v = @((1 - $top / 512), (1 - $bottom / 512)); collision = !$wall.passable
+                    v = @((1 - $top / $rise), (1 - $bottom / $rise)); collision = !$wall.passable
                 }
                 $pieces["$row,$column"] = @($pieces["$row,$column"] | Where-Object { $_ }) + $piece
             }
@@ -222,7 +222,22 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
             return $room
         }
         'B' { $room.walls = @(New-StoryBars $Arms (& $texture 'prison-bars')); return $room }
-        ',' { $room.floor.texture = & $texture $Theme.carpet; return $room }
+        'h' {
+            # Wire mesh between posts, higher than a storey. The posts are models.
+            $room.Remove('ceiling')
+            $room.walls = @(New-StoryBars $Arms (& $texture $Theme.fence))
+            foreach ($wall in $room.walls) { $wall.top = 742 }
+            return $room
+        }
+        { $_ -cin ',', '~' } {
+            $room.floor.texture = & $texture $Theme.carpet
+            if ($Theme.water) {
+                # The water of the canals runs east, and south where the sign is a wave.
+                $east, $south = $Symbol -ceq ',' ? @($Theme.water.cellsPerSecond, 0) : @(0, $Theme.water.cellsPerSecond)
+                $room.floor.liquid = @{ flowEast = $east; flowSouth = $south; damagePerSecond = $Theme.water.damagePerSecond }
+            }
+            return $room
+        }
         'P' { $room.walls = @(New-StoryPartition $Arms (& $texture $Theme.panel)); return $room }
         'G' {
             $room.walls = @(New-StoryGlassWall $Arms (& $texture 'office-glass') (& $texture 'facility-window-trim'))
@@ -351,7 +366,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     $theme = Copy-DemoValue $Factory.Story.themes[$Plan.theme]
     $theme.moving = [bool]$Moving
     # Partitions run up to these, the solid sides of the tunnel included. A partition that stops short shows the sky.
-    $walls = '#PSwdpaDGMOBbJKQuLR123xFvf'
+    $walls = '#PSwdpaDGMOBbJKQuLR123xFvfh'
     $size = $Factory.World.grid.rows
     $last = $size - 1
     $pieces = Split-StoryWalls $Factory $Plan.walls
@@ -360,7 +375,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         ,@(foreach ($column in 0..$last) {
             $symbol = $Plan.rows[$row][$column].ToString()
             $arms = ''
-            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'p', 'a', 'F', 'f') {
+            if ($symbol -cin '#', 'P', 'S', 'd', 'D', 'G', 'O', 'B', 'b', 'J', 'K', 'Q', 'x', 'p', 'a', 'F', 'f', 'h') {
                 foreach ($side in @('n', -1, 0), @('e', 0, 1), @('s', 1, 0), @('w', 0, -1)) {
                     $r = $row + $side[1]; $c = $column + $side[2]
                     if ($r -in 0..$last -and $c -in 0..$last -and $walls.Contains($Plan.rows[$r][$c])) { $arms += $side[0] }
@@ -400,6 +415,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
     }
     if ($Factory.SkyMask) { $level.solarSkyMask = $Factory.SkyMask }
     if ($Plan.backgroundMusic) { $level.backgroundMusic = $Plan.backgroundMusic }
+    if ($Plan.darkAreas) { $level.darkAreas = $Plan.darkAreas }
     if ($Plan.columns) {
         $level.columns = @(foreach ($post in $Plan.columns) {
             @{ xCell = $post[0]; yCell = $post[1]; radius = 88; height = 512; texture = '9e'; collision = $true }
@@ -428,7 +444,7 @@ function ConvertTo-StoryLevel($Factory, $Plan, [switch] $Moving) {
         if ($item[6]) { $model.light = $item[6] }
         $model
     }) + @(foreach ($scenery in $Plan.backdrop) {
-        @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = $scenery[3] ?? 0; scaleCells = 1.0; collision = $false; backdrop = $true }
+        @{ asset = $scenery[0]; xCell = $scenery[1]; yCell = $scenery[2]; yawDegrees = $scenery[3] ?? 0; scaleCells = $scenery[5] ?? 1.0; collision = $false; backdrop = $true }
     })
     return $level
 }
@@ -699,7 +715,13 @@ function Add-DemoStory {
     $flashlight.scaleCells = $office.furniture['Flashlight'].scaleCells
     $factory.Sprites['item_flashlight'] = $flashlight
 
-    Add-StoryPlasmaGun $World
+    $rifle = Copy-DemoValue $factory.Sprites['item_weapon_submachine_gun']
+    $rifle.spriteSet = 'item_weapon_sniper_rifle'
+    $rifle.pickupWeapon = 'weapons/sniper_rifle/sniper_rifle.weapon.json'
+    $rifle.scaleCells = 0.5
+    $factory.Sprites['item_weapon_sniper_rifle'] = $rifle
+
+    Add-StoryWeapons $World
 
     # Every building starts from the facility as it was before the story.
     $headquarters = Copy-DemoValue $World
@@ -741,8 +763,7 @@ function Add-DemoStory {
             normalTexture = $TextureKeys['office-door-normal']; armTexture = $TextureKeys['office-door-arm']; repeat = 1
         }
     }
-    $headquarters.spriteModels.item_flashlight = @{ asset = 'Flashlight'; scale = 1.0 }
-    $headquarters.spriteSets += 'sprites/items/item_flashlight/item_flashlight.sprite.json'
+    Add-StoryFlashlight $headquarters
 
     Add-StoryOutfit $penitentiary $factory $prison $Fixtures $PropsDirectory
     Add-StoryPerson $penitentiary $TextureKeys $prison.captive $Fixtures
@@ -771,14 +792,21 @@ function Add-DemoStory {
             $factory.CorridorDoor; $factory.LiftDoor; $factory.Lamp; $factory.SkyMask; '9e'; 'ea'
         )
         Add-StoryOutfit $place $factory $plan $Fixtures $PropsDirectory
+        if ($plan.furniture.Contains('Flashlight')) { Add-StoryFlashlight $place }
         foreach ($person in $plan.people) { Add-StoryPerson $place $factory.Keys $person $Fixtures }
         $worlds[$plan.file] = New-StoryEscape $place $factory $plan
     }
     return $worlds
 }
 
-# The aliens with a launcher shoot plasma. Their gun is the strongest weapon that the player can take.
-function Add-StoryPlasmaGun($World) {
+function Add-StoryFlashlight($World) {
+    $World.spriteModels.item_flashlight = @{ asset = 'Flashlight'; scale = 1.0 }
+    $World.spriteSets += 'sprites/items/item_flashlight/item_flashlight.sprite.json'
+}
+
+# The aliens with a launcher shoot plasma, and now and then a missile that follows the player.
+# Their gun is the strongest weapon that the player can take. The sniper rifle reaches the farthest.
+function Add-StoryWeapons($World) {
     $file = 'weapons/plasma_gun/plasma_gun.weapon.json'
     $World.playerWeapons = @($World.playerWeapons) + @{ file = $file; visible = $true; unlocked = $false; screenHeightFraction = 0.4 }
     foreach ($alien in $World.layers.spriteInstances | Where-Object spriteSet -EQ 'missile_brute') {
@@ -788,7 +816,13 @@ function Add-StoryPlasmaGun($World) {
         $alien.attackBurstShots = 2
         $alien.attackCooldownSeconds = 0.9
         $alien.attackBurstPauseSeconds = 2.2
+        $alien.missileDamage = 30
+        $alien.missileSpeedCells = 6.0
+        $alien.missileBlastCells = 1.6
+        $alien.missileIntervalSeconds = 6.0
     }
+    $World.playerWeapons += @{ file = 'weapons/sniper_rifle/sniper_rifle.weapon.json'; visible = $true; unlocked = $false; screenHeightFraction = 0.42 }
+    $World.spriteSets += 'sprites/items/item_weapon_sniper_rifle/item_weapon_sniper_rifle.sprite.json'
 }
 
 # Prepares a world for the levels of a plan. Only the blocks that stay keep their IDs.

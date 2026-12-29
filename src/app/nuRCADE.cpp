@@ -3620,6 +3620,9 @@ void MovePlayer(double deltaSeconds)
 
 	const bool shift_pressed = pollKey(VK_LSHIFT) || pollKey(VK_RSHIFT) || pollKey(VK_SHIFT);
 	int speedFact = SPEED_FACTOR;
+	const auto* heldWeapon = g_arsenal.active();
+	const double aimZoom = heldWeapon ? heldWeapon->zoom() : 1.0;
+	const int slopeStep = (std::max)(1, static_cast<int>(KEYBSTEP / aimZoom));
 
 	if (shift_pressed) {
 		speedFact = RUNNING_SPEED_FACTOR;
@@ -3660,6 +3663,11 @@ void MovePlayer(double deltaSeconds)
 			turnMaxDegPerSec = theWorldMap->getPlayerTurnMaxDegPerSec();
 			turnAccelDegPerSec2 = theWorldMap->getPlayerTurnAccelDegPerSecSq();
 		}
+
+		// Through a telescopic sight the same movement looks larger.
+		turnBaseDegPerSec /= aimZoom;
+		turnMaxDegPerSec /= aimZoom;
+		turnAccelDegPerSec2 /= aimZoom;
 
 		if (requestedTurnDir != 0) {
 			if (requestedTurnDir != turnDir) {
@@ -3712,11 +3720,11 @@ void MovePlayer(double deltaSeconds)
 
 	if (pollKey(VK_PRIOR)) {
 		g_player->setSlope(
-			g_player->getSlope() + KEYBSTEP);
+			g_player->getSlope() + slopeStep);
 	}
 	else if (pollKey(VK_NEXT)) {
 		g_player->setSlope(
-			g_player->getSlope() - KEYBSTEP);
+			g_player->getSlope() - slopeStep);
 	}
 
 	if (pollKey(VK_END)) {
@@ -3726,7 +3734,7 @@ void MovePlayer(double deltaSeconds)
 		g_player->setCenterProj(double(0.10));
 	}
 
-	Arsenal::Controls controls{ .fire = pollKey(VK_SPACE), .reload = pollKey('R') };
+	Arsenal::Controls controls{ .fire = pollKey(VK_SPACE), .reload = pollKey('R'), .aim = pollKey('Z') };
 	for (size_t index = 0; index < controls.select.size(); ++index) {
 		controls.select[index] = pollKey('1' + static_cast<int>(index));
 	}

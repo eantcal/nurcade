@@ -231,6 +231,37 @@ TEST_F(KnifeTests, AWeaponTakenFromAnEnemyGoesToTheHand)
     EXPECT_EQ(arsenal.activeIndex(), 1u);
 }
 
+TEST_F(ArsenalTests, TheScopeStaysOnUntilTheKeyIsPressedAgainOrTheWeaponReloads)
+{
+    write("sniper.json", R"({ "weapon": "sniper", "scope": { "zoom": 5 }, "ammo": { "magazineSize": 2, "maxAmmo": 6 }, "animations": {
+        "idle": { "files": ["a.png"] },
+        "fire": { "files": ["a.png"], "frameDurationMs": 30, "loop": false },
+        "reload": { "files": ["a.png", "b.png"], "frameDurationMs": 60, "loop": false } } })");
+    scene.playerWeapon = { "sniper.json" };
+    scene.playerWeapons = { { "sniper.json" }, { "pistol.json" } };
+    arsenal.load(scene, source);
+    EXPECT_TRUE(arsenal.hasScope("sniper.json"));
+    EXPECT_FALSE(arsenal.hasScope("pistol.json"));
+
+    const Arsenal::Controls aim{ .aim = true };
+    step(aim);
+    step(aim); // Still the same press.
+    EXPECT_DOUBLE_EQ(arsenal.active()->zoom(), 5.0);
+    step();
+    step(aim);
+    EXPECT_DOUBLE_EQ(arsenal.active()->zoom(), 1.0);
+    step();
+    step(aim);
+    step(fire);
+    EXPECT_TRUE(arsenal.active()->aiming());
+    step({ .reload = true });
+    EXPECT_FALSE(arsenal.active()->aiming());
+
+    step(select(1));
+    step(aim);
+    EXPECT_FALSE(arsenal.active()->aiming()) << "A pistol has no scope.";
+}
+
 TEST_F(ArsenalTests, BareHandsFightUntilAWeaponIsFound)
 {
     write("fist.json", R"({ "weapon": "fist", "damage": 15, "rangeCells": 1.25, "silent": true,

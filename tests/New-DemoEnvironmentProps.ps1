@@ -276,6 +276,10 @@ foreach ($monster in @(
         $model.sounds.attack = @(1..2 | ForEach-Object { @{ file = "$sounds/$($monster.attack)-$_.ogg"; volume = $monster.attackVolume } })
     }
 }
+# Every shot of the burst has its own sound, sharp enough to be heard from another room.
+$world.spriteModels.hover_sentinel.sounds = @{
+    attack = @(1..2 | ForEach-Object { @{ file = "effects/enemies/sentinel/gun-$_.wav"; volume = 100 } })
+}
 # Argine's stride has 40 intervals. The single shot replaces the default burst.
 $argine = $world.spriteModels.argine07
 $argine.walkSounds = @(

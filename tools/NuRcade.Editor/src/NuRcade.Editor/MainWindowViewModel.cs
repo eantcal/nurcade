@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -546,6 +547,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         activeLayer.DefaultHorizonImage = Document.DefaultHorizonImage;
         activeLayer.Panorama360 = Document.Panorama360;
         activeLayer.SolarSkyMask = Document.SolarSkyMask;
+        activeLayer.DarkAreas = Document.DarkAreas?.ToList();
         activeLayer.BackgroundMusic = CloneBackgroundMusic(Document.BackgroundMusic);
 
         // Hand the active layer's own sprites back to the layer and drop them from
@@ -612,6 +614,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         Document.DefaultHorizonImage = layer.DefaultHorizonImage;
         Document.Panorama360 = layer.Panorama360;
         Document.SolarSkyMask = layer.SolarSkyMask;
+        Document.DarkAreas = layer.DarkAreas?.ToList();
         Document.BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic);
         if (layer.PlayerStart is not null) {
             Document.PlayerStart = ClonePlayerStart(layer.PlayerStart);
@@ -3098,6 +3101,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         to.AttackBurstShots = from.AttackBurstShots;
         to.AttackBurstPauseSeconds = from.AttackBurstPauseSeconds;
         to.ProjectileSpeedCells = from.ProjectileSpeedCells;
+        to.MissileDamage = from.MissileDamage;
+        to.MissileSpeedCells = from.MissileSpeedCells;
+        to.MissileBlastCells = from.MissileBlastCells;
+        to.MissileIntervalSeconds = from.MissileIntervalSeconds;
         to.PickupHealth = from.PickupHealth;
         to.UnlocksMap = from.UnlocksMap;
         to.SavePoint = from.SavePoint;
@@ -3610,43 +3617,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     private static WeaponMetadataDocument CloneWeaponMetadataDocument(WeaponMetadataDocument source)
     {
-        return new WeaponMetadataDocument {
-            Weapon = source.Weapon,
-            Format = source.Format,
-            FrameWidth = source.FrameWidth,
-            FrameHeight = source.FrameHeight,
-            ScreenHeightFraction = source.ScreenHeightFraction,
-            Damage = source.Damage,
-            RangeCells = source.RangeCells,
-            Sounds = source.Sounds is null
-                ? null
-                : new WeaponSoundMetadata {
-                    Fire = source.Sounds.Fire
-                },
-            Ammo = source.Ammo is null
-                ? null
-                : new WeaponAmmoMetadata {
-                    MagazineSize = source.Ammo.MagazineSize,
-                    MaxAmmo = source.Ammo.MaxAmmo,
-                    InitialAmmo = source.Ammo.InitialAmmo
-                },
-            Anchor = new WeaponPointMetadata {
-                X = source.Anchor.X,
-                Y = source.Anchor.Y
-            },
-            BaseOffset = new WeaponPointMetadata {
-                X = source.BaseOffset.X,
-                Y = source.BaseOffset.Y
-            },
-            Bob = new WeaponBobMetadata {
-                Enabled = source.Bob.Enabled,
-                Amount = source.Bob.Amount,
-                AmplitudeX = source.Bob.AmplitudeX,
-                AmplitudeY = source.Bob.AmplitudeY,
-                FrequencyHz = source.Bob.FrequencyHz
-            },
-            Animations = source.Animations.Select(CloneWeaponAnimation).ToList()
-        };
+        // Through JSON, so that no field is forgotten.
+        return JsonSerializer.Deserialize<WeaponMetadataDocument>(JsonSerializer.Serialize(source))!;
     }
 
     private void SaveWeaponMetadata()
@@ -3869,12 +3841,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
 
     private static WeaponAnimationMetadata CloneWeaponAnimation(WeaponAnimationMetadata source)
     {
-        return new WeaponAnimationMetadata {
-            Name = source.Name,
-            FrameDurationMs = source.FrameDurationMs,
-            Loop = source.Loop,
-            Files = source.Files.ToList()
-        };
+        return JsonSerializer.Deserialize<WeaponAnimationMetadata>(JsonSerializer.Serialize(source))!;
     }
 
     private void RefreshWeaponAnimationFrames()
@@ -5195,6 +5162,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             DefaultHorizonImage = layer.DefaultHorizonImage,
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
+            DarkAreas = layer.DarkAreas?.ToList(),
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),
@@ -5251,6 +5219,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             AttackBurstShots = sprite.AttackBurstShots,
             AttackBurstPauseSeconds = sprite.AttackBurstPauseSeconds,
             ProjectileSpeedCells = sprite.ProjectileSpeedCells,
+            MissileDamage = sprite.MissileDamage,
+            MissileSpeedCells = sprite.MissileSpeedCells,
+            MissileBlastCells = sprite.MissileBlastCells,
+            MissileIntervalSeconds = sprite.MissileIntervalSeconds,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
@@ -6859,7 +6831,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             clone.Floor = new WorldSurface {
                 Texture = block.Floor.Texture,
                 Height = block.Floor.Height,
-                FootstepMaterial = block.Floor.FootstepMaterial
+                FootstepMaterial = block.Floor.FootstepMaterial,
+                Liquid = block.Floor.Liquid
             };
         }
 

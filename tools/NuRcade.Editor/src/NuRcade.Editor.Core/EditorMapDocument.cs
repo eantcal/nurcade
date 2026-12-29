@@ -52,6 +52,7 @@ public sealed class EditorMapDocument
     public string? RootHorizonImage { get; set; }
     public bool Panorama360 { get; set; }
     public string? SolarSkyMask { get; set; }
+    public List<WorldDarkArea>? DarkAreas { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();
     public WorldCombatStats PlayerStats { get; set; } = new();
     public WorldPlayerTurn PlayerTurn { get; set; } = new();

@@ -1,0 +1,73 @@
+{
+  "weapon": "sniper_rifle",
+  "format": "PNG",
+  "frameWidth": 640,
+  "frameHeight": 440,
+  "screenHeightFraction": 0.42,
+  "damage": 150,
+  "rangeCells": 40,
+  "scope": {
+    "zoom": 5
+  },
+  "fireBehavior": {
+    "automatic": false,
+    "intervalMs": 1300
+  },
+  "anchor": {
+    "x": 0.5,
+    "y": 1
+  },
+  "baseOffset": {
+    "x": 0,
+    "y": 12
+  },
+  "bob": {
+    "enabled": true,
+    "amount": 0.35,
+    "amplitudeX": 6,
+    "amplitudeY": 4,
+    "frequencyHz": 2.4
+  },
+  "sounds": {
+    "fire": "sounds/fire.wav"
+  },
+  "animations": {
+    "idle": {
+      "frameDurationMs": 160,
+      "loop": true,
+      "files": [
+        "idle/idle_00.png"
+      ]
+    },
+    "fire": {
+      "frameDurationMs": 170,
+      "loop": false,
+      "files": [
+        "fire/fire_00.png",
+        "fire/fire_01.png",
+        "fire/fire_02.png",
+        "fire/fire_03.png",
+        "fire/fire_04.png",
+        "fire/fire_05.png"
+      ]
+    },
+    "reload": {
+      "frameDurationMs": 260,
+      "loop": false,
+      "files": [
+        "reload/reload_00.png",
+        "reload/reload_01.png",
+        "reload/reload_02.png",
+        "reload/reload_03.png",
+        "reload/reload_04.png",
+        "reload/reload_05.png",
+        "reload/reload_06.png"
+      ]
+    }
+  },
+  "ammo": {
+    "magazineSize": 5,
+    "maxAmmo": 25,
+    "initialAmmo": 15
+  }
+}

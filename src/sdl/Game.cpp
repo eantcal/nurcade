@@ -34,7 +34,8 @@ double playerRadius(const WorldMap& map)
 
 Arsenal::Controls weaponControls(const bool* keys)
 {
-    Arsenal::Controls controls{ .fire = keys[SDL_SCANCODE_SPACE], .reload = keys[SDL_SCANCODE_R] };
+    Arsenal::Controls controls{ .fire = keys[SDL_SCANCODE_SPACE], .reload = keys[SDL_SCANCODE_R],
+        .aim = keys[SDL_SCANCODE_Z] };
     const bool jumping = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]; // To another level.
     for (std::size_t index = 0; index < controls.select.size(); ++index) {
         controls.select[index] = !jumping && keys[SDL_SCANCODE_1 + index];
@@ -449,7 +450,10 @@ void Game::movePlayer(const bool* keys, double seconds)
     const int look = int(keys[SDL_SCANCODE_PAGEUP]) - int(keys[SDL_SCANCODE_PAGEDOWN]);
     const bool running = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
 
-    m_turn.advance(camera, *m_scene.map, running ? 0 : side, seconds);
+    // Through a telescopic sight the same movement looks larger.
+    const auto* weapon = m_arsenal.active();
+    const auto zoom = weapon ? weapon->zoom() : 1.0;
+    m_turn.advance(camera, *m_scene.map, running ? 0 : side, seconds / zoom);
     if (running && side != 0) {
         walk(-side * kStepDistance, -camera.deg90());
     }
@@ -457,7 +461,7 @@ void Game::movePlayer(const bool* keys, double seconds)
         walk(forward * kStepDistance * (running ? kRunningFactor : kWalkingFactor));
     }
     if (look != 0) {
-        camera.setSlope(camera.getSlope() + look * kStepDistance);
+        camera.setSlope(camera.getSlope() + look * std::max(1, static_cast<int>(kStepDistance / zoom)));
     }
     if (keys[SDL_SCANCODE_END]) {
         camera.setCenterProj(0.9);

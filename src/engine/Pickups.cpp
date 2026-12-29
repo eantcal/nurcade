@@ -39,7 +39,7 @@ PickupNotice takeWeapon(const std::string& file, Arsenal::Pickup result, const A
     const auto name = arsenal.displayName(file);
     switch (result) {
     case Arsenal::Pickup::Unlocked:
-        return { kAmmoSound, "Weapon acquired: " + name };
+        return { kAmmoSound, "Weapon acquired: " + name + (arsenal.hasScope(file) ? ". Press Z to look through the scope." : "") };
     case Arsenal::Pickup::Refilled:
         return { kAmmoSound, name + " ammunition replenished" };
     default:
