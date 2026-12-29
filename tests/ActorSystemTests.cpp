@@ -367,11 +367,75 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
         "research.world.json", "archives.world.json", "prison.world.json" }), buildings);
 }
 
+// Everybody stands in a free place, and what hangs on a wall touches it.
+void expectTidyLevels(const nlohmann::json& world)
+{
+    // The victims are in the wreck and against it. The patients are in bed and on the chairs, the robot in the lift.
+    static const std::set<std::string> resting{ "cyborg_pilot", "fallen_scientist", "guide_robot", "patient_lying_man",
+        "patient_lying_woman", "patient_sitting" };
+    // A wall is thinner than its cell, so the border of the cell is not its face.
+    static const std::set<std::string> hung{ "Alien growth", "Blackboard", "Blood on a wall", "Drinking fountain",
+        "Emergency sign", "Fire extinguisher", "Hospital poster", "Isolation sign", "Medicine cabinet", "Morgue drawers",
+        "Morgue sign", "New cases", "Notice board", "Painting a", "Painting b", "Plasma mark on a wall", "Poster a", "Poster b",
+        "Quarantine sign", "School bleachers", "School lockers", "Sewer lamp", "Sewer pipes", "Surgery sign", "Wall bars",
+        "X-ray panel" };
+    for (const auto& layer : world.at("layers")) {
+        WorldMap level;
+        ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, level, layer.at("id")).success);
+        const double cell = level.getCellDx();
+        for (const auto& sprite : layer.at("spriteInstances")) {
+            const auto set = sprite.at("spriteSet").get<std::string>();
+            if (resting.count(set)) {
+                continue;
+            }
+            const WorldMap::Point2d at{ sprite.at("xCell").get<double>() * cell, sprite.at("yCell").get<double>() * cell };
+            EXPECT_FALSE(level.blocksMovement(at, at, 0.15 * cell)) << layer.at("id") << " " << sprite.at("name");
+        }
+
+        for (const auto& model : layer.at("models")) {
+            const auto asset = model.at("asset").get<std::string>();
+            if (!hung.count(asset)) {
+                continue;
+            }
+            double back = 0.0;
+            for (const auto& vertex : world.at("modelAssets").at(asset).at("vertices")) {
+                back = std::min(back, vertex.at(2).get<double>());
+            }
+            const auto yaw = model.at("yawDegrees").get<double>() * std::numbers::pi / 180.0;
+            const auto behind = back * model.value("scaleCells", 1.0) - 0.03;
+            const WorldMap::Point2d at{ (model.at("xCell").get<double>() - std::sin(yaw) * behind) * cell,
+                (model.at("yCell").get<double>() + std::cos(yaw) * behind) * cell };
+            EXPECT_TRUE(level.blocksMovement(at, at, 0.02 * cell))
+                << layer.at("id") << " " << asset << " " << model.at("xCell") << " " << model.at("yCell");
+        }
+    }
+}
+
+TEST(ActorSystemTests, TheHospitalOpensFloorByFloor)
+{
+    std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "hospital.world.json");
+    const auto world = nlohmann::json::parse(stream);
+    EXPECT_EQ(world.at("startLayer"), "level_morgue");
+    EXPECT_EQ(world.at("mission").at("nextWorld"), "hangar.world.json");
+    EXPECT_EQ(world.at("mission").at("firstWorld"), "school.world.json");
+    expectTidyLevels(world);
+
+    // The car waits behind the gate of the last key.
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, map, "level_emergency").success);
+    const double cell = map.getCellDx();
+    const WorldMap::Point2d lift{ 2.5 * cell, 13.5 * cell }, car{ 2.5 * cell, 3.5 * cell };
+    map.setDoorKeyring({ "green", "red" });
+    EXPECT_TRUE(guideRoute(map, lift, car).empty());
+    map.setDoorKeyring({ "blue" });
+    EXPECT_FALSE(guideRoute(map, lift, car).empty());
+}
+
 TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
 {
     std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "school.world.json");
     const auto world = nlohmann::json::parse(stream);
-    EXPECT_EQ(world.at("mission").at("nextWorld"), "office.world.json");
+    EXPECT_EQ(world.at("mission").at("nextWorld"), "hospital.world.json");
     EXPECT_FALSE(world.at("mission").contains("firstWorld"));
     EXPECT_TRUE(world.at("landingIntroApproach").contains("crash"));
     EXPECT_TRUE(world.contains("landingIntroAftermath"));
@@ -434,39 +498,7 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
     EXPECT_FALSE(guideRoute(*map, place,
         { (goal.at("column").get<int>() + 0.5) * cell, (goal.at("row").get<int>() + 0.5) * cell }).empty());
 
-    // Everybody stands in a free place.
-    for (const auto& layer : world.at("layers")) {
-        WorldMap level;
-        load(level, layer.at("id"));
-        for (const auto& sprite : layer.at("spriteInstances")) {
-            const auto set = sprite.at("spriteSet").get<std::string>();
-            if (set == "cyborg_pilot" || set == "fallen_scientist") {
-                continue; // The two victims are in the wreck and against it.
-            }
-            const WorldMap::Point2d at{ sprite.at("xCell").get<double>() * cell, sprite.at("yCell").get<double>() * cell };
-            EXPECT_FALSE(level.blocksMovement(at, at, 0.15 * cell)) << layer.at("id") << " " << sprite.at("name");
-        }
-
-        // What hangs on a wall touches it. A wall is thinner than its cell, so the border of the cell is not its face.
-        static const std::set<std::string> hung{ "Blackboard", "Drinking fountain", "Fire extinguisher", "Notice board",
-            "Painting a", "Painting b", "Poster a", "Poster b", "School bleachers", "School lockers", "Wall bars" };
-        for (const auto& model : layer.at("models")) {
-            const auto asset = model.at("asset").get<std::string>();
-            if (!hung.count(asset)) {
-                continue;
-            }
-            double back = 0.0;
-            for (const auto& vertex : world.at("modelAssets").at(asset).at("vertices")) {
-                back = std::min(back, vertex.at(2).get<double>());
-            }
-            const auto yaw = model.at("yawDegrees").get<double>() * std::numbers::pi / 180.0;
-            const auto behind = back * model.value("scaleCells", 1.0) - 0.03;
-            const WorldMap::Point2d at{ (model.at("xCell").get<double>() - std::sin(yaw) * behind) * cell,
-                (model.at("yCell").get<double>() + std::cos(yaw) * behind) * cell };
-            EXPECT_TRUE(level.blocksMovement(at, at, 0.02 * cell))
-                << layer.at("id") << " " << asset << " " << model.at("xCell") << " " << model.at("yCell");
-        }
-    }
+    expectTidyLevels(world);
 }
 
 TEST(ActorSystemTests, ThePilotSitsInTheCockpitOfTheDropship)
@@ -539,14 +571,16 @@ TEST(ActorSystemTests, TheCaptiveWaitsBehindThreeGatesInARow)
 
 TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
 {
-    for (const auto* building : { "office", "annex", "research", "archives", "prison", "school" }) {
+    for (const auto* building : { "office", "annex", "research", "archives", "prison", "school", "hospital", "hangar" }) {
         const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
         std::ifstream stream(file);
         const auto world = nlohmann::json::parse(stream);
         const bool first = building == std::string("office");
         const bool human = first || building == std::string("prison")
-            || building == std::string("school"); // The aliens do not come here.
-        int soldiers = 0, androids = 0;
+            || building == std::string("school") || building == std::string("hospital")
+            || building == std::string("hangar"); // The aliens do not come here.
+        const bool infected = building == std::string("hospital");
+        int soldiers = 0, androids = 0, zombies = 0;
         for (const auto& layer : world.at("layers")) {
             const auto id = layer.at("id").get<std::string>();
             SCOPED_TRACE(file + " " + id);
@@ -579,7 +613,8 @@ TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
                 soldiers += sprite.spriteSet == "rifleman" || sprite.spriteSet == "argine07";
                 androids += sprite.spriteSet == "cyborg_guard" || sprite.spriteSet == "hover_sentinel";
                 if (human) {
-                    EXPECT_FALSE(alien || passage || sprite.spriteSet == "soldier") << sprite.name;
+                    EXPECT_FALSE(alien || passage) << sprite.name;
+                    zombies += sprite.spriteSet == "soldier";
                 }
                 if (sprite.portal.empty()) {
                     continue;
@@ -598,8 +633,11 @@ TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)
             }
         }
         if (human) {
-            EXPECT_GE(soldiers, 10);
-            EXPECT_GE(androids, building == std::string("school") ? 3 : 4);
+            EXPECT_EQ(infected, zombies >= 10); // The first of them are in the hospital.
+            if (first || building == std::string("prison") || building == std::string("school")) {
+                EXPECT_GE(soldiers, 10);
+                EXPECT_GE(androids, building == std::string("school") ? 3 : 4);
+            }
         }
     }
 }
@@ -672,7 +710,9 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
              Stop{ "research", "level_0" }, Stop{ "archives", "level_5" }, Stop{ "archives", "level_4" },
              Stop{ "archives", "level_2" }, Stop{ "archives", "level_final" },
              Stop{ "prison", "level_cells" }, Stop{ "prison", "level_guards" }, Stop{ "prison", "level_yard" },
-             Stop{ "prison", "level_isolation" } }) {
+             Stop{ "prison", "level_isolation" }, Stop{ "hospital", "level_morgue" },
+             Stop{ "hospital", "level_emergency" }, Stop{ "hospital", "level_isolation_ward" },
+             Stop{ "hospital", "level_surgery" } }) {
         SCOPED_TRACE(layer);
         const auto file = std::string(NURCADE_STORY_DIR) + "/" + building + ".world.json";
         WorldMap map;
@@ -687,8 +727,9 @@ TEST(ActorSystemTests, CompanionCanLeadFromTheShuttleToEachKeyAndTheVault)
             goal = {10.73 * cell, 7.25 * cell}; // On board the dropship.
         }
         if (world.activeLayerId == "level_0" || world.activeLayerId == "level_4"
-            || world.activeLayerId == "level_guards") map.setDoorKeyring({"green"});
-        if (world.activeLayerId == "level_2" || world.activeLayerId == "level_yard") map.setDoorKeyring({"green", "red"});
+            || world.activeLayerId == "level_guards" || world.activeLayerId == "level_isolation_ward") map.setDoorKeyring({"green"});
+        if (world.activeLayerId == "level_2" || world.activeLayerId == "level_yard"
+            || world.activeLayerId == "level_surgery") map.setDoorKeyring({"green", "red"});
         if (world.activeLayerId == "level_final" || world.activeLayerId == "level_isolation") map.setDoorKeyring({"green", "red", "blue"});
         int guides = 0, guards = 0;
         for (const auto& item : loaded.scene.spriteInstances) {

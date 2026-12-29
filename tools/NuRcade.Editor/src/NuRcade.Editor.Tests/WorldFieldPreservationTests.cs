@@ -77,6 +77,8 @@ public sealed class WorldFieldPreservationTests
     [DataRow("archives.world.json")]
     [DataRow("prison.world.json")]
     [DataRow("school.world.json")]
+    [DataRow("hospital.world.json")]
+    [DataRow("hangar.world.json")]
     public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
     {
         var path = GeneratedWorld(file);

@@ -104,7 +104,7 @@ The last level is the command post. Add new levels to `stages` before it, and mo
 without an `entrance` is a hatch: nothing closes, and the player is in the next level at once. The tent, the sandbags and the other
 objects of the command post (`command-*`) were generated for nuRCADE, and so were the bricks, the water, the pipes and the
 other objects of the sewers (`sewer-*`), the alien matter with the marks of plasma and blood (`alien-*`, `plasma-mark-*`, `blood-*`)
-and the bodies (`body-*`, `dead-*`). `relief` in a piece of furniture names the images of another skin on the same shape.
+the bodies (`body-*`, `dead-*`), the hospital with its furniture (`hospital-*`) and its patients (`patient-*`). `relief` in a piece of furniture names the images of another skin on the same shape.
 
 `remarks` in a `mission` are lines that the robot says once, when the player comes within `radiusCells` of a place and can see it.
 

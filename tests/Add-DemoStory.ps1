@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 
-# The Breach: five buildings along the maglev line, then the escape through the school. The headquarters, the annex and the prison are drawn from rows of
+# The Breach: the escape through the school, the hospital and the hangar, then five buildings along the maglev line. The headquarters, the annex and the prison are drawn from rows of
 # symbols. The research building and the archives share the floors of the coastal facility.
 
 function Copy-DemoValue($Value) {
@@ -252,7 +252,7 @@ function New-StoryBlock($Factory, $Symbol, $Arms, $Theme, $Row, $Column) {
                 $block.door.openSound = $Theme.doorway.sound
                 $block.door.openTimeSeconds = 0.8
             } elseif ($Symbol -cnotin 'd', 'x') {
-                $images = $Symbol -ceq 'D' ? 'office-door' : 'prison-gate'
+                $images = $Theme.door ?? ($Symbol -ceq 'D' ? 'office-door' : 'prison-gate')
                 $block.door.frames = @(0..7 | ForEach-Object { & $texture "$images-$_" })
                 foreach ($wall in $block.walls) {
                     $wall.texture = if ($wall.kind -eq 'transparent') { $block.door.frames[0] } else { & $texture $Theme.wall }
@@ -617,7 +617,7 @@ function Add-DemoStory {
     $story = & $read 'story.json'
     $office = & $read 'story-office.json'
     $prison = & $read 'story-prison.json'
-    $school = & $read 'story-school.json'
+    $escapes = @('school', 'hospital', 'hangar' | ForEach-Object { & $read "story-$_.json" })
 
     # Makes room for the textures of the story.
     Remove-UnusedStoryTextures $World @($TextureKeys.Values; '9e'; 'ea'; $story.themes.Values.Values)
@@ -698,12 +698,14 @@ function Add-DemoStory {
 
     $penitentiary = Copy-DemoValue $World
 
-    foreach ($plan in $office, $prison, $school) {
+    foreach ($plan in @($office, $prison) + $escapes) {
         foreach ($id in $plan.themes.Keys) { $story.themes[$id] = $plan.themes[$id] }
         foreach ($name in $plan.furniture.Keys) { $factory.ModelScales[$name] = $plan.furniture[$name].scaleCells }
         $factory.Decorations += @($plan.furniture.Keys | Where-Object { $plan.furniture[$_].passable })
     }
-    $factory.Sprites[$school.person.spriteSet] = @{ spriteSet = $school.person.spriteSet; visible = $true; chasePlayer = $false } + $school.person.body
+    foreach ($person in $escapes.people | Where-Object { $_ }) {
+        $factory.Sprites[$person.spriteSet] = @{ spriteSet = $person.spriteSet; visible = $true; chasePlayer = $false } + $person.body
+    }
 
     # The aliens are in the buildings between these two, so their images make room for others.
     $human = $TextureKeys.Keys | Where-Object { $_ -notmatch '^(brute|gunner)(-|$)' }
@@ -742,22 +744,26 @@ function Add-DemoStory {
         'archives.world.json' = New-StoryBuilding (Copy-DemoValue $World) $story $factory $story.archives
         'prison.world.json' = New-StoryBuilding $penitentiary $story $factory $prison
     }
-    # The school and the church have many images of their own, so their world keeps only what they show.
+    # The places on the way to the headquarters have many images of their own, so each world keeps only what it shows.
     $campus.blocks = @{ '00' = $campus.blocks['00'] }
-    $campus.layers = @(@{
-        models = @(@('Ceiling strip light', 'Street lamp') + @($school.furniture.Values.like) + @($school.stages.models | ForEach-Object { $_[0] }) |
-            Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { @{ asset = $_ } })
-        spriteInstances = @($school.stages.actors | ForEach-Object { $_[0] } | Sort-Object -Unique | ForEach-Object { $factory.Sprites[$_] }) +
-            @{ spriteSet = 'guide_robot' }
-    })
-    Remove-UnusedStoryAssets $campus @(
-        @($school.themes.Values.Values; $school.surfaces.Values.Values; 'facility-window') | Where-Object { $_ -is [string] } |
-            ForEach-Object { $TextureKeys[$_] ?? $_ }
-        $factory.CorridorDoor; $factory.Lamp; $factory.SkyMask
-    )
-    Add-StoryOutfit $campus $factory $school $Fixtures $PropsDirectory
-    Add-StoryPerson $campus $TextureKeys $school.person $Fixtures
-    $worlds[$school.file] = New-StoryEscape $campus $factory $school
+    foreach ($plan in $escapes) {
+        $place = Copy-DemoValue $campus
+        $factory.Keys = $TextureKeys.Clone()
+        $place.layers = @(@{
+            models = @(@('Ceiling strip light', 'Street lamp') + @($plan.furniture.Values.like) + @($plan.stages.models | ForEach-Object { $_[0] }) |
+                Where-Object { $_ } | Sort-Object -Unique | ForEach-Object { @{ asset = $_ } })
+            spriteInstances = @($plan.stages.actors | ForEach-Object { $_[0] } | Sort-Object -Unique | ForEach-Object { $factory.Sprites[$_] }) +
+                @{ spriteSet = 'guide_robot' }
+        })
+        Remove-UnusedStoryAssets $place @(
+            @($plan.themes.Values.Values; $plan.surfaces.Values.Values; 'facility-window') | Where-Object { $_ -is [string] } |
+                ForEach-Object { $TextureKeys[$_] ?? $_ }
+            $factory.CorridorDoor; $factory.LiftDoor; $factory.Lamp; $factory.SkyMask; '9e'; 'ea'
+        )
+        Add-StoryOutfit $place $factory $plan $Fixtures $PropsDirectory
+        foreach ($person in $plan.people) { Add-StoryPerson $place $factory.Keys $person $Fixtures }
+        $worlds[$plan.file] = New-StoryEscape $place $factory $plan
+    }
     return $worlds
 }
 
@@ -804,6 +810,7 @@ function Initialize-StoryWorld($World, $Factory, $Plan, $KeptBlocks) {
 }
 
 # Levels one after the other, without a way back. A corridor leads from each one to the next.
+# When every level has the place of a lift, they are the floors of one building.
 function New-StoryEscape($World, $Factory, $Plan) {
     Initialize-StoryWorld $World $Factory $Plan @()
     foreach ($field in $Plan.intro.Keys) { $World[$field] = $Plan.intro[$field] }
@@ -812,16 +819,20 @@ function New-StoryEscape($World, $Factory, $Plan) {
     foreach ($weapon in $World.playerWeapons) {
         if ($null -ne $Plan.initialAmmo[$weapon.file]) { $weapon.initialAmmo = $Plan.initialAmmo[$weapon.file] }
     }
+    $stops = [ordered]@{}
     foreach ($stage in $Plan.stages) {
         $level = ConvertTo-StoryLevel $Factory $stage
         Add-StoryActors $Factory $level $stage.actors
         Add-StoryGuide $level
-        if ($World.layers) {
+        if ($stage.lift) {
+            $stops[$level.id] = Get-StoryStop @{ playerStart = $stage.lift; cells = $level.cells } $stage.requiredKey
+        } elseif ($World.layers) {
             $World.layerTransitions += @{ fromLayer = $World.layers[-1].id; toLayer = $level.id; passage = $passage }
         }
         $passage = $stage.passage
         $World.layers += $level
     }
+    Connect-StoryLifts $World $stops @($stops.Keys)
     $first = $World.layers[0]
     $World.startLayer = $World.activeLayer = $first.id
     $World.playerStart = $first.playerStart
