@@ -336,6 +336,104 @@ TEST_F(LandingIntroTests, TheFlightIsSeenFromTheCabin)
     EXPECT_FALSE(LandingIntro::create(config, map, player)->flying()); // Incomplete: only the descent.
 }
 
+TEST_F(LandingIntroTests, AMissileEndsTheFlightWithACrash)
+{
+    for (const char* name : { "ship", "missile", "wreck" }) {
+        addModel(name);
+    }
+    auto models = map.getModels();
+    models[0].elevation = models[1].elevation = -12 * kCell; // Out of sight, under the ground.
+    map.setModels(std::move(models));
+
+    SpriteCollection sprites;
+    Sprite pilot;
+    pilot.x = pilot.y = 6 * kCell;
+    pilot.verticalOffset = -11.5 * kCell;
+    sprites.add(pilot);
+    Sprite doctor;
+    doctor.x = doctor.y = 7 * kCell;
+    for (const char* name : { "idle", "wounded", "death" }) {
+        doctor.animations.emplace_back().name = name;
+    }
+    sprites.add(doctor);
+
+    const auto config = nlohmann::json::parse(R"({ "landingIntroModel": "ship",
+        "landingIntroApproach": { "seconds": 6, "pitchDegrees": 10, "lookDown": 0.2,
+            "eyeStart": { "forwardCells": 0, "heightCells": 0.5, "rightCells": 0 },
+            "eyeEnd": { "forwardCells": 0, "heightCells": 0.5, "rightCells": 0 },
+            "crash": { "hitSeconds": 4, "pitchDegrees": 10, "rollDegrees": 15, "missile": "missile" },
+            "path": [ { "xCell": 40, "heightCells": 9, "yCell": 6 }, { "xCell": 6, "heightCells": 1, "yCell": 6 } ],
+            "lines": [ { "start": 1, "end": 2, "speaker": "Pilot", "text": "Missile!" } ] },
+        "landingIntroAftermath": { "seconds": 10, "wreckage": [ "wreck" ],
+            "camera": { "xCell": 7, "yCell": 9, "facingDegrees": 270, "heightStartCells": 0.1, "heightEndCells": 0.4, "rollDegrees": 30 },
+            "speaker": { "xCell": 7, "yCell": 7, "deathSeconds": 8 },
+            "lines": [ { "start": 4, "end": 5, "speaker": "Doctor", "text": "Listen." } ] } })");
+    auto intro = LandingIntro::create(config, map, player);
+    ASSERT_TRUE(intro);
+    EXPECT_TRUE(intro->crashes());
+    EXPECT_FALSE(intro->hasRamp());
+
+    std::vector<std::string> spoken;
+    const auto fly = [&](double seconds) {
+        for (double time = 0.0; time < seconds - 0.5 * kStep; time += kStep) {
+            intro->advance(kStep, [this](const char* file, int, std::stop_token) { sounds.push_back(file); });
+            if (const auto* line = intro->startedLine()) {
+                spoken.push_back(line->text);
+            }
+        }
+        const auto poses = intro->pose(map);
+        intro->carry(sprites, map);
+        return poses;
+    };
+    const auto posed = [](std::span<const ModelPose> poses, std::size_t index) {
+        return std::any_of(poses.begin(), poses.end(), [&](const auto& pose) { return pose.modelIndex == index; });
+    };
+
+    // At first all is quiet. Nobody sees the wreck or the doctor on the ground.
+    auto poses = fly(1.0);
+    EXPECT_TRUE(posed(poses, 0));
+    EXPECT_FALSE(posed(poses, 1));
+    EXPECT_TRUE(posed(poses, 2));
+    EXPECT_NEAR(intro->roll(), 0.0, 0.01);
+    EXPECT_DOUBLE_EQ(intro->veil().opacity, 0.0);
+    EXPECT_GT(sprites.get(0)->x, 25 * kCell); // The pilot is on board.
+    EXPECT_DOUBLE_EQ(sprites.get(1)->x, 7 * kCell);
+    EXPECT_FALSE(sprites.get(1)->visible);
+
+    EXPECT_TRUE(posed(fly(2.5), 1)); // The missile comes closer.
+    EXPECT_FALSE(posed(fly(0.6), 1));
+    EXPECT_GT(intro->veil().opacity, 0.5);
+    EXPECT_GT(intro->veil().color[0], 200);
+    fly(1.4);
+    EXPECT_GT(std::abs(intro->roll()), 0.05);
+    EXPECT_TRUE(intro->flying());
+
+    // The player comes to, near the doctor.
+    EXPECT_FALSE(posed(fly(1.0), 2));
+    EXPECT_FALSE(intro->flying());
+    EXPECT_DOUBLE_EQ(intro->veil().opacity, 1.0);
+    EXPECT_EQ(intro->veil().color[0], 0);
+    EXPECT_DOUBLE_EQ(intro->camera().getY(), 9 * kCell);
+    EXPECT_TRUE(sprites.get(1)->visible);
+    EXPECT_EQ(sprites.get(1)->activeAnimation, "wounded");
+    EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, -11.5 * kCell);
+    fly(5.5);
+    EXPECT_DOUBLE_EQ(intro->veil().opacity, 0.0);
+    fly(2.2);
+    EXPECT_EQ(sprites.get(1)->activeAnimation, "death");
+    EXPECT_EQ(spoken, (std::vector<std::string>{ "Missile!", "Listen." }));
+    EXPECT_LT(this->fly(*intro), 3.0); // It ends by itself.
+    intro->setDown(sprites);
+    EXPECT_EQ(sprites.get(1)->activeAnimation, "idle"); // The body stays.
+    EXPECT_EQ(std::count(sounds.begin(), sounds.end(), "effects/dropship/crash.ogg"), 1);
+
+    // Without the second part, the crash ends the arrival.
+    auto alone = config;
+    alone.erase("landingIntroAftermath");
+    intro = LandingIntro::create(alone, map, player);
+    EXPECT_NEAR(this->fly(*intro), 6.0, 3 * kStep);
+}
+
 TEST_F(FootstepsTests, RunningTakesLongerSteps)
 {
     const auto walking = walk(10.0, false);

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
@@ -26,6 +27,7 @@ inline constexpr std::string_view kDropshipAsset = "Tevy dropship";
 
 // The arrival that opens a world. The player may first watch the flight from inside the model. Then it
 // descends, seen from the ground, and may lower its ramp. Nothing else moves meanwhile.
+// Instead of landing, the flight may end in a crash. The player then comes to on the ground.
 class LandingIntro {
 public:
     // Receives a file relative to the world and a volume in percent.
@@ -41,6 +43,18 @@ public:
     bool hasRamp() const noexcept { return m_ramp.has_value(); }
 
     const Player& camera() const noexcept { return flying() ? m_approach->camera : m_camera; }
+    double roll() const noexcept; // Of the camera, in radians. Positive leans to the right.
+
+    // A color over the whole picture: the flash of the missile, or black.
+    struct Veil {
+        std::array<std::uint8_t, 3> color{}; // Red, green, blue.
+        double opacity = 0.0;
+    };
+    Veil veil() const noexcept;
+
+    bool crashes() const noexcept { return m_approach && m_approach->crash; }
+    const char* title() const noexcept { return crashes() ? "Flight home" : "Rooftop arrival"; }
+
     // What somebody in the cabin says. Times are seconds from the start of the flight.
     struct Line {
         double start = 0.0;
@@ -85,6 +99,27 @@ private:
 
     using Vector = std::array<double, 3>; // X, height and Z.
 
+    struct Crash {
+        double hit = 0.0; // Seconds from the start of the flight.
+        double dive = 0.0; // How far the nose falls after the hit, in radians.
+        double roll = 0.0; // How far the ship leans after the hit, in radians.
+        std::optional<std::size_t> missile; // The model that comes toward the ship. It points at +Z.
+    };
+
+    // After the crash. The player lies on the ground, and somebody speaks to them for the last time.
+    struct Aftermath {
+        double seconds = 0.0;
+        double heightStart = 0.0; // Of the eyes, in cells.
+        double heightEnd = 0.0;
+        double roll = 0.0; // In radians. The player straightens up.
+        double lookDown = 0.0; // Fraction of the height of the picture.
+        std::vector<Line> lines;
+        std::optional<std::array<double, 2>> speaker; // The place of the sprite that speaks, in world units.
+        double death = 0.0; // When it dies.
+        std::vector<std::size_t> wreckage; // Models that nobody sees before the crash.
+        std::optional<std::size_t> spriteIndex;
+    };
+
     // The flight to the landing place, seen from the cabin.
     struct Approach {
         Player camera;
@@ -103,6 +138,9 @@ private:
         double heading = 0.0;
         double pitch = 0.0; // The nose points down, in radians.
         double step = 0.0; // How far the passenger has walked to the windscreen, from 0 to 1.
+        double roll = 0.0; // The right side leans down, in radians.
+        double shake = 0.0; // Of the camera, from 0 to 1.
+        std::optional<Crash> crash;
 
         void move();
         double travelled(double moment) const noexcept; // Share of the path.
@@ -111,6 +149,12 @@ private:
     };
 
     static std::optional<Approach> readApproach(const nlohmann::json& world, const WorldMap& map, const Player& player);
+    static std::vector<Line> readLines(const nlohmann::json& config);
+    void readCrash(const nlohmann::json& world, const WorldMap& map);
+    bool advanceCrash(double seconds, const PlaySound& play); // After the flight.
+    ModelPose missilePose(const WorldMap& map) const;
+    void animateSpeaker(SpriteCollection& sprites);
+    const std::vector<Line>* lines() const noexcept; // Of the current phase, or null.
     // From the place of the model at rest to the one in flight.
     Vector inFlight(const Vector& point) const;
     std::span<const ModelPose> flightPose(const WorldMap& map);
@@ -133,7 +177,10 @@ private:
     std::optional<std::vector<Passenger>> m_passengers;
     double m_descent = 0.0; // World units.
     std::optional<Ramp> m_ramp;
+    std::optional<Aftermath> m_aftermath;
+    double m_ground = 0.0; // Height of the landing place.
     double m_elapsed = 0.0;
+    double m_previous = -1.0; // m_elapsed before the latest advance().
     bool m_dropshipAudio = false;
     std::stop_source m_audioStop;
     std::vector<ModelPose> m_poses;

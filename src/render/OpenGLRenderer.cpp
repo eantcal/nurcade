@@ -448,6 +448,8 @@ struct CameraProjection {
     float horizon;
     float firstRayAngle;
     float rayAngleStep;
+    float roll; // Radians.
+    float aspect; // Width over height.
 };
 
 CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale,
@@ -469,6 +471,8 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
         1.0f - 2.0f * horizonRow / projectionHeight,
         static_cast<float>(-halfVisual * angleUnit),
         static_cast<float>(angleUnit * projectionWidth / width),
+        projection == OpenGLProjection::Panoramic ? static_cast<float>(view.cameraRoll) : 0.0f,
+        static_cast<float>(width) / static_cast<float>(height),
     };
 }
 
@@ -498,12 +502,24 @@ std::array<GLfloat, 16> worldToClip(
     const auto depthOffset = -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
 
     // Column-major matrix. The clip W is the distance along the camera heading.
-    return {{
+    std::array<GLfloat, 16> result{{
         -forwardZ * focalX, forwardX * horizon, forwardX * depthScale, forwardX,
         0, focalY, 0, 0,
         forwardX * focalX, forwardZ * horizon, forwardZ * depthScale, forwardZ,
         -across * focalX, -static_cast<float>(y) * focalY - along * horizon, depthOffset - along * depthScale, -along,
     }};
+    if (projection.roll != 0.0f) {
+        // The picture turns around its middle.
+        const auto c = std::cos(projection.roll);
+        const auto s = std::sin(projection.roll);
+        for (std::size_t column = 0; column < result.size(); column += 4) {
+            const auto right = result[column] * projection.aspect;
+            const auto up = result[column + 1];
+            result[column] = (c * right - s * up) / projection.aspect;
+            result[column + 1] = s * right + c * up;
+        }
+    }
+    return result;
 }
 
 void compileShader(const OpenGLFunctions& gl, GLuint& shader, GLenum type, const char* source)
@@ -1172,6 +1188,7 @@ uniform bool weaponHasAlpha;
 uniform int hasPanorama;
 uniform bool panorama360;
 uniform vec2 panoramaVerticalProjection;
+uniform vec3 cameraRoll; // Cosine, sine, and width over height.
 uniform int rayOffset;
 uniform int projectionWidth;
 uniform int projectionHeight;
@@ -1217,6 +1234,9 @@ void main() {
     if (world.a < 1.0 && hasPanorama != 0 && panorama360) {
         float screenX = 2.0 * point.x / float(frameSize.x) - 1.0;
         float screenY = 2.0 * point.y / float(frameSize.y) - 1.0;
+        vec2 turned = vec2(screenX * cameraRoll.z, screenY);
+        screenX = (cameraRoll.x * turned.x + cameraRoll.y * turned.y) / cameraRoll.z;
+        screenY = cameraRoll.x * turned.y - cameraRoll.y * turned.x;
         float angle = panoramic ? atan(screenX / focalX)
             : firstRayAngle + rayAngleStep * float(pixel.x);
         float heading = float(rayOffset) * radiansPerRay - (panoramic ? 0.0 : firstRayAngle);
@@ -1550,6 +1570,7 @@ struct OpenGLRenderer::Impl {
     GLint hasPanoramaLocation = -1;
     GLint panorama360Location = -1;
     GLint panoramaVerticalLocation = -1;
+    GLint cameraRollLocation = -1;
     GLint focalXLocation = -1;
     GLint firstRayAngleLocation = -1;
     GLint rayAngleStepLocation = -1;
@@ -1635,6 +1656,7 @@ struct OpenGLRenderer::Impl {
         hasPanoramaLocation = gl.getUniformLocation(program, "hasPanorama");
         panorama360Location = gl.getUniformLocation(program, "panorama360");
         panoramaVerticalLocation = gl.getUniformLocation(program, "panoramaVerticalProjection");
+        cameraRollLocation = gl.getUniformLocation(program, "cameraRoll");
         focalXLocation = gl.getUniformLocation(program, "focalX");
         firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
         rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
@@ -1644,7 +1666,7 @@ struct OpenGLRenderer::Impl {
         weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
         weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
         if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || projectionHeightLocation < 0
-            || panorama360Location < 0 || panoramaVerticalLocation < 0
+            || panorama360Location < 0 || panoramaVerticalLocation < 0 || cameraRollLocation < 0
             || panoramicLocation < 0 || radiansPerRayLocation < 0 || hasPanoramaLocation < 0
             || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
             || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
@@ -2178,6 +2200,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
         gl.uniform1i(panorama360Location, scene.map.panorama360());
         gl.uniform2f(panoramaVerticalLocation, projection.focalY, projection.horizon);
+        gl.uniform3f(cameraRollLocation, std::cos(projection.roll), std::sin(projection.roll), projection.aspect);
         const auto& camera = scene.camera;
         gl.uniform1i(rayOffsetLocation, camera.getAlpha() + (panoramic ? camera.degHalfVisual() : 0));
         gl.uniform1i(projectionWidthLocation, camera.getXProjRes());
@@ -2247,6 +2270,13 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
         auto lights = pointLights;
+        for (const auto& pose : scene.modelPoses) {
+            for (auto& light : lights) {
+                if (light.emitter == pose.modelIndex) {
+                    light.positionRange[1] += pose.transform[13];
+                }
+            }
+        }
         for (const auto& sprite : scene.sprites) {
             if (sprite.visible && sprite.model && sprite.model->rig && sprite.activeAnimation == "attack"
                 && !scene.map.blocksLineOfSight({ static_cast<double>(x), static_cast<double>(z) }, { sprite.x, sprite.y })) {

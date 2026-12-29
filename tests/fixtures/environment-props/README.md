@@ -93,6 +93,14 @@ The last two levels are a churchyard and a church. `walls` lists their slanted a
 and the script cuts them at the borders of the cells. `tile` is the width of the image in cells. `zones` gives a part of a level
 another theme. The images and the models of both (`church-*` and `yard-*`) were generated for this project. The graffiti
 are painted over the bricks of `factory_brick`. The neighbourhood uses the images of the city blocks.
+The cars, the furniture and the gym (`school-cars*`, `school-props*`, `gym-*`), the missile and the burning debris were generated too.
+
+`intro` holds the fields of the world for the crash. A ship that is used only there waits below the ground, with a negative
+elevation. `crash` in `landingIntroApproach` ends the flight: the `missile` arrives at `hitSeconds`, and then the ship
+leans by `rollDegrees` and dips by `pitchDegrees` until it reaches the end of the `path`. `landingIntroAftermath` is the scene on the ground.
+It has a `camera`, the `lines`, and the `speaker`, which is the nearest sprite with a `wounded` clip. It dies at `deathSeconds`, and its `idle` clip is the
+body. Nobody sees the `wreckage` during the flight. `dropship-wreck` is the dropship described below, bent and covered with soot.
+`scientist-fallen.rig.json` moves the same body as `scientist.rig.json`.
 
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.

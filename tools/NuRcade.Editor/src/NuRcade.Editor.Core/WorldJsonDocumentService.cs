@@ -344,7 +344,7 @@ public static class WorldJsonDocumentService
             if (model is null || string.IsNullOrWhiteSpace(model.Asset) || document.ModelAssets?.ContainsKey(model.Asset) != true
                 || !(model.Backdrop ? double.IsFinite(model.XCell) && double.IsFinite(model.YCell) :
                     model.XCell >= 0 && model.XCell < grid.Columns && model.YCell >= 0 && model.YCell < grid.Rows)
-                || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && model.ElevationCells >= 0
+                || !double.IsFinite(model.YawDegrees) || !(model.ScaleCells > 0 && double.IsFinite(model.ElevationCells)
                     && model.ScaleCells + model.ElevationCells <= float.MaxValue / grid.CellDepth)) {
                 errors.Add($"{label} has an invalid model placement or transform.");
             }

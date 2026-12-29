@@ -51,4 +51,5 @@ struct RenderSceneView {
     bool flashlight = false; // The player lights the way. Only in the OpenGL renderer.
     const Plasma* plasma = nullptr; // Shots in flight and burns. Only the OpenGL renderer draws them.
     const InstrumentReadings* instruments = nullptr; // For the displays of vehicles. Only in the OpenGL renderer.
+    double cameraRoll = 0.0; // Radians. Positive leans to the right. Only in the panoramic OpenGL projection.
 };

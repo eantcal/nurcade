@@ -1549,7 +1549,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				|| (instance.contains("collision") && !instance["collision"].is_boolean())
 				|| (instance.contains("backdrop") && !instance["backdrop"].is_boolean())
 				|| (instance.contains("swingDegrees") && !instance["swingDegrees"].is_number())
-				|| !std::isfinite(yaw) || !(height > 0.0 && elevation >= 0.0
+				|| !std::isfinite(yaw) || !(height > 0.0 && std::isfinite(elevation)
 					&& height + elevation <= (std::numeric_limits<float>::max)())) {
 				result.errors.push_back("Invalid model placement or transform.");
 				return result;

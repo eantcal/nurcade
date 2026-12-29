@@ -372,6 +372,9 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
     const auto world = nlohmann::json::parse(stream);
     EXPECT_FALSE(world.at("mission").contains("nextWorld"));
     EXPECT_TRUE(world.at("mission").at("losesWeapons").get<bool>());
+    EXPECT_TRUE(world.at("landingIntroApproach").contains("crash"));
+    EXPECT_TRUE(world.contains("landingIntroAftermath"));
+    EXPECT_FALSE(world.contains("landingIntroRamp"));
     Lifts lifts;
     lifts.load(world);
     EXPECT_TRUE(lifts.transitions().empty());
@@ -432,6 +435,10 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
         WorldMap level;
         load(level, layer.at("id"));
         for (const auto& sprite : layer.at("spriteInstances")) {
+            const auto set = sprite.at("spriteSet").get<std::string>();
+            if (set == "cyborg_pilot" || set == "fallen_scientist") {
+                continue; // The two victims are in the wreck and against it.
+            }
             const WorldMap::Point2d at{ sprite.at("xCell").get<double>() * cell, sprite.at("yCell").get<double>() * cell };
             EXPECT_FALSE(level.blocksMovement(at, at, 0.15 * cell)) << layer.at("id") << " " << sprite.at("name");
         }

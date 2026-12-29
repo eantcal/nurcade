@@ -69,6 +69,7 @@ public:
     const Lifts& lifts() const noexcept { return m_lifts; }
     bool savePointOpen() const noexcept { return m_savePoints.panel().visible; }
     bool landing() const noexcept { return m_intro.has_value(); }
+    const LandingIntro& intro() const noexcept { return *m_intro; } // Only while landing().
     const LandingIntro::Line* landingLine() const noexcept { return m_intro ? m_intro->line() : nullptr; }
     MissionSummary* summary() noexcept { return m_completed ? &m_summary : nullptr; } // After the goal.
     const Mission& mission() const noexcept { return m_mission; }

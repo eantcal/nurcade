@@ -52,11 +52,13 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
     const auto target = sdlRect(area);
     checkSdl(SDL_RenderTexture(m_renderer, m_frame.get(), nullptr, &target), "Could not show the frame");
     const auto& life = game.life();
-    tint(area, 255, life.damageFlashOpacity());
-    tint(area, 170, life.deathOverlayOpacity());
+    tint(area, { 255, 0, 0 }, life.damageFlashOpacity());
+    tint(area, { 170, 0, 0 }, life.deathOverlayOpacity());
 
     m_liftButtons.clear();
     if (game.landing()) {
+        const auto veil = game.intro().veil();
+        tint(area, veil.color, veil.opacity);
         if (const auto* line = game.landingLine()) {
             drawSubtitle(m_canvas, area, line->speaker, line->text);
         }
@@ -64,7 +66,7 @@ void GameView::compose(const FrameBuffer& frame, const HudRect& area, Game& game
         const bool saved = std::filesystem::exists(savedGameFile());
         const auto half = saved ? 320 : 170;
         const HudRect hint{ middle - half, area.bottom - 40, middle + half, area.bottom - 12 };
-        drawHudLabel(m_canvas, hint, std::string("Rooftop arrival  |  Enter to skip")
+        drawHudLabel(m_canvas, hint, std::string(game.intro().title()) + "  |  Enter to skip"
             + (saved ? "  |  P, then L: load the saved game" : ""), hudRgb(240, 244, 249));
         return;
     }
@@ -99,12 +101,12 @@ std::optional<std::size_t> GameView::floorAt(HudPoint point) const
     return std::nullopt;
 }
 
-void GameView::tint(const HudRect& area, Uint8 red, double opacity)
+void GameView::tint(const HudRect& area, std::array<Uint8, 3> color, double opacity)
 {
     if (opacity > 0.0) {
         const auto target = sdlRect(area);
         SDL_SetRenderDrawBlendMode(m_renderer, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(m_renderer, red, 0, 0, static_cast<Uint8>(std::lround(opacity * 255.0)));
+        SDL_SetRenderDrawColor(m_renderer, color[0], color[1], color[2], static_cast<Uint8>(std::lround(opacity * 255.0)));
         SDL_RenderFillRect(m_renderer, &target);
     }
 }

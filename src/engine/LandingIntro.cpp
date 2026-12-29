@@ -24,6 +24,11 @@ constexpr double kStepForwardSeconds = 5.0; // The passenger walks to the windsc
 constexpr double kBrakingStart = 0.85; // Fraction of the flight.
 constexpr double kMetresPerCell = 3.0;
 constexpr double kPathStep = 0.1; // Cells between two points of the finished curve.
+constexpr double kMissileSeconds = 2.6; // The passenger sees it coming.
+constexpr double kDarkSeconds = 1.8; // After the crash.
+constexpr double kWakingSeconds = 3.0;
+constexpr double kFadeSeconds = 1.4; // At the end of the aftermath.
+constexpr double kFireSeconds = 12.0; // Length of its sound.
 
 double eased(double fraction)
 {
@@ -91,6 +96,9 @@ double LandingIntro::Approach::travelled(double moment) const noexcept
 {
     // Slows down toward the end.
     const auto fraction = std::clamp(moment / seconds, 0.0, 1.0);
+    if (crash) {
+        return fraction;
+    }
     const auto braking = std::max(0.0, fraction - kBrakingStart) / (1.0 - kBrakingStart);
     return (fraction - 0.5 * (1.0 - kBrakingStart) * braking * braking) / (0.5 + 0.5 * kBrakingStart);
 }
@@ -112,33 +120,84 @@ void LandingIntro::Approach::move()
     heading = std::atan2(target[2] - origin[2], target[0] - origin[0]);
     step = eased(elapsed / kStepForwardSeconds);
     pitch = dive * step;
+    if (!crash) {
+        return;
+    }
+    // It flies along the curve, over the landing place until the last moment.
+    const auto before = at(elapsed - 0.4);
+    const auto after = at(elapsed + 0.4);
+    heading = std::atan2(after[2] - before[2], after[0] - before[0]);
+    shake = 0.03;
+    if (elapsed < crash->hit) {
+        return;
+    }
+    const auto since = elapsed - crash->hit;
+    const auto fall = eased(since / 3.0);
+    const auto swing = std::min(1.0, since / 0.6) * (1.0 - 0.5 * fall);
+    pitch += crash->dive * fall;
+    roll = crash->roll * (eased(since / 1.2) + 0.45 * std::sin(since * 2.7) * swing);
+    heading += 0.12 * std::sin(since * 2.1) * swing;
+    shake = 0.25 + 0.75 * std::exp(-1.5 * since);
+}
+
+const std::vector<LandingIntro::Line>* LandingIntro::lines() const noexcept
+{
+    return flying() ? &m_approach->lines : m_aftermath ? &m_aftermath->lines : nullptr;
 }
 
 const LandingIntro::Line* LandingIntro::line() const noexcept
 {
-    if (!flying()) {
-        return nullptr;
-    }
-    for (const auto& line : m_approach->lines) {
-        if (m_approach->elapsed >= line.start && m_approach->elapsed < line.end) {
-            return &line;
+    if (const auto* spoken = lines()) {
+        const auto now = flying() ? m_approach->elapsed : m_elapsed;
+        for (const auto& line : *spoken) {
+            if (now >= line.start && now < line.end) {
+                return &line;
+            }
         }
     }
     return nullptr;
 }
 
+double LandingIntro::roll() const noexcept
+{
+    if (flying()) {
+        const auto& flight = *m_approach;
+        return flight.roll + 0.035 * flight.shake * std::sin(flight.elapsed * 41.0);
+    }
+    return m_aftermath ? m_aftermath->roll * (1.0 - eased((m_elapsed - kDarkSeconds) / 6.0)) : 0.0;
+}
+
+LandingIntro::Veil LandingIntro::veil() const noexcept
+{
+    if (flying()) {
+        const auto& flight = *m_approach;
+        if (flight.crash && flight.elapsed >= flight.crash->hit) {
+            return { { 255, 214, 160 }, std::exp(-(flight.elapsed - flight.crash->hit) / 0.3) };
+        }
+        return {};
+    }
+    if (!m_aftermath) {
+        return {};
+    }
+    const auto waking = 1.0 - eased((m_elapsed - kDarkSeconds) / kWakingSeconds);
+    const auto leaving = eased((m_elapsed - m_aftermath->seconds + kFadeSeconds) / kFadeSeconds);
+    return { {}, std::max(waking, leaving) };
+}
+
 const LandingIntro::Line* LandingIntro::startedLine() const noexcept
 {
     const auto* current = line();
-    return current && m_approach->previous < current->start ? current : nullptr;
+    return current && (flying() ? m_approach->previous : m_previous) < current->start ? current : nullptr;
 }
 
 LandingIntro::Vector LandingIntro::Approach::place(double forward, double height, double right) const
 {
-    const auto ahead = forward * std::cos(pitch) + height * std::sin(pitch);
-    return { origin[0] + ahead * std::cos(heading) - right * std::sin(heading),
-        origin[1] + height * std::cos(pitch) - forward * std::sin(pitch),
-        origin[2] + ahead * std::sin(heading) + right * std::cos(heading) };
+    const auto up = height * std::cos(roll) - right * std::sin(roll);
+    const auto side = right * std::cos(roll) + height * std::sin(roll);
+    const auto ahead = forward * std::cos(pitch) + up * std::sin(pitch);
+    return { origin[0] + ahead * std::cos(heading) - side * std::sin(heading),
+        origin[1] + up * std::cos(pitch) - forward * std::sin(pitch),
+        origin[2] + ahead * std::sin(heading) + side * std::cos(heading) };
 }
 
 LandingIntro::Vector LandingIntro::inFlight(const Vector& point) const
@@ -147,6 +206,20 @@ LandingIntro::Vector LandingIntro::inFlight(const Vector& point) const
     const auto z = point[2] - m_origin[2];
     return m_approach->place(x * std::cos(m_heading) + z * std::sin(m_heading), point[1] - m_origin[1],
         z * std::cos(m_heading) - x * std::sin(m_heading));
+}
+
+std::vector<LandingIntro::Line> LandingIntro::readLines(const nlohmann::json& config)
+{
+    std::vector<Line> result;
+    if (const auto lines = config.find("lines"); lines != config.end() && lines->is_array()) {
+        for (const auto& node : *lines) {
+            if (node.is_object()) {
+                result.push_back({ readJsonDouble(node, "start", 0.0), readJsonDouble(node, "end", 0.0),
+                    readJsonString(node, "speaker", ""), readJsonString(node, "text", ""), voiceFromName(readJsonString(node, "voice", "")) });
+            }
+        }
+    }
+    return result;
 }
 
 std::optional<LandingIntro::Approach> LandingIntro::readApproach(
@@ -176,14 +249,7 @@ std::optional<LandingIntro::Approach> LandingIntro::readApproach(
         result.path.push_back(scaled(*point));
     }
     result.path = smoothPath(result.path, kPathStep * cell[0]);
-    if (const auto lines = config->find("lines"); lines != config->end() && lines->is_array()) {
-        for (const auto& node : *lines) {
-            if (node.is_object()) {
-                result.lines.push_back({ readJsonDouble(node, "start", 0.0), readJsonDouble(node, "end", 0.0),
-                    readJsonString(node, "speaker", ""), readJsonString(node, "text", ""), voiceFromName(readJsonString(node, "voice", "")) });
-            }
-        }
-    }
+    result.lines = readLines(*config);
     const auto eye = [&](const char* name) {
         const auto field = config->find(name);
         return field == config->end() ? std::nullopt : readVector(*field, { "forwardCells", "heightCells", "rightCells" });
@@ -199,6 +265,66 @@ std::optional<LandingIntro::Approach> LandingIntro::readApproach(
     result.eyeStart = scaled(*start);
     result.eyeEnd = scaled(*end);
     return result;
+}
+
+void LandingIntro::readCrash(const nlohmann::json& world, const WorldMap& map)
+{
+    const auto config = world.at("landingIntroApproach").find("crash");
+    if (config == world.at("landingIntroApproach").end() || !config->is_object()) {
+        return;
+    }
+    constexpr double radians = std::numbers::pi / 180.0;
+    Crash crash;
+    crash.hit = readJsonDouble(*config, "hitSeconds", -1.0);
+    crash.dive = readJsonDouble(*config, "pitchDegrees", 0.0) * radians;
+    crash.roll = readJsonDouble(*config, "rollDegrees", 0.0) * radians;
+    if (!(crash.hit > 0.0 && crash.hit < m_approach->seconds && std::abs(crash.dive) < 0.8 && std::abs(crash.roll) < 0.8)) {
+        return;
+    }
+    const auto find = [&models = map.getModels()](const std::string& name) -> std::optional<std::size_t> {
+        for (std::size_t index = 0; index < models.size(); ++index) {
+            if (!name.empty() && models[index].mesh->assetName == name) {
+                return index;
+            }
+        }
+        return std::nullopt;
+    };
+    crash.missile = find(readJsonString(*config, "missile", {}));
+    m_approach->crash = crash;
+    m_ground = map.groundHeightAt(m_origin[0], m_origin[2]);
+
+    const auto after = world.find("landingIntroAftermath");
+    if (after == world.end() || !after->is_object()) {
+        return;
+    }
+    Aftermath result;
+    result.seconds = readJsonDouble(*after, "seconds", 0.0);
+    const auto camera = after->find("camera");
+    if (!(result.seconds > 0.0) || camera == after->end() || !camera->is_object()) {
+        return;
+    }
+    const auto place = readPlayerStart(*camera, {});
+    m_camera.setPos({ place.xCell * map.getCellDx(), place.yCell * map.getCellDy() });
+    m_camera.faceDegrees(place.facingDegrees);
+    result.heightStart = readJsonDouble(*camera, "heightStartCells", 0.15);
+    result.heightEnd = readJsonDouble(*camera, "heightEndCells", 0.4);
+    result.roll = readJsonDouble(*camera, "rollDegrees", 0.0) * radians;
+    result.lookDown = readJsonDouble(*camera, "lookDown", 0.0);
+    result.lines = readLines(*after);
+    if (const auto wreckage = after->find("wreckage"); wreckage != after->end() && wreckage->is_array()) {
+        const auto& models = map.getModels();
+        for (std::size_t index = 0; index < models.size(); ++index) {
+            if (std::find(wreckage->begin(), wreckage->end(), models[index].mesh->assetName) != wreckage->end()) {
+                result.wreckage.push_back(index);
+            }
+        }
+    }
+    if (const auto speaker = after->find("speaker"); speaker != after->end() && speaker->is_object()) {
+        result.speaker = std::array{ readJsonDouble(*speaker, "xCell", 0.0) * map.getCellDx(),
+            readJsonDouble(*speaker, "yCell", 0.0) * map.getCellDy() };
+        result.death = readJsonDouble(*speaker, "deathSeconds", result.seconds);
+    }
+    m_aftermath = std::move(result);
 }
 
 ModelPose LandingIntro::Ramp::pose(float angle, float lift) const noexcept
@@ -244,8 +370,12 @@ std::optional<LandingIntro> LandingIntro::create(
     if (intro.m_approach) {
         intro.m_approach->target = intro.m_origin;
     }
-    intro.m_dropshipAudio = asset == kDropshipAsset;
+    intro.m_ground = intro.m_origin[1] - intro.m_descent;
     intro.m_camera.setCenterProj(1.05);
+    if (intro.m_approach) {
+        intro.readCrash(world, map);
+    }
+    intro.m_dropshipAudio = asset == kDropshipAsset || intro.crashes();
     if (const auto fittings = world.find("landingIntroFittings"); fittings != world.end() && fittings->is_array()) {
         for (const auto& name : *fittings) {
             const auto part = name.is_string() ? find(name.get<std::string>()) : models.end();
@@ -296,10 +426,21 @@ bool LandingIntro::advance(double seconds, const PlaySound& play)
         }
         m_approach->previous = m_approach->elapsed > 0.0 ? m_approach->elapsed : -1.0;
         m_approach->elapsed += seconds;
+        if (const auto& crash = m_approach->crash; crash && m_approach->previous < crash->hit && m_approach->elapsed >= crash->hit) {
+            silence();
+            play("effects/explosions/cannon1.ogg", 100, m_audioStop.get_token());
+            play("effects/dropship/alarm.ogg", 60, m_audioStop.get_token());
+        }
         if (!flying()) {
             silence();
+            if (crashes()) {
+                play("effects/dropship/crash.ogg", 100, m_audioStop.get_token());
+            }
         }
         return true;
+    }
+    if (crashes()) {
+        return advanceCrash(seconds, play);
     }
     const auto previous = m_elapsed;
     m_elapsed += seconds;
@@ -319,6 +460,20 @@ bool LandingIntro::advance(double seconds, const PlaySound& play)
     return m_elapsed < (m_ramp ? kDurationWithRamp : kDurationWithoutRamp);
 }
 
+bool LandingIntro::advanceCrash(double seconds, const PlaySound& play)
+{
+    if (!m_aftermath) {
+        return false;
+    }
+    m_previous = m_elapsed > 0.0 ? m_elapsed : -1.0;
+    m_elapsed += seconds;
+    const auto fires = [](double moment) { return std::floor((moment - kDarkSeconds) / kFireSeconds); };
+    if (m_elapsed >= kDarkSeconds && (m_previous < kDarkSeconds || fires(m_previous) < fires(m_elapsed))) {
+        play("effects/dropship/fire.ogg", 45, m_audioStop.get_token());
+    }
+    return m_elapsed < m_aftermath->seconds;
+}
+
 void LandingIntro::silence()
 {
     m_audioStop.request_stop();
@@ -335,11 +490,12 @@ void LandingIntro::measure(InstrumentReadings& readings) const
         const auto from = flight.at(flight.elapsed - 0.5 * instant);
         const auto to = flight.at(flight.elapsed + 0.5 * instant);
         const auto unit = m_metre * instant;
-        readings[Altitude] = (flight.origin[1] - m_origin[1] + m_descent) / m_metre;
+        readings[Altitude] = (flight.origin[1] - m_ground) / m_metre;
         readings[Speed] = std::hypot(to[0] - from[0], to[2] - from[2]) / unit * 3.6;
         readings[Climb] = (to[1] - from[1]) / unit;
         readings[Pitch] = -flight.pitch * 180.0 / std::numbers::pi;
-        readings[Power] = std::clamp(0.45 + readings[Speed] / 500.0, 0.0, 1.0);
+        readings[Power] = flight.crash && flight.elapsed >= flight.crash->hit
+            ? 0.1 + 0.1 * std::sin(flight.elapsed * 23.0) : std::clamp(0.45 + readings[Speed] / 500.0, 0.0, 1.0);
         readings[Progress] = flight.travelled(flight.elapsed);
         readings[Ramp] = 0.0;
         heading = flight.heading;
@@ -360,15 +516,45 @@ double LandingIntro::lift() const noexcept
     return m_descent * (1.0 - eased(m_elapsed / kDescentSeconds));
 }
 
+// While it speaks and dies. Later it rests in its idle pose, which is that of the body.
+void LandingIntro::animateSpeaker(SpriteCollection& sprites)
+{
+    if (!m_aftermath || !m_aftermath->speaker) {
+        return;
+    }
+    const auto [x, y] = *m_aftermath->speaker;
+    if (!m_aftermath->spriteIndex) {
+        auto nearest = m_metre * kMetresPerCell;
+        for (std::size_t index = 0; index < sprites.all().size(); ++index) {
+            const auto& sprite = *sprites.get(index);
+            const auto distance = std::hypot(sprite.x - x, sprite.y - y);
+            if (distance < nearest && sprite.animation("wounded")) {
+                nearest = distance;
+                m_aftermath->spriteIndex = index;
+            }
+        }
+    }
+    auto* sprite = m_aftermath->spriteIndex ? sprites.get(*m_aftermath->spriteIndex) : nullptr;
+    if (sprite) {
+        const bool dying = m_elapsed >= m_aftermath->death;
+        sprite->visible = !flying();
+        sprite->setAnimation(dying ? "death" : "wounded");
+        sprite->animationTimeSeconds = dying ? m_elapsed - m_aftermath->death : m_elapsed;
+    }
+}
+
 void LandingIntro::carry(SpriteCollection& sprites, const WorldMap& map)
 {
+    animateSpeaker(sprites);
     if (!m_passengers) {
         m_passengers.emplace();
         const auto& model = map.getModels()[m_modelIndex];
         for (std::size_t index = 0; index < sprites.all().size(); ++index) {
             const auto& sprite = *sprites.get(index);
             const auto ground = map.groundHeightAt(sprite.x, sprite.y);
-            if (std::hypot(sprite.x - model.x, sprite.y - model.y) < 3.0 * model.height && ground > map.modelBaseHeight(model)) {
+            const auto above = sprite.verticalOffset + (sprite.followsGround ? ground : 0.0) - m_origin[1];
+            const bool aboard = crashes() ? above > 0.0 && above < model.height : ground > m_origin[1];
+            if (std::hypot(sprite.x - model.x, sprite.y - model.y) < 3.0 * model.height && aboard) {
                 m_passengers->push_back({ index, sprite.x, sprite.y, sprite.facingRadians, sprite.verticalOffset,
                     sprite.verticalOffset + (sprite.followsGround ? ground : 0.0) });
             }
@@ -376,6 +562,10 @@ void LandingIntro::carry(SpriteCollection& sprites, const WorldMap& map)
     }
     if (!flying()) {
         setDown(sprites);
+        animateSpeaker(sprites);
+        if (crashes()) {
+            return;
+        }
     }
     for (const auto& passenger : *m_passengers) {
         auto* sprite = sprites.get(passenger.spriteIndex);
@@ -404,6 +594,46 @@ void LandingIntro::setDown(SpriteCollection& sprites) const
             sprite->verticalOffset = passenger.verticalOffset;
         }
     }
+    if (m_aftermath && m_aftermath->spriteIndex) {
+        if (auto* sprite = sprites.get(*m_aftermath->spriteIndex)) {
+            sprite->visible = true;
+            sprite->setAnimation("idle");
+        }
+    }
+}
+
+// It comes from ahead, on the right, and meets the ship at the moment of the hit.
+ModelPose LandingIntro::missilePose(const WorldMap& map) const
+{
+    const auto& flight = *m_approach;
+    const auto cell = m_metre * kMetresPerCell;
+    const auto at = [&](double left) {
+        const auto away = left / kMissileSeconds;
+        return flight.place(cell * (1.9 + 34.0 * away), cell * (0.75 + 2.5 * away * away), cell * (0.6 + 11.0 * away * away));
+    };
+    const auto left = flight.crash->hit - flight.elapsed;
+    const auto here = at(left);
+    const auto next = at(left - 0.05);
+    Vector ahead{ next[0] - here[0], next[1] - here[1], next[2] - here[2] };
+    const auto length = std::hypot(ahead[0], ahead[1], ahead[2]);
+    for (auto& value : ahead) {
+        value /= length;
+    }
+    const auto level = std::hypot(ahead[0], ahead[2]);
+    const Vector side{ ahead[2] / level, 0.0, -ahead[0] / level };
+    const Vector up{ ahead[1] * side[2] - ahead[2] * side[1], ahead[2] * side[0] - ahead[0] * side[2],
+        ahead[0] * side[1] - ahead[1] * side[0] };
+    const auto& model = map.getModels()[*flight.crash->missile];
+    const Vector rest{ model.x, map.modelBaseHeight(model), model.y };
+    ModelPose result{ *flight.crash->missile };
+    for (std::size_t i = 0; i < 3; ++i) {
+        result.transform[i] = static_cast<float>(side[i]);
+        result.transform[4 + i] = static_cast<float>(up[i]);
+        result.transform[8 + i] = static_cast<float>(ahead[i]);
+        result.transform[12 + i] = static_cast<float>(
+            here[i] - side[i] * rest[0] - up[i] * rest[1] - ahead[i] * rest[2]);
+    }
+    return result;
 }
 
 std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
@@ -441,6 +671,17 @@ std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
         m_poses.push_back(ramp);
     }
 
+    if (const auto& crash = m_approach->crash; crash && crash->missile
+        && m_approach->elapsed >= crash->hit - kMissileSeconds && m_approach->elapsed < crash->hit) {
+        m_poses.push_back(missilePose(map));
+    }
+
+    if (m_aftermath) {
+        for (const auto index : m_aftermath->wreckage) {
+            m_poses.emplace_back(ModelPose{ index }).transform[13] = -static_cast<float>(4.0 * map.getCellDy());
+        }
+    }
+
     const auto step = m_approach->step;
     Vector eye{};
     for (std::size_t i = 0; i < eye.size(); ++i) {
@@ -449,8 +690,13 @@ std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
     const auto [x, height, z] = m_approach->place(eye[0], eye[1], eye[2]);
     auto& camera = m_approach->camera;
     camera.setPos({ x, z });
-    camera.faceDegrees(m_approach->heading * 180.0 / std::numbers::pi);
-    camera.setSceneSlope(-static_cast<int>(std::lround(m_approach->lookDown * step * camera.getYProjRes())));
+    const auto shake = 0.02 * m_approach->shake;
+    const auto time = m_approach->elapsed;
+    camera.faceDegrees((m_approach->heading + shake * std::sin(time * 47.0)) * 180.0 / std::numbers::pi);
+    // The eyes turn down with the nose.
+    const auto falling = m_approach->crash ? 1.4 * (std::tan(m_approach->pitch) - std::tan(m_approach->dive * step)) : 0.0;
+    camera.setSceneSlope(-static_cast<int>(std::lround(
+        (m_approach->lookDown * step + falling + (m_approach->crash ? shake * std::sin(time * 59.0) : 0.0)) * camera.getYProjRes())));
     camera.setCenterProj((height - map.groundHeightAt(x, z)) / map.getCellDy());
     return m_poses;
 }
@@ -459,6 +705,16 @@ std::span<const ModelPose> LandingIntro::pose(const WorldMap& map)
 {
     if (flying()) {
         return flightPose(map);
+    }
+    if (crashes()) {
+        if (m_aftermath) {
+            const auto rising = eased((m_elapsed - kDarkSeconds) / 7.0);
+            m_camera.setCenterProj(std::lerp(m_aftermath->heightStart, m_aftermath->heightEnd, rising)
+                + 0.004 * std::sin(m_elapsed * 1.9));
+            m_camera.setSceneSlope(-static_cast<int>(std::lround(m_aftermath->lookDown * m_camera.getYProjRes())));
+        }
+        m_poses.clear();
+        return m_poses;
     }
     const auto remaining = 1.0 - eased(m_elapsed / kDescentSeconds);
     const auto lift = static_cast<float>(this->lift());

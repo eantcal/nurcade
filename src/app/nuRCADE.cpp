@@ -1254,14 +1254,16 @@ namespace {
 		return value;
 	}
 
-	void drawDamageFlashOverlay(
+	void drawTint(
 		HDC targetDc,
 		int videoPosX,
 		int videoPosY,
 		int renderWidth,
-		int renderHeight) noexcept
+		int renderHeight,
+		COLORREF color,
+		double opacity) noexcept
 	{
-		if (!targetDc || g_playerLife.damageFlashSeconds <= 0.0
+		if (!targetDc || opacity <= 0.0
 			|| renderWidth <= 0 || renderHeight <= 0) {
 			return;
 		}
@@ -1278,17 +1280,16 @@ namespace {
 
 		SelectObjectScope selectBitmap(overlayDc.get(), overlayBitmap.get());
 		RECT overlayRect{ 0, 0, 1, 1 };
-		BrushHandle redBrush(CreateSolidBrush(RGB(255, 0, 0)));
-		if (!redBrush) {
+		BrushHandle brush(CreateSolidBrush(color));
+		if (!brush) {
 			return;
 		}
 
-		FillRect(overlayDc.get(), &overlayRect, redBrush.get());
+		FillRect(overlayDc.get(), &overlayRect, brush.get());
 
 		BLENDFUNCTION blend{};
 		blend.BlendOp = AC_SRC_OVER;
-		blend.SourceConstantAlpha =
-			static_cast<BYTE>(std::round(255.0 * g_playerLife.damageFlashOpacity()));
+		blend.SourceConstantAlpha = static_cast<BYTE>(std::round(255.0 * opacity));
 
 		AlphaBlend(
 			targetDc,
@@ -1302,6 +1303,18 @@ namespace {
 			1,
 			1,
 			blend);
+	}
+
+	void drawDamageFlashOverlay(
+		HDC targetDc,
+		int videoPosX,
+		int videoPosY,
+		int renderWidth,
+		int renderHeight) noexcept
+	{
+		if (g_playerLife.damageFlashSeconds > 0.0) {
+			drawTint(targetDc, videoPosX, videoPosY, renderWidth, renderHeight, RGB(255, 0, 0), g_playerLife.damageFlashOpacity());
+		}
 	}
 
 	void drawPlayerDeathOverlay(
@@ -1913,6 +1926,9 @@ namespace {
 		}
 
 		if (g_landingIntro) {
+			const auto veil = g_landingIntro->veil();
+			drawTint(hdc, videoPosX, videoPosY, renderWidth, renderHeight,
+				RGB(veil.color[0], veil.color[1], veil.color[2]), veil.opacity);
 			if (const auto* line = g_landingIntro->line()) {
 				GdiHudCanvas canvas(hdc);
 				drawSubtitle(canvas, { videoPosX, videoPosY, videoPosX + renderWidth, videoPosY + renderHeight },
@@ -1925,9 +1941,9 @@ namespace {
 			SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
 			RECT hint{ videoPosX + 16, videoPosY + renderHeight - 36,
 				videoPosX + renderWidth - 16, videoPosY + renderHeight };
-			DrawTextA(hdc, std::filesystem::exists(savedGameFile())
-				? "  Rooftop arrival  |  Enter to skip  |  P, then L: load the saved game  "
-				: "  Rooftop arrival  |  Enter to skip  ", -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+			const auto text = std::string("  ") + g_landingIntro->title() + "  |  Enter to skip  "
+				+ (std::filesystem::exists(savedGameFile()) ? "|  P, then L: load the saved game  " : "");
+			DrawTextA(hdc, text.c_str(), -1, &hint, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
 			if (state) {
 				RestoreDC(hdc, state);
 			}
@@ -3846,7 +3862,8 @@ void Render3DEnvironment() {
 			g_landingIntro ? nullptr : g_guide.hologram(),
 			!g_landingIntro && g_playerKit.flashlightOn,
 			&g_combat.plasma,
-			&g_instruments
+			&g_instruments,
+			g_landingIntro ? g_landingIntro->roll() : 0.0
 		};
 		const auto renderBegin = Clock::now();
 		// The HUD stays at client resolution.

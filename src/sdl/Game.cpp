@@ -266,7 +266,8 @@ RenderSceneView Game::view()
         const auto poses = m_intro->pose(*m_scene.map);
         m_intro->carry(m_scene.sprites, *m_scene.map);
         m_intro->measure(m_instruments);
-        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, nullptr, &m_instruments };
+        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, nullptr, &m_instruments,
+            m_intro->roll() };
     }
     m_lifts.measure(m_scene.layer, m_instruments);
     return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram(),

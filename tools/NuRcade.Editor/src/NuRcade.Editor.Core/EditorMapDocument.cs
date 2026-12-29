@@ -47,6 +47,7 @@ public sealed class EditorMapDocument
     public List<string>? LandingIntroFittings { get; set; }
     /// <summary>The flight seen from the cabin. The editor only keeps it.</summary>
     public JsonElement? LandingIntroApproach { get; set; }
+    public JsonElement? LandingIntroAftermath { get; set; }
     public string? DefaultHorizonImage { get; set; }
     public string? RootHorizonImage { get; set; }
     public bool Panorama360 { get; set; }

@@ -34,6 +34,7 @@ public sealed class WorldDocument
     public List<string>? LandingIntroFittings { get; set; }
     /// <summary>The flight seen from the cabin. The editor only keeps it.</summary>
     public JsonElement? LandingIntroApproach { get; set; }
+    public JsonElement? LandingIntroAftermath { get; set; }
     public Dictionary<string, WorldTextureDefinition> Textures { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, WorldBlockDefinition> Blocks { get; set; } =

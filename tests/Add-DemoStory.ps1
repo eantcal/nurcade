@@ -501,6 +501,22 @@ function Add-StoryGuide($Level) {
     }
 }
 
+# Somebody with a body and movements of their own.
+function Add-StoryPerson($World, $TextureKeys, $Person, $Fixtures) {
+    $mesh = Get-Content -LiteralPath (Join-Path $Fixtures "$($Person.id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
+    $mesh.texture = $TextureKeys[$Person.id]
+    $mesh.material = @{
+        metallic = 1.0; roughness = 1.0
+        normalTexture = $TextureKeys["$($Person.id)-normal"]; metallicRoughnessTexture = $TextureKeys["$($Person.id)-material"]
+    }
+    $World.modelAssets[$Person.asset] = $mesh
+    $World.spriteModels[$Person.spriteSet] = @{
+        asset = $Person.asset; scale = $Person.scale; yawDegrees = -90
+        rig = Get-Content -LiteralPath (Join-Path $Fixtures "$($Person.rig ?? $Person.id).rig.json") -Raw | ConvertFrom-Json -AsHashtable
+    }
+    $World.spriteSets += "sprites/$($Person.spriteSet)/$($Person.spriteSet).sprite.json"
+}
+
 # The captive waits in the cell of the plan. The other levels show the same person once they are free.
 function Add-StoryCompanion($Level, $Captive, $Cell) {
     $body = @{
@@ -568,7 +584,9 @@ function Add-StoryOutfit($World, $Factory, $Plan, $Fixtures, $PropsDirectory) {
         $mesh = Get-Content -LiteralPath (Join-Path $Fixtures "$($Plan.furniture[$name].id).mesh.json") -Raw | ConvertFrom-Json -AsHashtable
         if ($Plan.furniture[$name].like) {
             $model = $World.modelAssets[$Plan.furniture[$name].like]
-            $mesh.texture, $mesh.material = $model.texture, $model.material
+            $mesh.texture = $Plan.furniture[$name].skin ? $keys[$Plan.furniture[$name].skin] : $model.texture
+            $mesh.material = $model.material
+            $mesh.Remove('walkway')
             $World.modelAssets[$name] = $mesh
             continue
         }
@@ -682,6 +700,7 @@ function Add-DemoStory {
         foreach ($name in $plan.furniture.Keys) { $factory.ModelScales[$name] = $plan.furniture[$name].scaleCells }
         $factory.Decorations += @($plan.furniture.Keys | Where-Object { $plan.furniture[$_].passable })
     }
+    $factory.Sprites[$school.person.spriteSet] = @{ spriteSet = $school.person.spriteSet; visible = $true; chasePlayer = $false } + $school.person.body
 
     # The aliens are in the buildings between these two, so their images make room for others.
     $human = $TextureKeys.Keys | Where-Object { $_ -notmatch '^(brute|gunner)(-|$)' }
@@ -711,18 +730,7 @@ function Add-DemoStory {
     $headquarters.spriteSets += 'sprites/items/item_flashlight/item_flashlight.sprite.json'
 
     Add-StoryOutfit $penitentiary $factory $prison $Fixtures $PropsDirectory
-    $captive = $prison.captive
-    $person = & $read "$($captive.id).mesh.json"
-    $person.texture = $TextureKeys[$captive.id]
-    $person.material = @{
-        metallic = 1.0; roughness = 1.0
-        normalTexture = $TextureKeys["$($captive.id)-normal"]; metallicRoughnessTexture = $TextureKeys["$($captive.id)-material"]
-    }
-    $penitentiary.modelAssets[$captive.asset] = $person
-    $penitentiary.spriteModels[$captive.spriteSet] = @{
-        asset = $captive.asset; scale = $captive.scale; yawDegrees = -90; rig = & $read "$($captive.id).rig.json"
-    }
-    $penitentiary.spriteSets += "sprites/$($captive.spriteSet)/$($captive.spriteSet).sprite.json"
+    Add-StoryPerson $penitentiary $TextureKeys $prison.captive $Fixtures
 
     $worlds = [ordered]@{
         'office.world.json' = New-StoryBuilding $headquarters $story $factory $office
@@ -745,6 +753,7 @@ function Add-DemoStory {
         $factory.CorridorDoor; $factory.Lamp; $factory.SkyMask
     )
     Add-StoryOutfit $campus $factory $school $Fixtures $PropsDirectory
+    Add-StoryPerson $campus $TextureKeys $school.person $Fixtures
     $worlds[$school.file] = New-StoryEscape $campus $factory $school
     return $worlds
 }
@@ -794,6 +803,7 @@ function Initialize-StoryWorld($World, $Factory, $Plan, $KeptBlocks) {
 # Levels one after the other, without a way back. A corridor leads from each one to the next.
 function New-StoryEscape($World, $Factory, $Plan) {
     Initialize-StoryWorld $World $Factory $Plan @()
+    foreach ($field in $Plan.intro.Keys) { $World[$field] = $Plan.intro[$field] }
     $size = $Plan.stages[0].rows.Count
     $World.grid.columns = $World.grid.rows = $size
     foreach ($weapon in $World.playerWeapons) {

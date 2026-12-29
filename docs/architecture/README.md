@@ -249,7 +249,7 @@ Replacing the images of an enemy with a [`SpriteModel`](../../src/engine/SpriteM
 
 Debris depends only on the time since the object broke. When a level is loaded again, the pieces are already where they came to rest.
 
-Models placed in the level are different from sprites. They are part of the level mesh, they can block movement, and they cast shadows. The landing sequence moves the dropship and its ramp by passing a `ModelPose` with the scene. First the ship circles the building along the curve in `landingIntroApproach`, seen from the cabin, while the pilot and the player talk; then it comes down, seen from the roof. The models in `landingIntroFittings`, such as the cockpit, move with the ship, and so do the sprites inside it.
+Models placed in the level are different from sprites. They are part of the level mesh, they can block movement, and they cast shadows. The landing sequence moves the dropship and its ramp by passing a `ModelPose` with the scene. First the ship circles the building along the curve in `landingIntroApproach`, seen from the cabin, while the pilot and the player talk; then it comes down, seen from the roof. The models in `landingIntroFittings`, such as the cockpit, move with the ship, and so do the sprites inside it. The flight may instead end in a crash, followed by the scene in `landingIntroAftermath`. For it, `RenderSceneView` carries the roll of the camera, and the players draw the flash and the darkness of `LandingIntro::veil()` over the picture.
 
 ## 9. Game rules
 
@@ -270,7 +270,7 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, how it gathers speed and turns, what it says, the map it projects |
 | [`Companion`](../../src/engine/Companion.h) | The rescued prisoner: waits in the cell, then follows the player through doors and lifts |
 | [`Voice`](../../src/engine/Voice.h) | Who speaks, and how one speech model becomes four voices |
-| [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship: camera, poses and sounds |
+| [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship, or its crash: camera, poses and sounds |
 | [`Footsteps`](../../src/engine/Footsteps.h) | When the player steps and on which material |
 | [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and the progress they keep |
 | [`SavedGame`](../../src/engine/SavedGame.h) | The game in progress as a JSON file |

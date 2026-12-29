@@ -9,6 +9,7 @@
 #include "SdlHudCanvas.h"
 #include "VirtualClock.h"
 
+#include <array>
 #include <SDL3/SDL.h>
 
 #include <cstddef>
@@ -22,7 +23,7 @@ class PauseMenu;
 // Throws with the error of SDL when an operation fails.
 void checkSdl(bool succeeded, const char* action);
 
-// Composes finished frames: the 3D view, the red tints and the HUD.
+// Composes finished frames: the 3D view, the tints and the HUD.
 class GameView {
 public:
     explicit GameView(SDL_Renderer* renderer);
@@ -37,7 +38,7 @@ public:
     SdlHudCanvas& canvas() noexcept { return m_canvas; }
 
 private:
-    void tint(const HudRect& area, Uint8 red, double opacity);
+    void tint(const HudRect& area, std::array<Uint8, 3> color, double opacity);
 
     SDL_Renderer* m_renderer;
     SdlHudCanvas m_canvas;
