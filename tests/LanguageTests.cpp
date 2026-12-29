@@ -123,12 +123,12 @@ TEST_F(LanguageTests, KeepsTheGapsOfEveryText)
 TEST_F(LanguageTests, TranslatesTheWindowsMenus)
 {
     std::ifstream input(kRepository / "nuRCADE.rc");
-    const std::regex item(R"re(\s*(?:POPUP|MENUITEM) "([^"\\]*).*)re");
+    const std::regex item(R"re(\s*(?:POPUP|MENUITEM) "([^"\\]*))re");
     const std::regex same("File|Audio|OpenGL|Ray caster|English|Italiano|[0-9]+%");
     int count = 0;
     for (std::string line; std::getline(input, line);) {
         std::smatch found;
-        if (!std::regex_match(line, found, item)) {
+        if (!std::regex_search(line, found, item, std::regex_constants::match_continuous)) {
             continue;
         }
         const auto name = std::regex_replace(found[1].str(), std::regex("&"), "");
