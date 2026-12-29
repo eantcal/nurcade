@@ -649,7 +649,7 @@ install(DIRECTORY res/
         PATTERN "*.midi"
         PATTERN "*.txt"
         REGEX " - backup[.]json$" EXCLUDE
-        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives|prison)[.]world[.]json|props)(/|$)" EXCLUDE)
+        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives|prison|school)[.]world[.]json|props)(/|$)" EXCLUDE)
 
 if(NURCADE_PWSH)
     install(FILES ${NURCADE_STORY_WORLDS}

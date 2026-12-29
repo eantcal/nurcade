@@ -668,7 +668,8 @@ function Add-DemoStory {
         foreach ($model in $level.models) { if ($model.scaleCells) { $factory.ModelScales[$model.asset] ??= $model.scaleCells } }
     }
     foreach ($name in $fittings.Keys) { $factory.ModelScales[$name] = 1.0 }
-    $factory.Decorations = @($fittings.Keys | Where-Object { !$fittings[$_].solid })
+    $factory.ModelScales['Helipad marking'] = 1.0
+    $factory.Decorations = @('Helipad marking', 'Tevy dropship ramp') + @($fittings.Keys | Where-Object { !$fittings[$_].solid })
     # Add a new combat template without changing any of the soldier spawns.
     if (!$factory.Sprites['soldier']) { throw 'Argine 07 requires the soldier template.' }
     $argine = Copy-DemoValue $factory.Sprites['soldier']

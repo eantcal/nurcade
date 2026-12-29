@@ -166,7 +166,7 @@
     "mission": {
       "title": "THE BREACH",
       "briefing": [
-        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom. This is where the creatures come in: here the nodes are awake, and each one opens a passage in time.",
+        "The headquarters are clear. The order that opened the doors of the annex came from the boardroom. This is the experiment that Dr. Marsh feared: here the nodes are awake, and each one opens a passage to the alien world.",
         "",
         "Your objectives:",
         "- Find the blue key in the Security Block.",
@@ -181,7 +181,7 @@
       "completionTitle": "ANNEX SECURED",
       "nextWorld": "research.world.json",
       "nextWorldPrompt": "TAKE THE MAGLEV TO THE RESEARCH BUILDING",
-      "firstWorld": "office.world.json",
+      "firstWorld": "school.world.json",
       "restartOnDeath": true
     },
 
@@ -368,7 +368,7 @@
       "completionTitle": "RESEARCH BUILDING SECURED",
       "nextWorld": "archives.world.json",
       "nextWorldPrompt": "TAKE THE MAGLEV TO THE ARCHIVES",
-      "firstWorld": "office.world.json",
+      "firstWorld": "school.world.json",
       "restartOnDeath": true
     },
     "stationActors": [
@@ -395,7 +395,7 @@
     "mission": {
       "title": "THE BLUE VAULT",
       "briefing": [
-        "Every branch of the network ends here. Its heart grows in the Blue Vault, under the archives of the company.",
+        "Every branch of the network ends here. Its heart grows in the Blue Vault, under the archives of the company. Without it, nobody can open the passage to the alien world again.",
         "",
         "Your objectives:",
         "- Find the green key in the Forbidden Archives and the red key in the Legal Office.",
@@ -411,7 +411,7 @@
       "completionTitle": "ARCHIVES SECURED",
       "nextWorld": "prison.world.json",
       "nextWorldPrompt": "TAKE THE MAGLEV TO THE PRISON",
-      "firstWorld": "office.world.json",
+      "firstWorld": "school.world.json",
       "restartOnDeath": true
     },
     "stationActors": [

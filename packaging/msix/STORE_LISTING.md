@@ -41,7 +41,7 @@ nuRCADE collects and transmits no data and makes no network connections.
 ## Notes for certification
 
 ```text
-No account is needed. The game opens on a briefing: press Enter to begin. Move with the arrow keys, fire with Space, press Esc to leave.
+No account is needed. The game opens on a flight: press Enter to skip it, and Enter again to begin. Move with the arrow keys, fire with Space, press Esc to leave.
 The package has two Start menu entries: nuRCADE is the game, nuRCADE Editor is the world editor.
 ```
 
@@ -56,7 +56,7 @@ nuRCADE
 Limit 1000 characters. The first 270 are shown at once.
 
 ```text
-A first-person shooter in the spirit of the 90s, with the engine and the editor to build your own. Land on a rooftop at dusk, fight through five buildings, close the Breach and bring the prisoner home.
+A first-person shooter in the spirit of the 90s, with the engine and the editor to build your own. Escape from a crash at dusk, fight through five buildings, close the Breach and bring your partner home.
 ```
 
 ### Description
@@ -67,12 +67,12 @@ Limit 10,000 characters.
 nuRCADE is a first-person shooter, the engine that runs it, and an editor to build your own worlds. All of it is free and open source.
 
 THE BREACH
-Aliens have planted biological nodes in the buildings of a company on the coast. A dropship leaves you on the rooftop at dusk with a knife and a talking robot as your guide.
-- Five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
+A missile brings down your dropship at dusk, in the yard of a school. With a knife and a talking robot as your guide, reach the company on the coast that is about to open a passage to an alien world.
+- An escape through a school, an old churchyard and a church, then five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
 - Keys, lifts, secure doors, dark storage floors and a flashlight.
 - Soldiers, androids, flying sentinels and aliens that come through passages in time.
 - A knife, firearms and an alien plasma gun taken from its owner.
-- A scientist to free from a cell and lead to safety.
+- Your partner, a scientist, to free from a cell and lead to safety.
 - Save at almost any point. No lives to count.
 
 TWO RENDERERS
@@ -131,7 +131,7 @@ take new ones with F2 in fullscreen:
 1. The dropship on the rooftop at dusk.
 2. A fight in a corridor, with the robot beside you.
 3. The maglev terminal.
-4. Dr. Marsh behind the bars of the cell.
+4. Elena behind the bars of the cell.
 5. The editor with a floor plan and its 3D view.
 
 ## Store listing (Italiano)
@@ -142,7 +142,7 @@ hand to use these texts.
 ### Short description
 
 ```text
-Uno sparatutto in prima persona nello spirito degli anni '90, con il motore e l'editor per crearne uno tuo. Atterra su un tetto al tramonto, attraversa cinque edifici, chiudi la Breccia e porta in salvo il prigioniero.
+Uno sparatutto in prima persona nello spirito degli anni '90, con il motore e l'editor per crearne uno tuo. Scampa a uno schianto al tramonto, attraversa cinque edifici, chiudi la Breccia e porta in salvo la tua compagna.
 ```
 
 ### Description
@@ -151,12 +151,12 @@ Uno sparatutto in prima persona nello spirito degli anni '90, con il motore e l'
 nuRCADE è uno sparatutto in prima persona, il motore che lo fa girare e un editor per costruire i tuoi mondi. È tutto gratuito e open source.
 
 THE BREACH
-Gli alieni hanno piantato noduli biologici negli edifici di un'azienda sulla costa. Un'astronave ti lascia sul tetto al tramonto, con un coltello e un robot parlante come guida.
-- Cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
+Al tramonto un missile abbatte la tua astronave nel cortile di una scuola. Con un coltello e un robot parlante come guida, raggiungi l'azienda sulla costa che sta per aprire un passaggio verso un mondo alieno.
+- Una fuga attraverso una scuola, un vecchio sagrato e una chiesa, poi cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
 - Chiavi, ascensori, porte di sicurezza, magazzini al buio e una torcia.
 - Soldati, androidi, sentinelle volanti e alieni che escono da passaggi nel tempo.
 - Un coltello, armi da fuoco e un fucile al plasma alieno da togliere al suo proprietario.
-- Uno scienziato da liberare dalla cella e portare in salvo.
+- La tua compagna, una scienziata, da liberare dalla cella e portare in salvo.
 - Salvataggio quasi in ogni momento. Nessuna vita da contare.
 
 DUE MODI DI DISEGNARE

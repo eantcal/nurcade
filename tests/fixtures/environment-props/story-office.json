@@ -110,10 +110,10 @@
   "mission": {
     "title": "HOSTILE TAKEOVER",
     "briefing": [
-      "All communications with the company have been lost. Armed men and androids hold the headquarters. They guard alien nodes, which are still dormant here.",
+      "The experiments that Dr. Marsh told you about take place in this company. Armed men and androids hold its headquarters. They guard alien nodes, which are still dormant here. Destroy them all before they open the passage. Then we will look for Elena.",
       "",
       "Your objectives:",
-      "- Search the storage floor for weapons and a flashlight.",
+      "- Search the storage floor for more weapons and a flashlight.",
       "- Find the green key in the personnel office of the Open Space.",
       "- Locate and destroy the alien nodes on every floor, up to the boardroom.",
       "- Take the maglev to the annex once this building is clear.",
@@ -128,6 +128,7 @@
     "completionTitle": "HEADQUARTERS SECURED",
     "nextWorld": "annex.world.json",
     "nextWorldPrompt": "TAKE THE MAGLEV TO THE ANNEX",
+    "firstWorld": "school.world.json",
     "restartOnDeath": true
   },
   "roof": {

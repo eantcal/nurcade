@@ -286,10 +286,10 @@ TEST(ActorSystemTests, AnnexGuardsUseArginesOwnFootstepsAndRifle)
 TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
 {
     const std::filesystem::path directory = NURCADE_STORY_DIR;
+    const std::string opening = "school.world.json"; // Without trains and lifts, see the next test.
     const std::string first = "office.world.json";
     std::vector<std::string> buildings;
-    const std::string escape = "school.world.json"; // Without trains and lifts, see the next test.
-    for (auto file = first; file != escape && buildings.size() < 7;) {
+    for (auto file = first; !file.empty() && buildings.size() < 7;) {
         SCOPED_TRACE(file);
         buildings.push_back(file);
         std::ifstream stream(directory / file);
@@ -357,11 +357,11 @@ TEST(ActorSystemTests, TheTrainLinksEveryBuildingOfTheStory)
         }
 
         const auto& mission = world.at("mission");
-        EXPECT_EQ(file == first ? "" : first, mission.value("firstWorld", ""));
+        EXPECT_EQ(opening, mission.value("firstWorld", ""));
         EXPECT_EQ(file == first, world.contains("landingIntroModel"));
         file = mission.value("nextWorld", "");
         // The train leaves from the terminal, the dropship from the last rooftop.
-        EXPECT_EQ(file == escape ? "level_roof" : "level_station", world.at("gameGoal").at("layer"));
+        EXPECT_EQ(file.empty() ? "level_roof" : "level_station", world.at("gameGoal").at("layer"));
     }
     EXPECT_EQ((std::vector<std::string>{ "office.world.json", "annex.world.json",
         "research.world.json", "archives.world.json", "prison.world.json" }), buildings);
@@ -371,8 +371,8 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
 {
     std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "school.world.json");
     const auto world = nlohmann::json::parse(stream);
-    EXPECT_FALSE(world.at("mission").contains("nextWorld"));
-    EXPECT_TRUE(world.at("mission").at("losesWeapons").get<bool>());
+    EXPECT_EQ(world.at("mission").at("nextWorld"), "office.world.json");
+    EXPECT_FALSE(world.at("mission").contains("firstWorld"));
     EXPECT_TRUE(world.at("landingIntroApproach").contains("crash"));
     EXPECT_TRUE(world.contains("landingIntroAftermath"));
     EXPECT_FALSE(world.contains("landingIntroRamp"));
@@ -397,8 +397,9 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
             return WorldMap::Point2d{ (column + passage->columns * 0.5) * cell, (row + passage->rows * 0.5) * cell };
         };
         EXPECT_FALSE(guideRoute(*map, place, middle(passage->row, passage->column)).empty());
+        const bool hatch = passage->entranceRow < 0; // Nothing closes behind who climbs down.
         const auto* entrance = map->blockDefinition(map->blockIdAt(passage->entranceRow, passage->entranceColumn));
-        ASSERT_TRUE(entrance && entrance->door.enabled);
+        ASSERT_TRUE(hatch || (entrance && entrance->door.enabled));
 
         auto next = std::make_unique<WorldMap>();
         load(*next, passage->toLayer);
@@ -418,9 +419,11 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
             return level.blockDefinition(level.blockIdAt(row, at))->door.enabled;
         };
         const int shift = passage->arrivalRow - passage->row;
-        EXPECT_FALSE(opens(*map, passage->row - 1, column));
-        EXPECT_TRUE(opens(*next, passage->arrivalRow - 1, column));
-        EXPECT_FALSE(opens(*next, passage->entranceRow + shift, column));
+        if (!hatch) {
+            EXPECT_FALSE(opens(*map, passage->row - 1, column));
+            EXPECT_TRUE(opens(*next, passage->arrivalRow - 1, column));
+            EXPECT_FALSE(opens(*next, passage->entranceRow + shift, column));
+        }
         place = middle(passage->arrivalRow, passage->arrivalColumn);
         id = passage->toLayer;
         map = std::move(next);
@@ -528,10 +531,10 @@ TEST(ActorSystemTests, TheCaptiveWaitsBehindThreeGatesInARow)
     EXPECT_FALSE(map.blocksLineOfSight(outside, inside));
     EXPECT_TRUE(map.blocksAttack(outside, inside));
 
-    const auto doctor = map.spriteModel("scientist");
-    ASSERT_TRUE(doctor && doctor->mesh && doctor->rig);
-    EXPECT_TRUE(doctor->rig->clips.contains("idle"));
-    EXPECT_TRUE(doctor->rig->clips.contains("walk"));
+    const auto elena = map.spriteModel(captive->spriteSet);
+    ASSERT_TRUE(elena && elena->mesh && elena->rig);
+    EXPECT_TRUE(elena->rig->clips.contains("idle"));
+    EXPECT_TRUE(elena->rig->clips.contains("walk"));
 }
 
 TEST(ActorSystemTests, AliensComeOnlyThroughThePassagesOfTheNodes)

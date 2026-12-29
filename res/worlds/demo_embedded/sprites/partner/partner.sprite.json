@@ -1,0 +1,634 @@
+{
+  "spriteSet": "partner",
+  "format": "PNG",
+  "transparentColor": [
+    0,
+    0,
+    0
+  ],
+  "supportedResolutions": [
+    256
+  ],
+  "defaultResolution": 256,
+  "maxResolution": 256,
+  "lod": [
+    {
+      "maxDistance": 9999,
+      "resolution": 256
+    }
+  ],
+  "animations": {
+    "idle": {
+      "frameDurationMs": 1600,
+      "loop": true,
+      "frames": [
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "idle/00-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "idle/00-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "idle/00-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "idle/00-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "idle/00-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "idle/00-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "idle/00-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "idle/00-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "idle/01-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "idle/01-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "idle/01-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "idle/01-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "idle/01-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "idle/01-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "idle/01-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "idle/01-front_left.png"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "walk": {
+      "frameDurationMs": 112,
+      "loop": true,
+      "frames": [
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/00-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/00-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/00-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/00-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/00-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/00-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/00-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/00-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/01-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/01-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/01-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/01-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/01-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/01-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/01-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/01-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/02-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/02-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/02-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/02-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/02-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/02-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/02-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/02-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/03-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/03-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/03-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/03-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/03-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/03-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/03-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/03-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/04-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/04-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/04-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/04-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/04-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/04-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/04-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/04-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/05-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/05-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/05-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/05-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/05-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/05-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/05-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/05-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/06-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/06-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/06-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/06-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/06-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/06-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/06-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/06-front_left.png"
+              }
+            }
+          ]
+        },
+        {
+          "directions": [
+            {
+              "name": "front",
+              "angle": 0,
+              "files": {
+                "256": "walk/07-front.png"
+              }
+            },
+            {
+              "name": "front_right",
+              "angle": 45,
+              "files": {
+                "256": "walk/07-front_right.png"
+              }
+            },
+            {
+              "name": "right",
+              "angle": 90,
+              "files": {
+                "256": "walk/07-right.png"
+              }
+            },
+            {
+              "name": "back_right",
+              "angle": 135,
+              "files": {
+                "256": "walk/07-back_right.png"
+              }
+            },
+            {
+              "name": "back",
+              "angle": 180,
+              "files": {
+                "256": "walk/07-back.png"
+              }
+            },
+            {
+              "name": "back_left",
+              "angle": 225,
+              "files": {
+                "256": "walk/07-back_left.png"
+              }
+            },
+            {
+              "name": "left",
+              "angle": 270,
+              "files": {
+                "256": "walk/07-left.png"
+              }
+            },
+            {
+              "name": "front_left",
+              "angle": 315,
+              "files": {
+                "256": "walk/07-front_left.png"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

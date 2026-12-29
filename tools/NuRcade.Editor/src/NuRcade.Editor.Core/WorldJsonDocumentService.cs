@@ -432,8 +432,8 @@ public static class WorldJsonDocumentService
             errors.Add("Layer transition automatic seconds must be positive.");
         }
 
-        if (transition.Passage is { } passage && (passage.Rows <= 0 || passage.Columns <= 0 || passage.Entrance is null)) {
-            errors.Add("Layer transition passage needs its cells and an entrance.");
+        if (transition.Passage is { } passage && (passage.Rows <= 0 || passage.Columns <= 0)) {
+            errors.Add("Layer transition passage needs its cells.");
         }
 
         if (transition.AutomaticSeconds is null && transition.Passage is null && string.IsNullOrWhiteSpace(transition.EffectiveTriggerBlockId)) {

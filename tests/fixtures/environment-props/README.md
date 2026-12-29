@@ -100,7 +100,9 @@ elevation. `crash` in `landingIntroApproach` ends the flight: the `missile` arri
 leans by `rollDegrees` and dips by `pitchDegrees` until it reaches the end of the `path`. `landingIntroAftermath` is the scene on the ground.
 It has a `camera`, the `lines`, and the `speaker`, which is the nearest sprite with a `wounded` clip. It dies at `deathSeconds`, and its `idle` clip is the
 body. Nobody sees the `wreckage` during the flight. `dropship-wreck` is the dropship described below, bent and covered with soot.
-`scientist-fallen.rig.json` moves the same body as `scientist.rig.json`.
+The last level is the command post. Add new levels to `stages` before it, and move the `passage` of the church. A `passage`
+without an `entrance` is a hatch: nothing closes, and the player is in the next level at once. The tent, the sandbags and the other
+objects of the command post (`command-*`) were generated for nuRCADE.
 
 `story-prison.json` describes the prison in the same way. `captive` names the model of the person to
 rescue, and the floor with a `captive` place holds the cell. `lamps` places street lamps under the open sky of the yard.
@@ -331,9 +333,13 @@ with a `pickupWeapon` keeps it until it dies. Then the player takes it from the 
 
 ## Dr. Marsh
 
-Original character created for nuRCADE (`scientist*`): a mesh on the first fifteen bones of Argine 07, with
-the same idle pose and a calmer walk. The directional PNGs in
-`res/worlds/demo_embedded/sprites/scientist` are renders of the same model.
+Original character created for nuRCADE (`scientist*`): a mesh on the first fifteen bones of Argine 07, wounded and sitting. The
+directional PNGs in `res/worlds/demo_embedded/sprites/fallen_scientist` are renders of the same model.
+
+## Dr. Elena Ward
+
+Original character created for nuRCADE (`partner*`): a mesh on the same bones, with the idle pose of Argine 07 and a
+calmer walk. The directional PNGs in `res/worlds/demo_embedded/sprites/partner` are renders of the same model.
 
 ## Argine 07
 

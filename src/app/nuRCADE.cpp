@@ -2676,7 +2676,7 @@ static
 bool LoadDefaultWorldIntoEngine()
 {
 	if (g_openGLRenderer) {
-		if (const auto path = findBundledDemoFile("office.world.json"); !path.empty()) {
+		if (const auto path = findBundledDemoFile("school.world.json"); !path.empty()) {
 			return LoadProjectOrWorldIntoEngine(path);
 		}
 	}

@@ -13,7 +13,8 @@ enum class Voice {
     Guide,
     Pilot, // A cyborg.
     Player,
-    Captive // The person to rescue.
+    Captive, // The person to rescue.
+    Doctor // An old man.
 };
 
 struct VoiceStyle {
@@ -27,7 +28,7 @@ struct VoiceStyle {
 };
 
 VoiceStyle voiceStyle(Voice voice) noexcept;
-std::optional<Voice> voiceFromName(std::string_view name) noexcept; // "guide", "pilot", "player" or "captive".
+std::optional<Voice> voiceFromName(std::string_view name) noexcept; // "guide", "pilot", "player", "captive" or "doctor".
 
 // From samples between -1 and 1 to 16 bits, with the sound of the style. The rate is the one of the playback.
 std::vector<short> shapeVoice(std::span<const float> samples, int playbackRate, const VoiceStyle& style);

@@ -16,6 +16,8 @@ VoiceStyle voiceStyle(Voice voice) noexcept
         return { .tempo = 1.04, .pitch = 0.87 };
     case Voice::Captive:
         return { .tempo = 0.98, .pitch = 1.17 };
+    case Voice::Doctor:
+        return { .tempo = 0.90, .pitch = 0.94 };
     case Voice::Guide:
         break;
     }
@@ -35,6 +37,9 @@ std::optional<Voice> voiceFromName(std::string_view name) noexcept
     }
     if (name == "captive") {
         return Voice::Captive;
+    }
+    if (name == "doctor") {
+        return Voice::Doctor;
     }
     return std::nullopt;
 }

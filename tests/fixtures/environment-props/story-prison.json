@@ -22,9 +22,9 @@
     "prison-props": "Prison objects",
     "prison-props-normal": "Prison objects relief",
     "prison-props-material": "Prison objects finish",
-    "scientist": "Dr. Marsh",
-    "scientist-normal": "Dr. Marsh relief",
-    "scientist-material": "Dr. Marsh finish"
+    "partner": "Dr. Elena Ward",
+    "partner-normal": "Dr. Elena Ward relief",
+    "partner-material": "Dr. Elena Ward finish"
   },
   "themes": {
     "cellblock": { "wall": "prison-wall", "floor": "prison-floor", "ceiling": "9e", "window": "prison-window" },
@@ -48,9 +48,9 @@
     "Isolation sign": { "id": "prison-sign-4", "scaleCells": 0.1333, "images": "prison-props" }
   },
   "captive": {
-    "id": "scientist",
-    "spriteSet": "scientist",
-    "asset": "Dr. Marsh",
+    "id": "partner",
+    "spriteSet": "partner",
+    "asset": "Dr. Elena Ward",
     "scale": 0.714,
     "body": { "scaleCells": 0.7, "collisionRadiusCells": 0.12, "verticalOffsetCells": 0 }
   },
@@ -58,27 +58,25 @@
   "mission": {
     "title": "NO ONE LEFT BEHIND",
     "briefing": [
-      "The network is dead. In the archives I found one more name: Dr. Elias Marsh, the scientist who built the nodes and then tried to stop them. The company locked him up in its own prison, at the end of the line.",
+      "The network is dead, and the passage to the alien world is closed. One thing is left to do. Elena is here, in the prison of the company, at the end of the line.",
       "",
       "Your objectives:",
       "- Find the green key in the Cell Block, the red key in the Guard Quarters and the blue key at the Exercise Yard.",
-      "- Open the three gates of the Isolation Wing and free Dr. Marsh.",
-      "- Bring him with you to the rooftop for extraction.",
+      "- Open the three gates of the Isolation Wing and free Elena.",
+      "- Take her to the rooftop and escape on the dropship.",
       "",
-      "Only armed guards and androids are here. The dropship will not take off without the doctor.",
+      "Only armed guards and androids are here. The dropship will not take off without her.",
       "",
       "If you fall, you start again from the train."
     ],
     "captive": {
-      "name": "Dr. Marsh",
-      "thanks": "You came all this way for me? Thank you, Commander. I can walk. Lead the way, and I will stay right behind you."
+      "name": "Elena",
+      "thanks": "I knew you would come for me. I can walk. Lead the way, and I will stay right behind you."
     },
     "exitName": "Extraction",
     "exitObjective": "Board the dropship",
     "completionTitle": "MISSION COMPLETE",
-    "firstWorld": "office.world.json",
-    "nextWorld": "school.world.json",
-    "nextWorldPrompt": "FLY BACK TO THE HEADQUARTERS",
+    "firstWorld": "school.world.json",
     "restartOnDeath": true
   },
   "stationActors": [

@@ -207,6 +207,10 @@ TEST(VoiceTests, EverySpeakerSoundsDifferent)
     EXPECT_LT(pilot.pitch, player.pitch);
     EXPECT_LT(player.pitch, 0.92 * guide.pitch);
     EXPECT_GT(captive.pitch, 1.08 * guide.pitch);
+    const auto doctor = voiceStyle(Voice::Doctor);
+    EXPECT_LT(player.pitch, doctor.pitch);
+    EXPECT_LT(doctor.pitch, guide.pitch);
+    EXPECT_EQ(voiceFromName("doctor"), Voice::Doctor);
     EXPECT_TRUE(pilot.machine);
     EXPECT_FALSE(guide.machine || player.machine || captive.machine);
     EXPECT_EQ(voiceFromName("pilot"), Voice::Pilot);
