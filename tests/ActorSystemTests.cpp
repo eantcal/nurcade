@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <numbers>
 #include <set>
 
 namespace {
@@ -441,6 +442,26 @@ TEST(ActorSystemTests, TheSchoolIsCrossedThroughCorridorsWithoutAWayBack)
             }
             const WorldMap::Point2d at{ sprite.at("xCell").get<double>() * cell, sprite.at("yCell").get<double>() * cell };
             EXPECT_FALSE(level.blocksMovement(at, at, 0.15 * cell)) << layer.at("id") << " " << sprite.at("name");
+        }
+
+        // What hangs on a wall touches it. A wall is thinner than its cell, so the border of the cell is not its face.
+        static const std::set<std::string> hung{ "Blackboard", "Drinking fountain", "Fire extinguisher", "Notice board",
+            "Painting a", "Painting b", "Poster a", "Poster b", "School bleachers", "School lockers", "Wall bars" };
+        for (const auto& model : layer.at("models")) {
+            const auto asset = model.at("asset").get<std::string>();
+            if (!hung.count(asset)) {
+                continue;
+            }
+            double back = 0.0;
+            for (const auto& vertex : world.at("modelAssets").at(asset).at("vertices")) {
+                back = std::min(back, vertex.at(2).get<double>());
+            }
+            const auto yaw = model.at("yawDegrees").get<double>() * std::numbers::pi / 180.0;
+            const auto behind = back * model.value("scaleCells", 1.0) - 0.03;
+            const WorldMap::Point2d at{ (model.at("xCell").get<double>() - std::sin(yaw) * behind) * cell,
+                (model.at("yCell").get<double>() + std::cos(yaw) * behind) * cell };
+            EXPECT_TRUE(level.blocksMovement(at, at, 0.02 * cell))
+                << layer.at("id") << " " << asset << " " << model.at("xCell") << " " << model.at("yCell");
         }
     }
 }
