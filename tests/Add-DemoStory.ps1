@@ -717,6 +717,10 @@ function Add-DemoStory {
         foreach ($name in @($building.world.modelAssets.Keys)) {
             if ($building.world.modelAssets[$name].texture -in $aliens) { $building.world.modelAssets.Remove($name) }
         }
+        # Of the facility only the roof remains in these buildings.
+        $roof = $building.world.layers | Where-Object id -EQ 'level_roof'
+        $shown = @($roof.cells | ForEach-Object { $_ }) + '00'
+        foreach ($id in @($building.world.blocks.Keys)) { if ($id -notin $shown) { $building.world.blocks.Remove($id) } }
         Remove-UnusedStoryTextures $building.world @(
             $building.images | ForEach-Object { $TextureKeys[$_] }; $story.themes.Values.Values
             $factory.CorridorDoor; $factory.LiftDoor; '9e'; 'ea'
