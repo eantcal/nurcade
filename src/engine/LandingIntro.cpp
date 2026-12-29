@@ -141,6 +141,14 @@ void LandingIntro::Approach::move()
     const auto before = at(elapsed - 0.4);
     const auto after = at(elapsed + 0.4);
     heading = std::atan2(after[2] - before[2], after[0] - before[0]);
+    if (car) {
+        // The hands turn before the car does, and they are never still.
+        const auto from = at(elapsed + 0.3);
+        const auto to = at(elapsed + 0.9);
+        const auto bend = std::remainder(std::atan2(to[2] - from[2], to[0] - from[0]) - heading, 2.0 * std::numbers::pi);
+        steering = (elapsed + 0.9 < seconds ? std::clamp(1.8 * bend, -0.42, 0.42) : 0.0)
+            + 0.018 * std::sin(elapsed * 1.7) + 0.010 * std::sin(elapsed * 4.3);
+    }
     shake = car ? 0.06 * std::min(1.0, (seconds - elapsed) / 4.0) : 0.03;
     if (car || elapsed < crash->hit) {
         return;
@@ -271,6 +279,16 @@ std::optional<LandingIntro::Approach> LandingIntro::readApproach(
     }
     result.car = readJsonString(*config, "vehicle", {}) == "car";
     result.hidden = readModels(*config, "hidden", map);
+    if (const auto wheel = config->find("steeringWheel"); wheel != config->end() && wheel->is_object()) {
+        const auto name = readJsonString(*wheel, "asset", {});
+        const auto& models = map.getModels();
+        const auto model = std::find_if(models.begin(), models.end(), [&](const auto& entry) { return entry.mesh->assetName == name; });
+        const auto hub = readVector(*wheel, { "forwardCells", "heightCells", "rightCells" });
+        if (model != models.end() && hub) {
+            result.wheel = SteeringWheel{ static_cast<std::size_t>(model - models.begin()), scaled(*hub),
+                readJsonDouble(*wheel, "tiltDegrees", 0.0) * std::numbers::pi / 180.0 };
+        }
+    }
     result.path = smoothPath(result.path, kPathStep * cell[0]);
     result.lines = readLines(*config);
     const auto eye = [&](const char* name) {
@@ -658,6 +676,44 @@ ModelPose LandingIntro::missilePose(const WorldMap& map) const
     return result;
 }
 
+// The turn around the hub, then the movement of the car.
+ModelPose LandingIntro::wheelPose(const ModelPose& car) const
+{
+    const auto& wheel = *m_approach->wheel;
+    const auto ahead = std::array{ std::cos(m_heading), std::sin(m_heading) };
+    const Vector hub{ m_origin[0] + wheel.hub[0] * ahead[0] - wheel.hub[2] * ahead[1], m_origin[1] + wheel.hub[1],
+        m_origin[2] + wheel.hub[0] * ahead[1] + wheel.hub[2] * ahead[0] };
+    // It points at the driver.
+    const Vector axis{ -std::cos(wheel.tilt) * ahead[0], std::sin(wheel.tilt), -std::cos(wheel.tilt) * ahead[1] };
+    const auto c = std::cos(-m_approach->steering);
+    const auto s = std::sin(-m_approach->steering);
+    std::array<Vector, 4> turn{}; // Three columns and the shift.
+    for (std::size_t column = 0; column < 3; ++column) {
+        const auto next = (column + 1) % 3;
+        const auto last = (column + 2) % 3;
+        for (std::size_t row = 0; row < 3; ++row) {
+            turn[column][row] = (1.0 - c) * axis[column] * axis[row];
+        }
+        turn[column][column] += c;
+        turn[column][next] += s * axis[last];
+        turn[column][last] -= s * axis[next];
+    }
+    for (std::size_t row = 0; row < 3; ++row) {
+        turn[3][row] = hub[row] - turn[0][row] * hub[0] - turn[1][row] * hub[1] - turn[2][row] * hub[2];
+    }
+    ModelPose result{ wheel.modelIndex };
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 3; ++row) {
+            auto value = column == 3 ? static_cast<double>(car.transform[12 + row]) : 0.0;
+            for (std::size_t i = 0; i < 3; ++i) {
+                value += car.transform[i * 4 + row] * turn[column][i];
+            }
+            result.transform[column * 4 + row] = static_cast<float>(value);
+        }
+    }
+    return result;
+}
+
 std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
 {
     m_approach->move();
@@ -677,6 +733,9 @@ std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
     for (const auto index : m_fittings) {
         pose.modelIndex = index;
         m_poses.push_back(pose);
+    }
+    if (m_approach->wheel) {
+        m_poses.push_back(wheelPose(pose));
     }
     if (m_ramp) {
         // Closed, on top of the movement of the hull.

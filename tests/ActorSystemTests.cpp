@@ -432,6 +432,33 @@ TEST(ActorSystemTests, TheHospitalOpensFloorByFloor)
     EXPECT_FALSE(guideRoute(map, lift, car).empty());
 }
 
+// The school has an extinguisher with the same name, in other units.
+TEST(ActorSystemTests, TheExtinguishersAreAsTallAsRealOnes)
+{
+    for (const auto* file : { "office.world.json", "school.world.json" }) {
+        std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / file);
+        const auto world = nlohmann::json::parse(stream);
+        double bottom = 1.0;
+        double top = 0.0;
+        for (const auto& vertex : world.at("modelAssets").at("Fire extinguisher").at("vertices")) {
+            bottom = std::min(bottom, vertex[1].get<double>());
+            top = std::max(top, vertex[1].get<double>());
+        }
+        int found = 0;
+        for (const auto& level : world.at("layers")) {
+            for (const auto& model : level.at("models")) {
+                if (model.at("asset") == "Fire extinguisher") {
+                    ++found;
+                    const auto metres = 2.6 * model.at("scaleCells").get<double>() * (top - bottom);
+                    EXPECT_GT(metres, 0.4) << file;
+                    EXPECT_LT(metres, 1.1) << file;
+                }
+            }
+        }
+        EXPECT_GT(found, 0) << file;
+    }
+}
+
 TEST(ActorSystemTests, ACarTakesThePlayerToTheHangar)
 {
     std::ifstream stream(std::filesystem::path(NURCADE_STORY_DIR) / "hangar.world.json");
@@ -445,6 +472,8 @@ TEST(ActorSystemTests, ACarTakesThePlayerToTheHangar)
     const auto intro = LandingIntro::create(world, map, Player{});
     ASSERT_TRUE(intro);
     EXPECT_TRUE(intro->drives());
+    EXPECT_TRUE(world.at("landingIntroApproach").contains("steeringWheel"));
+    EXPECT_FALSE(world.at("modelAssets").at("Fire in a drum").at("flames").empty());
 
     // The only way on board leads through the open front of the hangar.
     const WorldMap::Point2d gate{ 3.4 * cell, 18.2 * cell }, ramp{ 20.3 * cell, 8.5 * cell };

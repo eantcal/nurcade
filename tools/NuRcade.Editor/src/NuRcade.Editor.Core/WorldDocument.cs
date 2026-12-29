@@ -96,9 +96,19 @@ public sealed record WorldModelAsset
     public string Texture { get; init; } = string.Empty;
     public WorldModelMaterial? Material { get; init; }
     public WorldModelWalkway? Walkway { get; init; }
+    public WorldModelFlame[]? Flames { get; init; }
     // Each vertex stores position, normal, and UV in that order.
     public float[][] Vertices { get; init; } = [];
     public uint[] Indices { get; init; } = [];
+}
+
+// Fire that moves, from its base to its tip. The sizes are fractions of the scale.
+public sealed record WorldModelFlame
+{
+    public float[] Base { get; init; } = [];
+    public float[] Tip { get; init; } = [];
+    public float Width { get; init; }
+    public bool Steady { get; init; }
 }
 
 public sealed record WorldModelWalkway

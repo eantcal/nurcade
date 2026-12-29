@@ -306,6 +306,9 @@ public static class WorldJsonDocumentService
             if (asset?.Walkway is { } walkway && !IsValidWalkway(walkway)) {
                 errors.Add($"Model asset '{name}' has an invalid walkway.");
             }
+            if (asset?.Flames is { } flames && !flames.All(IsValidFlame)) {
+                errors.Add($"Model asset '{name}' has invalid flames.");
+            }
         }
     }
 
@@ -315,6 +318,10 @@ public static class WorldJsonDocumentService
             && instruments["texture"] is JsonValue parts && parts.TryGetValue(out string? key)
             && !string.IsNullOrEmpty(key) && IsOptionalMaterialTexture(document, key)
             && instruments["displays"] is JsonArray { Count: > 0 });
+
+    private static bool IsValidFlame(WorldModelFlame? flame) =>
+        flame is { Base.Length: 3, Tip.Length: 3, Width: > 0 } && float.IsFinite(flame.Width)
+        && flame.Base.All(float.IsFinite) && flame.Tip.All(float.IsFinite) && !flame.Base.SequenceEqual(flame.Tip);
 
     public static bool IsValidWalkway(WorldModelWalkway walkway) =>
         walkway.Floors is { Length: > 0 } && walkway.Walls is not null

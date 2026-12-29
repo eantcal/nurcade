@@ -859,3 +859,32 @@ TEST(WorldMeshBuilderTests, DoorLeavesSwingAwayFromWhoeverPushesThem)
     EXPECT_NEAR(map.leafAngle(leaf), -88.0, 1e-6);
     EXPECT_EQ(map.leafAngle(map.getModels()[1]), 0.0);
 }
+
+TEST(WorldMeshBuilderTests, ModelsMayBurn)
+{
+    const auto load = [](const std::string& flames, WorldMap& map) {
+        return WorldJsonLoader{}.loadFromString(R"({
+            "format": "nurcade.world", "version": 3,
+            "grid": {"columns": 1, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+            "textures": {"01": {"file": "floor.png"}},
+            "blocks": {"00": {"floor": {"texture": "01"}}},
+            "modelAssets": {"torch": {"texture": "01", "vertices": [
+              [0,0,0,0,1,0,0,0], [1,0,0,0,1,0,1,0], [0,1,1,0,1,0,0,1]
+            ], "indices": [0,1,2], "flames": )" + flames + R"(}},
+            "layers": [{"id": "court", "cells": [["00"]], "models": [{"asset": "torch", "xCell": 0.5, "yCell": 0.5}]}]
+        })", map, "court").success;
+    };
+    WorldMap map;
+    ASSERT_TRUE(load(R"([{"base": [0, 1, 0], "tip": [0, 1.5, 0], "width": 0.2},
+        {"base": [1, 0, 0], "tip": [1, 0.1, 0], "width": 0.02, "steady": true}])", map));
+    const auto& flames = map.getModels().front().mesh->flames;
+    ASSERT_EQ(flames.size(), 2u);
+    EXPECT_FLOAT_EQ(flames[0].tip[1], 1.5f);
+    EXPECT_FLOAT_EQ(flames[0].width, 0.2f);
+    EXPECT_FALSE(flames[0].steady);
+    EXPECT_TRUE(flames[1].steady);
+
+    EXPECT_FALSE(load(R"([{"base": [0, 1, 0], "tip": [0, 1, 0], "width": 0.2}])", map)); // No height.
+    EXPECT_FALSE(load(R"([{"base": [0, 1, 0], "tip": [0, 2, 0]}])", map)); // No width.
+    EXPECT_FALSE(load(R"({"base": [0, 1, 0]})", map));
+}

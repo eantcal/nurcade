@@ -300,6 +300,41 @@ namespace {
 		return node[name].get<double>();
 	}
 
+	bool readModelFlames(const nlohmann::json& node, std::vector<WorldModelFlame>& flames)
+	{
+		constexpr std::size_t maximum = 64;
+		if (!node.is_array() || node.size() > maximum) {
+			return false;
+		}
+		const auto readPoint = [](const nlohmann::json& flame, const char* key, std::array<float, 3>& point) {
+			const auto field = flame.find(key);
+			if (field == flame.end() || !field->is_array() || field->size() != point.size()) {
+				return false;
+			}
+			for (std::size_t axis = 0; axis < point.size(); ++axis) {
+				if (!(*field)[axis].is_number()) {
+					return false;
+				}
+				point[axis] = (*field)[axis].get<float>();
+			}
+			return std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); });
+		};
+		for (const auto& entry : node) {
+			WorldModelFlame flame{};
+			if (!entry.is_object() || !readPoint(entry, "base", flame.base) || !readPoint(entry, "tip", flame.tip)
+				|| flame.base == flame.tip) {
+				return false;
+			}
+			flame.width = static_cast<float>(readDouble(entry, "width", 0.0));
+			flame.steady = readBool(entry, "steady", false);
+			if (!(flame.width > 0.0f) || !std::isfinite(flame.width)) {
+				return false;
+			}
+			flames.push_back(flame);
+		}
+		return true;
+	}
+
 	bool readModelRig(const nlohmann::json& node, std::size_t vertexCount, SpriteModelRig& rig)
 	{
 		const auto readNumbers = [](const nlohmann::json& source, auto& values) {
@@ -1525,6 +1560,10 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				result.errors.push_back("Model asset '" + name + "' has an invalid walkway.");
 				return nullptr;
 			}
+		}
+		if (const auto flames = asset->find("flames"); flames != asset->end() && !readModelFlames(*flames, parsed->flames)) {
+			result.errors.push_back("Model asset '" + name + "' has invalid flames.");
+			return nullptr;
 		}
 		parsed->assetName = name;
 		parsed->footstepMaterial = footstepMaterials[parsed->textureKey];

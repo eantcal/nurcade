@@ -121,6 +121,13 @@ private:
         std::optional<std::size_t> spriteIndex;
     };
 
+    // Turns with the road, together with the hands that hold it.
+    struct SteeringWheel {
+        std::size_t modelIndex;
+        Vector hub; // Forward, height and right, from the origin of the car.
+        double tilt; // How far its face leans up, in radians.
+    };
+
     // The flight to the landing place, seen from the cabin.
     struct Approach {
         Player camera;
@@ -143,6 +150,8 @@ private:
         double shake = 0.0; // Of the camera, from 0 to 1.
         std::optional<Crash> crash;
         bool car = false; // It turns with the road and stays level.
+        std::optional<SteeringWheel> wheel;
+        double steering = 0.0; // How far the wheel turns to the right, in radians.
         std::vector<std::size_t> hidden; // Models that nobody sees before the end of the path.
 
         void move();
@@ -161,6 +170,7 @@ private:
     // From the place of the model at rest to the one in flight.
     Vector inFlight(const Vector& point) const;
     std::span<const ModelPose> flightPose(const WorldMap& map);
+    ModelPose wheelPose(const ModelPose& car) const;
 
     double lift() const noexcept;
 

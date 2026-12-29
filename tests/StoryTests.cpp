@@ -438,9 +438,11 @@ TEST_F(LandingIntroTests, ACarFollowsTheRoad)
 {
     addModel("cabin");
     addModel("car");
+    addModel("wheel");
     SpriteCollection sprites;
     auto intro = LandingIntro::create(nlohmann::json::parse(R"({ "landingIntroModel": "cabin",
-        "landingIntroApproach": { "vehicle": "car", "seconds": 8, "pitchDegrees": 0, "lookDown": 0, "hidden": [ "car" ],
+        "landingIntroApproach": { "vehicle": "car",
+            "steeringWheel": { "asset": "wheel", "forwardCells": 0.2, "heightCells": 0.3, "rightCells": -0.1, "tiltDegrees": 0 }, "seconds": 8, "pitchDegrees": 0, "lookDown": 0, "hidden": [ "car" ],
             "eyeStart": { "forwardCells": 0, "heightCells": 0.4, "rightCells": -0.1 },
             "eyeEnd": { "forwardCells": 0, "heightCells": 0.4, "rightCells": -0.1 },
             "path": [ { "xCell": 40, "heightCells": 0, "yCell": 60 }, { "xCell": 40, "heightCells": 0, "yCell": 40 },
@@ -463,18 +465,38 @@ TEST_F(LandingIntroTests, ACarFollowsTheRoad)
     };
     // North along the first stretch. The parked car stays out of sight.
     const auto poses = drive(1.5);
-    ASSERT_EQ(poses.size(), 2u);
-    EXPECT_EQ(poses[1].modelIndex, 1u);
-    EXPECT_LT(poses[1].transform[13], -kCell);
+    ASSERT_EQ(poses.size(), 3u);
+    EXPECT_EQ(poses[2].modelIndex, 1u);
+    EXPECT_LT(poses[2].transform[13], -kCell);
+    // On a straight road the wheel stays almost level. Its hub travels with the car.
+    EXPECT_EQ(poses[1].modelIndex, 2u);
+    EXPECT_NEAR(poses[1].transform[5], 1.0, 0.01);
     EXPECT_NEAR(readings[InstrumentReadings::Heading], 0.0, 5.0);
     EXPECT_NEAR(readings[InstrumentReadings::Altitude], 0.0, 0.01);
     EXPECT_GT(readings[InstrumentReadings::Speed], 10.0);
     EXPECT_DOUBLE_EQ(intro->veil().opacity, 0.0);
     EXPECT_LT(intro->camera().getX(), 40 * kCell); // The driver sits on the left.
 
-    // Then west, slower toward the end.
+    // In the bend to the left, the hands turn the wheel to the left: what is on its right side goes up.
     const auto fast = readings[InstrumentReadings::Speed];
-    drive(6.2);
+    const auto bend = drive(2.2);
+    const auto heading = readings[InstrumentReadings::Heading] * std::numbers::pi / 180.0;
+    const auto& wheel = bend[1].transform;
+    const auto& cabin = bend[0].transform;
+    const std::array<double, 3> right{ std::cos(heading), 0.0, std::sin(heading) };
+    // The same rotation as the cabin, then the turn. The world direction to the right comes from the cabin.
+    double rise = 0.0;
+    for (std::size_t column = 0; column < 3; ++column) {
+        double rest = 0.0;
+        for (std::size_t row = 0; row < 3; ++row) {
+            rest += cabin[column * 4 + row] * right[row];
+        }
+        rise += rest * wheel[column * 4 + 1];
+    }
+    EXPECT_GT(rise, 0.1);
+
+    // Then west, slower toward the end.
+    drive(4.0);
     EXPECT_NEAR(readings[InstrumentReadings::Heading], 270.0, 2.0);
     EXPECT_LT(readings[InstrumentReadings::Speed], 0.7 * fast);
     EXPECT_NEAR(fly(*intro), 0.3, 2 * kStep); // No landing after the road.

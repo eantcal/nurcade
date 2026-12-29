@@ -93,6 +93,8 @@ The last two levels are a churchyard and a church. `walls` lists their slanted a
 and the script cuts them at the borders of the cells. `tile` is the width of the image in cells. `zones` gives a part of a level
 another theme. The images and the models of both (`church-*` and `yard-*`) were generated for this project. The graffiti
 are painted over the bricks of `factory_brick`. The neighbourhood uses the images of the city blocks.
+`flames` in a mesh are fires that move. Each one goes from its `base` to its `tip`, in the units of the vertices, and `width`
+is its widest part. A `steady` one is the flame of a candle; the others also have smoke and sparks. A light on the same model flickers.
 The cars, the furniture and the gym (`school-cars*`, `school-props*`, `gym-*`), the missile and the burning debris were generated too.
 
 `intro` holds the fields of the world for the crash. A ship that is used only there waits below the ground, with a negative
@@ -104,6 +106,9 @@ Add new levels at the end of `stages`, and move the `passage` of the last one. A
 without an `entrance` is a hatch: nothing closes, and the player is in the next level at once.
 `story-hangar.json` opens with a drive: with `"vehicle": "car"`, `landingIntroApproach` follows the road, starts and ends in
 black, and leaves no landing after it. Nobody sees the models in `hidden` until it ends, so the car stands at the gate only then.
+The inside of the car (`car-interior` with `car-cabin`) and the hands on the wheel (`car-wheel` with `car-hands`) are pictures
+calculated for this project from the place of the driver, light included, and laid over the shape that they show. They only look
+right from `eyeStart`, so both models wait below the ground. `steeringWheel` turns the second one around its hub in the bends.
 The road, the airfield, the hangar and the inside of the car (`airfield-*`, `hangar-*`, `car-*`) were generated for nuRCADE. The tent, the sandbags and the other
 objects of the camp (`command-*`) were generated for nuRCADE, and so were the bricks, the water, the pipes and the
 other objects of the sewers (`sewer-*`), the alien matter with the marks of plasma and blood (`alien-*`, `plasma-mark-*`, `blood-*`)

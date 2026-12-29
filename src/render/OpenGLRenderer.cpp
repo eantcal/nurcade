@@ -608,7 +608,7 @@ in vec3 restPosition;
 in float occlusion;
 uniform bool rigged;
 uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
-uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Zero for everything else.
+uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Four for flames, then the time. Zero for everything else.
 uniform float contactShadow; // Opacity of a soft shadow on the floor. Zero for everything else.
 uniform float emissive;
 uniform sampler2D emissiveMap;
@@ -962,10 +962,64 @@ vec4 plasmaColor() {
     return vec4(soil * soot + embers * step(away, 1.0), soot * smoothstep(1.0, 0.9, away));
 }
 
+// Across is one at the side of the flame. Along is zero at its base and one at its tip.
+vec4 candleFlame(vec2 at, float time, float seed) {
+    float size = 0.90 + 0.20 * valueNoise(vec3(time * 5.0, seed * 91.0, 3.0));
+    float y = at.y / size;
+    float x = at.x + (valueNoise(vec3(time * 1.7, seed * 57.0, 0.0)) - 0.5) * 1.5 * max(y, 0.0) * y;
+    float side = y > 0.0 && y < 1.0 ? 2.1 * sqrt(y) * (1.0 - y) : 0.0;
+    float body = side > 0.0 ? smoothstep(1.0, 0.45, abs(x) / side) : 0.0;
+    float heart = body * smoothstep(0.10, 0.42, y) * smoothstep(1.05, 0.55, y);
+    vec3 light = mix(vec3(1.0, 0.50, 0.12), vec3(1.0, 0.93, 0.70), heart) * smoothstep(0.02, 0.30, y);
+    light += vec3(0.10, 0.20, 0.75) * smoothstep(0.34, 0.05, y);
+    vec2 away = vec2(at.x / 2.6, (at.y - 0.45) / 1.35);
+    float halo = pow(max(0.0, 1.0 - length(away)), 2.6) * 0.42 * size;
+    return vec4(light * body + vec3(1.0, 0.52, 0.18) * halo, body * 0.75);
+}
+
+vec4 fireFlame(vec2 at, float time, float seed) {
+    float shift = seed * 41.0;
+    vec3 rising = vec3(at.x * 1.1 + shift, at.y * 1.7 - time * 1.55, time * 0.45 + shift);
+    float swirl = valueNoise(rising * 1.4);
+    float fine = 0.62 * valueNoise(rising * 3.1 + 5.0) + 0.38 * valueNoise(rising * 6.7 + 9.0);
+    float y = at.y;
+    float x = at.x + (swirl - 0.5) * (0.35 + 1.35 * clamp(y, 0.0, 1.2));
+    float height = 0.72 + 0.42 * valueNoise(vec3(time * 2.3, shift, 1.0));
+    float up = clamp(y / height, 0.0, 1.6);
+    // Wide a little above the base, then ever thinner, and torn apart by the air.
+    float side = (0.62 + 0.55 * smoothstep(0.0, 0.22, up)) * pow(max(0.0, 1.0 - up * 0.72), 1.1);
+    float heat = side - abs(x) - (fine - 0.36) * (0.45 + 1.55 * up) - 0.42 * up * up;
+    float fire = smoothstep(0.0, 0.85, heat) * smoothstep(-0.10, 0.05, y);
+    vec3 light = vec3(1.35 * sqrt(fire), 1.12 * fire, 0.62 * fire * fire * fire);
+
+    float drift = (valueNoise(vec3(y * 1.3 - time * 0.5, shift, 4.0)) - 0.5) * 0.9 * y;
+    float smoke = smoothstep(0.55, 1.15, y) * smoothstep(2.45, 1.35, y)
+        * smoothstep(1.0, 0.15, abs(at.x - drift) / (0.55 + 0.38 * y))
+        * smoothstep(0.30, 0.78, valueNoise(vec3(at.x * 1.7, y * 1.6 - time * 0.75, shift)) * 0.65 + fine * 0.35) * 0.36;
+    vec3 soot = mix(vec3(0.20, 0.09, 0.04), vec3(0.055, 0.052, 0.055), smoothstep(0.7, 1.5, y));
+
+    float sparks = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        float own = fract(seed * 7.13 + float(i) * 0.379);
+        float age = fract(time * (0.38 + 0.30 * own) + own * 5.0);
+        float turn = floor(time * (0.38 + 0.30 * own) + own * 5.0);
+        float aside = fract(sin(turn * 12.9 + own * 78.2) * 437.5) - 0.5;
+        vec2 spark = vec2(aside * (0.5 + 1.5 * age) + 0.12 * sin(age * 17.0 + own * 6.0), 0.15 + age * 2.1);
+        vec2 gap = (at - spark) * vec2(0.55, 1.0);
+        sparks += smoothstep(0.028, 0.006, length(gap)) * (1.0 - age);
+    }
+    return vec4(light + soot * smoke * (1.0 - fire) + vec3(1.0, 0.55, 0.16) * sparks, max(fire * 0.72, smoke));
+}
+
 void main() {
     if (contactShadow > 0.0) {
         float fade = max(0.0, 1.0 - dot(texcoord, texcoord));
         color = vec4(0.0, 0.0, 0.0, contactShadow * fade * fade);
+        return;
+    }
+    if (plasma.x > 3.5) {
+        // The seed of a candle is above one.
+        color = surfaceLight > 1.0 ? candleFlame(texcoord, plasma.y, surfaceLight - 1.0) : fireFlame(texcoord, plasma.y, surfaceLight);
         return;
     }
     if (plasma.x > 0.0) {
@@ -2259,6 +2313,26 @@ struct OpenGLRenderer::Impl {
         return lighting.depthShading > 0.0 ? static_cast<float>(1.0 / std::max(1.0, lighting.depthShading)) : 0.0f;
     }
 
+    static float sceneSeconds(const RenderSceneView& scene) noexcept
+    {
+        // The noise of the shader needs small numbers.
+        return scene.instruments ? static_cast<float>(std::fmod((*scene.instruments)[InstrumentReadings::Time], 600.0)) : 0.0f;
+    }
+
+    // The light of a fire is never still.
+    static float flicker(const RenderSceneView& scene, std::size_t modelIndex)
+    {
+        const auto& flames = scene.map.getModels()[modelIndex].mesh->flames;
+        if (flames.empty()) {
+            return 1.0f;
+        }
+        const auto time = sceneSeconds(scene);
+        const auto own = static_cast<float>(modelIndex % 97) * 1.7f;
+        const auto wave = 0.45f * std::sin(time * 9.1f + own) + 0.33f * std::sin(time * 14.7f + own * 2.3f)
+            + 0.22f * std::sin(time * 23.9f + own * 3.1f);
+        return 1.0f + (flames.front().steady ? 0.06f : 0.20f) * wave;
+    }
+
     void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
     {
         const auto [x, z] = scene.camera.getPosition();
@@ -2270,6 +2344,9 @@ struct OpenGLRenderer::Impl {
         gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
         auto lights = pointLights;
+        for (auto& light : lights) {
+            light.colorIntensity[3] *= flicker(scene, light.emitter);
+        }
         for (const auto& pose : scene.modelPoses) {
             for (auto& light : lights) {
                 if (light.emitter == pose.modelIndex) {
@@ -2740,6 +2817,99 @@ struct OpenGLRenderer::Impl {
         glDisable(GL_BLEND);
     }
 
+    // Each flame is a picture that turns around its own axis to face the camera.
+    void drawFlames(const RenderSceneView& scene, std::pair<float, float> heading)
+    {
+        using Point = std::array<float, 3>;
+        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        const Point eye{ static_cast<float>(cameraX),
+            static_cast<float>(scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(cameraX, cameraZ)),
+            static_cast<float>(cameraZ) };
+        struct Flame {
+            float distance;
+            std::array<WorldMeshVertex, 6> corners;
+        };
+        std::vector<Flame> flames;
+        const auto& models = scene.map.getModels();
+        for (std::size_t index = 0; index < models.size(); ++index) {
+            const auto& model = models[index];
+            if (model.mesh->flames.empty()) {
+                continue;
+            }
+            const auto pose = std::find_if(poses.begin(), poses.end(), [&](const auto& entry) { return entry.modelIndex == index; });
+            const auto angle = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+            const auto cs = static_cast<float>(std::cos(angle));
+            const auto sn = static_cast<float>(std::sin(angle));
+            const auto size = static_cast<float>(model.height);
+            const auto floor = static_cast<float>(scene.map.modelBaseHeight(model));
+            const auto place = [&](const Point& point) {
+                const Point rest{ static_cast<float>(model.x) + size * (point[0] * cs - point[2] * sn), floor + size * point[1],
+                    static_cast<float>(model.y) + size * (point[0] * sn + point[2] * cs) };
+                if (pose == poses.end()) {
+                    return rest;
+                }
+                Point moved{};
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    moved[axis] = pose->transform[axis] * rest[0] + pose->transform[4 + axis] * rest[1]
+                        + pose->transform[8 + axis] * rest[2] + pose->transform[12 + axis];
+                }
+                return moved;
+            };
+            for (std::size_t i = 0; i < model.mesh->flames.size(); ++i) {
+                const auto& flame = model.mesh->flames[i];
+                const auto base = place(flame.base);
+                const auto tip = place(flame.tip);
+                const Point axis{ tip[0] - base[0], tip[1] - base[1], tip[2] - base[2] };
+                const Point view{ base[0] - eye[0], base[1] - eye[1], base[2] - eye[2] };
+                if (view[0] * heading.first + view[2] * heading.second < -3.0f * std::hypot(axis[0], axis[1], axis[2])) {
+                    continue; // Behind the player.
+                }
+                Point side{ axis[1] * view[2] - axis[2] * view[1], axis[2] * view[0] - axis[0] * view[2],
+                    axis[0] * view[1] - axis[1] * view[0] };
+                const auto length = std::hypot(side[0], side[1], side[2]);
+                if (length < 1.0e-4f) {
+                    continue;
+                }
+                const auto half = flame.width * size * 0.5f / length;
+                const auto seed = std::fmod(0.137f + static_cast<float>(index) * 0.618f + static_cast<float>(i) * 0.381f, 1.0f) * 0.98f + 0.01f;
+                const auto reach = flame.steady ? 2.6f : 1.8f;
+                const auto from = flame.steady ? -0.9f : -0.12f;
+                const auto to = flame.steady ? 1.8f : 2.45f;
+                const auto corner = [&](float across, float along) {
+                    return WorldMeshVertex{ base[0] + axis[0] * along + side[0] * half * across,
+                        base[1] + axis[1] * along + side[1] * half * across, base[2] + axis[2] * along + side[2] * half * across,
+                        across, along, flame.steady ? 1.0f + seed : seed };
+                };
+                flames.push_back({ std::hypot(view[0], view[1], view[2]), { corner(-reach, from), corner(reach, from), corner(-reach, to),
+                    corner(-reach, to), corner(reach, from), corner(reach, to) } });
+            }
+        }
+        if (flames.empty()) {
+            return;
+        }
+        std::sort(flames.begin(), flames.end(), [](const Flame& a, const Flame& b) { return a.distance > b.distance; });
+        std::vector<WorldMeshVertex> vertices;
+        vertices.reserve(flames.size() * 6);
+        for (const auto& flame : flames) {
+            vertices.insert(vertices.end(), flame.corners.begin(), flame.corners.end());
+        }
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        const auto culling = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE);
+        bindSpriteBuffers();
+        gl.uniform3f(plasmaLocation, 4.0f, sceneSeconds(scene), 0.0f);
+        gl.bufferData(kArrayBuffer, static_cast<std::ptrdiff_t>(vertices.size() * sizeof(WorldMeshVertex)), vertices.data(), kStreamDraw);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+        gl.uniform3f(plasmaLocation, 0.0f, 0.0f, 0.0f);
+        if (culling) {
+            glEnable(GL_CULL_FACE);
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
     void drawHologram(const RenderSceneView& scene, std::pair<float, float> heading)
     {
         const auto* hologram = scene.hologram;
@@ -2908,6 +3078,7 @@ struct OpenGLRenderer::Impl {
         drawSpriteModels(scene, reflectionPanorama);
         drawSprites(scene, heading, blended);
         drawBlended(blended);
+        drawFlames(scene, heading);
         drawPlasma(scene, heading);
         drawHologram(scene, heading);
         gl.bindSampler(0, 0);

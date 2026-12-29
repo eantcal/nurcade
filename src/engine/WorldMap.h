@@ -82,6 +82,14 @@ struct WorldModelWalkway {
 	std::vector<Wall> walls;
 };
 
+// Fire that moves. It is as wide as given in the middle, and its tip wavers. The sizes are fractions of the scale.
+struct WorldModelFlame {
+	std::array<float, 3> base;
+	std::array<float, 3> tip;
+	float width;
+	bool steady = false; // The flame of a candle: no sparks, no smoke.
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
@@ -89,6 +97,7 @@ struct WorldModelMesh {
 	std::optional<WorldModelMaterial> material;
 	std::string assetName;
 	std::optional<WorldModelWalkway> walkway;
+	std::vector<WorldModelFlame> flames; // Only in the OpenGL renderer. The light of the model flickers with them.
 	nu::rcade::FootstepMaterial footstepMaterial = nu::rcade::FootstepMaterial::Stone;
 };
 

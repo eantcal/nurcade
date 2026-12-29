@@ -568,6 +568,14 @@ function Add-StoryTextures($World, $TextureKeys, $Textures, $Fixtures, $PropsDir
     }
 }
 
+# Two buildings may use the same name for different objects, so the sizes belong to the plan at work.
+function Set-StoryFurniture($Factory, $Plan) {
+    if (!$Plan.furniture) { return }
+    foreach ($name in $Plan.furniture.Keys) { $Factory.ModelScales[$name] = $Plan.furniture[$name].scaleCells }
+    $Factory.Decorations = @($Factory.Decorations | Where-Object { !$Plan.furniture.Contains($_) }) +
+        @($Plan.furniture.Keys | Where-Object { $Plan.furniture[$_].passable })
+}
+
 # Adds the images and the furniture that only one building uses.
 function Add-StoryOutfit($World, $Factory, $Plan, $Fixtures, $PropsDirectory) {
     $keys = $Factory.Keys
@@ -700,8 +708,6 @@ function Add-DemoStory {
 
     foreach ($plan in @($office, $prison) + $escapes) {
         foreach ($id in $plan.themes.Keys) { $story.themes[$id] = $plan.themes[$id] }
-        foreach ($name in $plan.furniture.Keys) { $factory.ModelScales[$name] = $plan.furniture[$name].scaleCells }
-        $factory.Decorations += @($plan.furniture.Keys | Where-Object { $plan.furniture[$_].passable })
     }
     foreach ($person in $escapes.people | Where-Object { $_ }) {
         $factory.Sprites[$person.spriteSet] = @{ spriteSet = $person.spriteSet; visible = $true; chasePlayer = $false } + $person.body
@@ -797,6 +803,7 @@ function Initialize-StoryWorld($World, $Factory, $Plan, $KeptBlocks) {
     $Factory.Spares = [Collections.Generic.Queue[string]]::new([string[]]@(1..254 | ForEach-Object { '{0:x2}' -f $_ } |
         Where-Object { !$blocks.ContainsKey($_) }))
 
+    Set-StoryFurniture $Factory $Plan
     $World.name = $Plan.name
     # Each building has its own music. Only the levels with a piece of their own do not play it.
     foreach ($floor in $World.layers) {
