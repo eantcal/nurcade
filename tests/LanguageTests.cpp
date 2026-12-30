@@ -96,6 +96,26 @@ TEST_F(LanguageTests, ReadsTheTextsOfAWorld)
     }
 }
 
+TEST_F(LanguageTests, ReadsAloudOnlyWhatHasATranslation)
+{
+    std::ofstream(folder / "languages" / "it.json") << R"({ "- Find Elena.": "- Trova Elena.", "Hold on!": "Reggiti!" })";
+    loadWorldTexts(folder);
+    EXPECT_EQ(translatedSpeech("Hold on!\nFind Elena."), "Reggiti! Trova Elena.");
+    EXPECT_EQ(translatedSpeech("Turn left"), "Gira a sinistra");
+    EXPECT_FALSE(translatedSpeech("Hold on!\nNobody has translated this"));
+}
+
+TEST_F(LanguageTests, FindsTheRecordedWords)
+{
+    std::filesystem::create_directories(folder / "languages" / "it" / "effects");
+    std::ofstream(folder / "languages" / "it" / "effects" / "line.wav") << "sound";
+    loadWorldTexts(folder);
+    EXPECT_EQ(translatedSound("effects/line.ogg"), "languages/it/effects/line.wav");
+    EXPECT_EQ(translatedSound("effects/step.ogg"), "effects/step.ogg");
+    setLanguage(Language::English);
+    EXPECT_EQ(translatedSound("effects/line.ogg"), "effects/line.ogg");
+}
+
 TEST_F(LanguageTests, RemembersTheChoiceOfThePlayer)
 {
     EXPECT_EQ(readLanguage(folder, "it-IT"), Language::Italian);
@@ -145,6 +165,7 @@ TEST_F(LanguageTests, TranslatesEveryTextOfTheStory)
 {
     loadWorldTexts(kRepository / "res" / "worlds" / "demo_embedded");
     int worlds = 0;
+    int recordings = 0;
     for (const auto& entry : std::filesystem::directory_iterator(NURCADE_STORY_DIR)) {
         const auto name = entry.path().filename().string();
         if (!name.ends_with(".world.json")) {
@@ -155,6 +176,13 @@ TEST_F(LanguageTests, TranslatesEveryTextOfTheStory)
         const auto world = nlohmann::json::parse(input);
         for (const auto& layer : world.at("layers")) {
             expectWorldTranslation(layer.value("name", nlohmann::json()), name);
+        }
+        // Every recorded line of the enemies.
+        const auto text = world.value("spriteModels", nlohmann::json::object()).dump();
+        const std::regex line(R"re("(effects/enemies/[a-z0-9]+/(?:line|alert)-[0-9]\.ogg)")re");
+        for (std::sregex_iterator found(text.begin(), text.end(), line), end; found != end; ++found) {
+            EXPECT_TRUE(translatedSound((*found)[1]).starts_with("languages/it/")) << (*found)[1];
+            ++recordings;
         }
         const auto mission = world.value("mission", nlohmann::json::object());
         for (const auto* field : { "title", "exitName", "exitObjective", "completionTitle", "nextWorldPrompt" }) {
@@ -177,5 +205,6 @@ TEST_F(LanguageTests, TranslatesEveryTextOfTheStory)
         }
     }
     EXPECT_GE(worlds, 9);
+    EXPECT_GE(recordings, 30);
 }
 #endif

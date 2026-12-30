@@ -103,7 +103,7 @@ std::string spokenBriefing(const MissionPlan& plan)
     std::string text;
     for (const auto& line : plan.briefing) {
         if (!line.empty()) {
-            text += (text.empty() ? "" : " ") + (line.starts_with("- ") ? line.substr(2) : line);
+            text += (text.empty() ? "" : "\n") + (line.starts_with("- ") ? line.substr(2) : line);
         }
     }
     return text;

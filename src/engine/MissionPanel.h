@@ -10,7 +10,7 @@
 
 // The orders of the mission. The game waits behind them.
 void drawBriefing(HudCanvas& canvas, const HudRect& viewport, const MissionPlan& plan);
-std::string spokenBriefing(const MissionPlan& plan); // For text-to-speech.
+std::string spokenBriefing(const MissionPlan& plan); // For text-to-speech, one paragraph per line.
 
 // What somebody says during a scene, above the bottom of the picture.
 void drawSubtitle(HudCanvas& canvas, const HudRect& viewport, const std::string& speaker, const std::string& text);

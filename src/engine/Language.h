@@ -27,5 +27,13 @@ void writeLanguage(const std::filesystem::path& settingsDirectory, Language lang
 // A world without that file stays in English.
 void loadWorldTexts(const std::filesystem::path& worldDirectory);
 
+// Recorded words also have a translation: languages/it/effects/line.wav takes the place of effects/line.ogg.
+// Returns the path to play, relative to the world like the given one.
+std::string translatedSound(const std::string& file);
+
+// A text to read aloud, one paragraph per line. Nothing when a part has no translation:
+// a voice should not read another language.
+std::optional<std::string> translatedSpeech(const std::string& english);
+
 // The text in the current language, in UTF-8. What nobody has translated comes back as it is.
 std::string translated(const std::string& english);

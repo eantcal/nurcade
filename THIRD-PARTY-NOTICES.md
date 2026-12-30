@@ -49,6 +49,26 @@ The components marked MIT are covered by this text, each with its own copyright 
 model card refers to the recordings of Alan Pope published by
 [Mycroft AI](https://github.com/MycroftAI/mimic3-voices/tree/master/voices/en_UK/apope_low).
 
+`tts-model/it_IT-paola-medium` holds the Italian voice of the guide and of Elena, also from Piper. Its model card refers
+to the [voice datasets of the Open Home Foundation](https://github.com/OHF-Voice/voice-datasets), in the public domain (CC0).
+
+`tts-model/it_IT-riccardo-x_low` holds the Italian voice of the other characters, also from Piper. It was trained on
+[The M-AILABS Speech Dataset](https://github.com/imdatceleste/m-ailabs-dataset), under this licence:
+
+> Copyright (c) 2017-2019 by the original creators @ M-AILABS
+>
+> Copyright (c) 2020 I. Celeste Aurora Solak (github.com/i-celeste-aurora)
+>
+> Redistribution and use in any form, including any commercial use, with or without modification are permitted
+> provided that the following conditions are met:
+>
+> - Redistributions of source data must retain the above copyright notice, this list of conditions and the
+>   following disclaimer.
+> - Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+>   products derived from this downloaded data, source-code or binary-code without specific prior written permission.
+>
+> The data is provided "as is", without warranty of any kind. The full disclaimer is on the page above.
+
 ## Pictures, models and sounds
 
 - [Sounds and sprites of the demo](res/worlds/demo_embedded/ASSET_ATTRIBUTIONS.md)

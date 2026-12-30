@@ -221,6 +221,22 @@ TEST(VoiceTests, EverySpeakerSoundsDifferent)
     EXPECT_NEAR(player.modelSpeed() * player.playbackRate(22050) / 22050.0, player.tempo, 1e-3);
 }
 
+TEST(VoiceTests, ReadsInTheLanguageOfThePlayer)
+{
+    const auto guide = voiceModel(Voice::Guide, Language::Italian);
+    const auto captive = voiceModel(Voice::Captive, Language::Italian);
+    EXPECT_EQ(guide, captive) << "The same woman reads for both,";
+    EXPECT_NE(voiceStyle(Voice::Guide, Language::Italian).pitch, voiceStyle(Voice::Captive, Language::Italian).pitch)
+        << "but they do not sound the same.";
+    for (const auto voice : { Voice::Pilot, Voice::Player, Voice::Doctor }) {
+        EXPECT_NE(voiceModel(voice, Language::Italian), guide);
+        EXPECT_NE(voiceModel(voice, Language::Italian), voiceModel(voice, Language::English));
+    }
+
+    const std::vector<float> speech{ 0.25f, -0.5f, 0.9f };
+    EXPECT_EQ(shapeVoice(speech, 16000, {}, 2.0f), (std::vector<short>{ 16383, -32767, 32767 }));
+}
+
 TEST(VoiceTests, OnlyTheMachineRings)
 {
     constexpr int rate = 22050;

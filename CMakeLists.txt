@@ -239,6 +239,7 @@ set(NURCADE_SHERPA_ONNX_TARGET "")
 set(NURCADE_SHERPA_ONNX_RUNTIME_DIR "")
 set(NURCADE_SHERPA_ONNX_RUNTIME_DIRS "")
 set(NURCADE_TTS_MODEL_DIR "")
+set(NURCADE_MORE_VOICES "")
 if(NURCADE_ENABLE_NEURAL_TTS)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
@@ -335,6 +336,31 @@ if(NURCADE_ENABLE_NEURAL_TTS)
                 INPUT "${NURCADE_TTS_MODEL_ARCHIVE}"
                 DESTINATION "${NURCADE_TTS_MODEL_EXTRACT_DIR}")
         endif()
+
+        # The Italian voices share the pronunciation data of the English one.
+        foreach(NURCADE_VOICE IN ITEMS
+                "it_IT-paola-medium 2b975ed305391c056944a4dde67ee754dd824099503a860295bb4c1d724662d8"
+                "it_IT-riccardo-x_low afc2ea457fd45420dbdd87db4b3927b4fc97b00511964d474bb43e03092d37c1")
+            string(REPLACE " " ";" NURCADE_VOICE "${NURCADE_VOICE}")
+            list(GET NURCADE_VOICE 0 NURCADE_VOICE_NAME)
+            list(GET NURCADE_VOICE 1 NURCADE_VOICE_HASH)
+            set(NURCADE_VOICE_ARCHIVE
+                "${CMAKE_BINARY_DIR}/_deps/downloads/vits-piper-${NURCADE_VOICE_NAME}-int8.tar.bz2")
+            set(NURCADE_VOICE_DIR
+                "${CMAKE_BINARY_DIR}/_deps/voices/vits-piper-${NURCADE_VOICE_NAME}-int8")
+            if(NOT EXISTS "${NURCADE_VOICE_DIR}/${NURCADE_VOICE_NAME}.onnx")
+                file(DOWNLOAD
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-${NURCADE_VOICE_NAME}-int8.tar.bz2"
+                    "${NURCADE_VOICE_ARCHIVE}"
+                    EXPECTED_HASH SHA256=${NURCADE_VOICE_HASH}
+                    SHOW_PROGRESS
+                    TLS_VERIFY ON)
+                file(ARCHIVE_EXTRACT
+                    INPUT "${NURCADE_VOICE_ARCHIVE}"
+                    DESTINATION "${CMAKE_BINARY_DIR}/_deps/voices")
+            endif()
+            list(APPEND NURCADE_MORE_VOICES "${NURCADE_VOICE_NAME}")
+        endforeach()
     endif()
 endif()
 
@@ -436,6 +462,23 @@ if(NURCADE_TTS_MODEL_DIR)
             "$<TARGET_FILE_DIR:nuRCADEPlayer>/tts-model"
         VERBATIM)
 endif()
+foreach(NURCADE_VOICE_NAME IN LISTS NURCADE_MORE_VOICES)
+    set(NURCADE_VOICE_DIR "${CMAKE_BINARY_DIR}/_deps/voices/vits-piper-${NURCADE_VOICE_NAME}-int8")
+    set(NURCADE_VOICE_FILES
+        "${NURCADE_VOICE_DIR}/${NURCADE_VOICE_NAME}.onnx"
+        "${NURCADE_VOICE_DIR}/tokens.txt"
+        "${NURCADE_VOICE_DIR}/MODEL_CARD")
+    add_custom_command(TARGET nuRCADEPlayer POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_FILE_DIR:nuRCADEPlayer>/tts-model/${NURCADE_VOICE_NAME}"
+        COMMAND "${CMAKE_COMMAND}" -E copy
+            ${NURCADE_VOICE_FILES}
+            "$<TARGET_FILE_DIR:nuRCADEPlayer>/tts-model/${NURCADE_VOICE_NAME}"
+        VERBATIM)
+    install(FILES ${NURCADE_VOICE_FILES}
+        DESTINATION "tts-model/${NURCADE_VOICE_NAME}"
+        COMPONENT engine)
+endforeach()
 
 if(MSVC)
     target_compile_options(nuRCADEEngine PRIVATE /W3 /utf-8)
@@ -496,10 +539,9 @@ if(NURCADE_PWSH)
         VERBATIM)
     # The translations change more often than the worlds, which take minutes to generate.
     add_custom_target(nuRCADECoastalDemo
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${NURCADE_COASTAL_DIR}/languages"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/languages/it.json"
-            "${NURCADE_COASTAL_DIR}/languages/it.json"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/languages"
+            "${NURCADE_COASTAL_DIR}/languages"
         DEPENDS ${NURCADE_STORY_WORLDS}
         VERBATIM)
     add_dependencies(nuRCADEPlayer nuRCADECoastalDemo)

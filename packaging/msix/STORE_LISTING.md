@@ -86,7 +86,7 @@ MAKE YOUR OWN
 - Start the game from the editor with one click.
 - Export a playable copy to share.
 
-nuRCADE needs a keyboard, a mouse for the editor and a graphics card with OpenGL 3.3. The game is in English and Italian, with English voices. It collects no data.
+nuRCADE needs a keyboard, a mouse for the editor and a graphics card with OpenGL 3.3. The game and its voices are in English and Italian. It collects no data.
 ```
 
 ### Product features
@@ -137,7 +137,7 @@ take new ones with F2 in fullscreen:
 
 ## Store listing (Italiano)
 
-Optional: the package only declares English, because the voices and the editor are in English. Add Italian to the listing by
+Optional: the package only declares English, because the editor is in English. Add Italian to the listing by
 hand to use these texts.
 
 ### Short description
@@ -171,7 +171,7 @@ CREA IL TUO GIOCO
 - Avvia il gioco dall'editor con un clic.
 - Esporta una copia giocabile da condividere.
 
-nuRCADE richiede una tastiera, un mouse per l'editor e una scheda grafica con OpenGL 3.3. Il gioco è in italiano e in inglese, con le voci in inglese. Non raccoglie dati.
+nuRCADE richiede una tastiera, un mouse per l'editor e una scheda grafica con OpenGL 3.3. Il gioco e le voci sono in italiano e in inglese. Non raccoglie dati.
 ```
 
 ### Product features

@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include "Language.h"
+
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-// Who speaks. One voice model reads for everybody, and the style makes each of them different.
+// Who speaks. A voice model reads for several of them, and the style makes each one different.
 enum class Voice {
     Guide,
     Pilot, // A cyborg.
@@ -27,8 +29,20 @@ struct VoiceStyle {
     int playbackRate(int sampleRate) const noexcept { return static_cast<int>(sampleRate * pitch + 0.5); }
 };
 
-VoiceStyle voiceStyle(Voice voice) noexcept;
+VoiceStyle voiceStyle(Voice voice, Language language = Language::English) noexcept;
+
+struct VoiceModel {
+    std::string_view name; // Of the file, without its extension.
+    std::string_view folder; // In the folder of the models.
+    float noise = 0.667f; // How much the tone varies.
+    float noiseWidth = 0.8f; // How much the length of the sounds varies.
+    float gain = 1.0f; // Makes all the models equally loud.
+
+    bool operator==(const VoiceModel&) const = default;
+};
+
+VoiceModel voiceModel(Voice voice, Language language) noexcept;
 std::optional<Voice> voiceFromName(std::string_view name) noexcept; // "guide", "pilot", "player", "captive" or "doctor".
 
 // From samples between -1 and 1 to 16 bits, with the sound of the style. The rate is the one of the playback.
-std::vector<short> shapeVoice(std::span<const float> samples, int playbackRate, const VoiceStyle& style);
+std::vector<short> shapeVoice(std::span<const float> samples, int playbackRate, const VoiceStyle& style, float gain = 1.0f);

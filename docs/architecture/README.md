@@ -269,7 +269,7 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`MissionSummary`](../../src/engine/MissionSummary.h) | Score, best five and the player's name after the goal |
 | [`Guide`](../../src/engine/Guide.h) | The guide robot: where it goes, how it gathers speed and turns, what it says, the map it projects |
 | [`Companion`](../../src/engine/Companion.h) | The rescued prisoner: waits in the cell, then follows the player through doors and lifts |
-| [`Voice`](../../src/engine/Voice.h) | Who speaks, and how one speech model becomes four voices |
+| [`Voice`](../../src/engine/Voice.h) | Who speaks, and which speech model reads for them, and how one model becomes several voices |
 | [`LandingIntro`](../../src/engine/LandingIntro.h) | The arrival of the dropship, or its crash: camera, poses and sounds |
 | [`Footsteps`](../../src/engine/Footsteps.h) | When the player steps and on which material |
 | [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and the progress they keep |
@@ -333,12 +333,13 @@ The school has no lifts. A `Passage` of `Lifts` is a corridor that two levels sh
 
 **HUD.** [`Hud.cpp`](../../src/engine/Hud.cpp) decides what appears and where. It draws through `HudCanvas`, so both players show the same overlays. The HUD is drawn after the 3D image, at the resolution of the window. The classic side panel of the Windows player in a window is still drawn in `nuRCADE.cpp`.
 
-**Language.** Everything inside the game is in English: messages, saved games and what the voices read.
+**Language.** Everything inside the game is in English, such as messages and saved games.
 [`translated()`](../../src/engine/Language.h) replaces a text only when it is shown, so the language can change at any
 moment. `HudCanvas` calls it for everything it draws; native menus and dialogs call it on their own. It looks for the whole
 text, then for its sentences, then for patterns such as `Find the {} key`. The engine texts are in
 [`ItalianTexts.cpp`](../../src/engine/ItalianTexts.cpp), those of a world in its `languages/it.json`. The tests fail when
-a text of the story has no translation.
+a text of the story has no translation. `translatedSpeech()` does the same for a text to read aloud, but gives up when a
+part has no translation, so that a voice never reads the wrong language. `translatedSound()` finds recorded words.
 
 **Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.
 

@@ -1243,7 +1243,7 @@ namespace {
 		}
 		const auto baseDir = currentWorldAssetBaseDir();
 		if (!baseDir.empty()) {
-			const auto path = joinPath(baseDir, relativePath);
+			const auto path = joinPath(baseDir, translatedSound(relativePath));
 			if (!playSoundEffectFile(path, volumePercent, stop) && path.ends_with(".ogg")) {
 				// Worlds exported before the demo sounds became Ogg Vorbis carry them as MP3.
 				playSoundEffectFile(path.substr(0, path.size() - 4) + ".mp3", volumePercent, stop);

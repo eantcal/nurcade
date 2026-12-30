@@ -55,6 +55,12 @@ std::optional<std::vector<std::string>> match(const Pattern& pattern, const std:
     return gaps;
 }
 
+std::string withoutExtension(const std::string& file)
+{
+    const auto dot = file.rfind('.');
+    return file.substr(0, dot == std::string::npos || file.find('/', dot) != std::string::npos ? file.size() : dot);
+}
+
 class Translator {
 public:
     Translator()
@@ -67,10 +73,17 @@ public:
             [](const Pattern& a, const Pattern& b) { return a.length > b.length; });
     }
 
-    void setWorld(std::unordered_map<std::string, std::string> texts)
+    void setWorld(std::unordered_map<std::string, std::string> texts, std::unordered_map<std::string, std::string> sounds)
     {
         m_world = std::move(texts);
+        m_sounds = std::move(sounds);
         m_remembered.clear();
+    }
+
+    const std::string& sound(const std::string& file) const
+    {
+        const auto found = m_sounds.find(withoutExtension(file));
+        return found == m_sounds.end() ? file : found->second;
     }
 
     const std::string& operator()(const std::string& text)
@@ -152,6 +165,7 @@ private:
 
     Texts m_engine;
     Texts m_world;
+    Texts m_sounds; // By the path of the English one, without its extension.
     std::vector<Pattern> m_patterns;
     Texts m_remembered;
 };
@@ -222,10 +236,45 @@ void loadWorldTexts(const std::filesystem::path& worldDirectory)
             }
         }
     }
-    italian().setWorld(std::move(texts));
+
+    std::unordered_map<std::string, std::string> sounds;
+    std::error_code error;
+    const auto recordings = worldDirectory / "languages" / "it";
+    for (std::filesystem::recursive_directory_iterator file(recordings, error), end; !error && file != end; file.increment(error)) {
+        if (file->is_regular_file(error)) {
+            const auto name = file->path().lexically_relative(recordings).generic_string();
+            sounds.emplace(withoutExtension(name), "languages/it/" + name);
+        }
+    }
+    italian().setWorld(std::move(texts), std::move(sounds));
 }
 
 std::string translated(const std::string& english)
 {
     return g_language == Language::Italian && !english.empty() ? italian()(english) : english;
+}
+
+std::string translatedSound(const std::string& file)
+{
+    return g_language == Language::Italian ? italian().sound(file) : file;
+}
+
+std::optional<std::string> translatedSpeech(const std::string& english)
+{
+    std::string speech;
+    std::istringstream lines(english);
+    for (std::string line; std::getline(lines, line);) {
+        auto words = translated(line);
+        if (words == line && !line.empty()) {
+            // The objectives of a briefing are read without their dash.
+            const auto objective = "- " + line;
+            words = translated(objective);
+            if (words == objective) {
+                return std::nullopt;
+            }
+            words.erase(0, words.starts_with("- ") ? 2 : 0);
+        }
+        speech += (speech.empty() ? "" : " ") + words;
+    }
+    return speech;
 }

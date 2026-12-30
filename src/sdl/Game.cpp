@@ -501,7 +501,7 @@ void Game::announceReload()
 void Game::playSound(const std::string& file, int volumePercent, std::stop_token stop)
 {
     if (!file.empty()) {
-        m_audio.playEffect(joinPath(m_assets.directory(), file), volumePercent, std::move(stop));
+        m_audio.playEffect(joinPath(m_assets.directory(), translatedSound(file)), volumePercent, std::move(stop));
     }
 }
 

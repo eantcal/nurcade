@@ -267,11 +267,12 @@ game run before it. Best scores and the saved game are kept in `~/.local/share/n
 
 The game is in English and Italian. Choose with **View → Language**; the texts change at once and the
 player remembers the choice. The first time it follows the language of the system.
-`--language=en` or `--language=it` chooses for one session only. The voices, the signs in the levels and the editor are in English.
+`--language=en` or `--language=it` chooses for one session only. The voices follow the language too. The signs in the levels and the editor are in English.
 
 The texts of the engine are in `src/engine/ItalianTexts.cpp`. A world keeps its own in
 `languages/it.json`, beside the world file: a JSON object from each English text to its translation.
-A text without a translation stays in English.
+A text without a translation stays in English, and is read by the English voice. Recorded words can
+have a translation too: `languages/it/effects/line.wav` replaces `effects/line.ogg`.
 
 ### OpenGL renderer
 
@@ -547,7 +548,7 @@ weapons before each trip using the development **Game** menu.
 
 ### Optional neural text-to-speech
 
-nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. The guide, the pilot, the commander and the prisoner share one model: nuRCADE changes its pitch and speed, and makes the pilot sound like a machine. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
+nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. In English one model reads for everybody. In Italian a woman reads for the guide and the prisoner, and a man for the others. nuRCADE changes its pitch and speed, and makes the pilot sound like a machine. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
 
 The bundled build needs no environment variables. These optional overrides select another compatible model:
 

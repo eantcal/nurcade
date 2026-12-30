@@ -10,7 +10,7 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
 - The [dropship sound credits](effects/dropship/CREDITS.md) cover landing and hatch audio.
 - The [footstep credits](effects/footsteps/CREDITS.md) cover the surface sounds used throughout the demo.
 - The [Cyborg guard sound credits](effects/enemies/cyborg/CREDITS.md) cover its steps and servos.
-- The [Tusked brute](effects/enemies/brute/CREDITS.md), [Missile brute](effects/enemies/gunner/CREDITS.md), and [Berserk soldier](effects/enemies/soldier/CREDITS.md) sound credits cover their spoken lines, grunts, steps, and the brutes' attacks. The lines use a synthetic voice based on the CSTR VCTK Corpus (CC BY 4.0).
+- The [Tusked brute](effects/enemies/brute/CREDITS.md), [Missile brute](effects/enemies/gunner/CREDITS.md), and [Berserk soldier](effects/enemies/soldier/CREDITS.md) sound credits cover their spoken lines, grunts, steps, and the brutes' attacks. The lines use a synthetic voice based on the CSTR VCTK Corpus (CC BY 4.0). The [Italian lines](languages/it/effects/enemies/CREDITS.md) use one based on The M-AILABS Speech Dataset.
 - `effects/pickups/bling1.ogg` - key pickup sound. Source:
   https://freesound.org/s/80921/. Copyright: JustinBW @ FreeSound (2009).
   License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0),
