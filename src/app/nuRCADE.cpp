@@ -101,6 +101,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "D2dPresenter.h"
 #include "OpenGLRenderer.h"
 #include "WinFramePresenter.h"
+#include "PlayerBrand.h"
 #include "PlayerCapture.h"
 #include "WinTextureLoader.h"
 #include "ViewWeapon.h"
@@ -156,7 +157,7 @@ static constexpr double kTurnAccelDegPerSec2 = 360.0; // ramp-up acceleration (~
 
 // Global Variables:
 HINSTANCE g_hInstance;                // current instance
-TCHAR g_szAppTitle[] = "nuRCADE Player";
+TCHAR g_szAppTitle[] = NURCADE_PLAYER_TITLE;
 TCHAR g_szAppWinClass[] = "NURCADE";
 HWND g_hWnd;
 
@@ -539,7 +540,7 @@ namespace {
 	void showLoadingScreen(HWND window)
 	{
 		static const auto logo = loadingLogo();
-		g_loadingScreen = std::make_unique<LoadingScreen>(window, logo);
+		g_loadingScreen = std::make_unique<LoadingScreen>(window, logo, g_gameInfo ? g_gameInfo->title : "nuRCADE");
 	}
 
 	// Does nothing when a level changes during the game.
@@ -2948,6 +2949,11 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		g_virtualClock.reset(); // The time of day goes on inside a story.
 		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
 	}
+	// A world after a long journey says when it begins.
+	if (const auto hour = readJsonDouble(worldDocument, "startHour", -1.0); loadingDifferentProject && !g_resuming && hour >= 0.0) {
+		g_virtualClock.setHour(hour);
+		g_sceneLighting.solarMinute = g_virtualClock.minuteOfDay();
+	}
 	if (loadingDifferentProject && !g_campaign.weapons.entries.empty()) {
 		if (!g_mission.plan().losesWeapons) {
 			g_arsenal.restore(g_campaign.weapons);
@@ -2983,7 +2989,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 
 static void finishLandingIntro()
 {
-	const bool disembark = g_landingIntro->hasRamp();
+	const bool disembark = g_landingIntro->hasRamp() && !g_landingIntro->departs();
 	g_landingIntro->setDown(g_sceneSprites);
 	cancelLandingIntro();
 	if (disembark) {
@@ -3492,6 +3498,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		if (isGameFile(file)) {
 			g_gameInfo = readGameInfo(file);
 			options.projectPath = g_gameInfo->firstWorld.string();
+			g_capture.setName(g_gameInfo->saves);
 		}
 	}
 	catch (const std::exception& error) {

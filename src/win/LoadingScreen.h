@@ -13,7 +13,7 @@
 class LoadingScreen {
 public:
     // The first picture is already visible on return.
-    LoadingScreen(HWND window, HICON icon);
+    LoadingScreen(HWND window, HICON icon, std::string title);
     LoadingScreen(const LoadingScreen&) = delete;
     LoadingScreen& operator=(const LoadingScreen&) = delete;
     // The last picture stays until something else draws on the window.
@@ -22,7 +22,7 @@ public:
     // Call it from the thread of the window, also to tell Windows that the program still responds.
     void report(double fraction, const std::string& stage);
 
-    static void draw(HDC dc, int width, int height, HICON icon,
+    static void draw(HDC dc, int width, int height, HICON icon, const std::string& title,
         double fraction, const std::string& stage, double seconds);
 
 private:
@@ -30,6 +30,7 @@ private:
 
     HWND m_window;
     HICON m_icon;
+    std::string m_title;
     std::mutex m_mutex;
     double m_fraction = 0.0;
     std::string m_stage = "Starting";

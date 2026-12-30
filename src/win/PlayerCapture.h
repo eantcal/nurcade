@@ -7,6 +7,7 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -16,9 +17,10 @@ class FrameBuffer;
 // Saves what the player sees as PNG photos and GIF recordings, on its own thread.
 class PlayerCapture {
 public:
-    // Without a folder, files go to Pictures\nuRCADE in the user folder.
+    // Without a folder, files go to Pictures\nuRCADE in the user folder. A game sets its own name.
     explicit PlayerCapture(std::filesystem::path folder = {}) : m_folder(std::move(folder)) {}
     ~PlayerCapture();
+    void setName(const std::string& name) { m_name = std::filesystem::path(std::u8string(name.begin(), name.end())).wstring(); }
     void photo() { m_photo = true; }
     void toggle();
     bool recording() const { return m_record; }
@@ -39,6 +41,7 @@ private:
     void enqueue(Job job);
     void recycle(std::vector<unsigned>&& pixels);
     const std::filesystem::path m_folder;
+    std::wstring m_name = L"nuRCADE"; // Of the folder and of the files. Set before the first picture.
     std::mutex m_mutex;
     std::condition_variable m_ready;
     std::deque<Job> m_jobs;

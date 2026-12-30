@@ -379,12 +379,14 @@ std::optional<std::size_t> Combat::spawn(
 
     // Appending the effect sprites above may reallocate the collection.
     auto& sprite = *sprites.get(index);
-    sprite.solidBody = info.blocksPlayer || isActor;
+    // What waits under the floor for its scene is in nobody's way.
+    sprite.solidBody = (info.blocksPlayer || isActor) && sprite.verticalOffset + sprite.scale > 0.0;
     sprite.stepsOver = !isActor && isAmmoPickup(info); // Full pockets must not turn it into a wall.
     if (isActor || (info.blocksPlayer && sprite.collisionRadius <= 0.0)) {
         sprite.collisionRadius = (std::max)(sprite.collisionRadius, sprite.scale * 0.28);
     }
-    sprite.followsGround = isActor && !instance.passThroughWalls;
+    // Things lie on the floor of a ditch or of a rampart. Their offset counts from there.
+    sprite.followsGround = isActor ? !instance.passThroughWalls : map.floorHeightAt(sprite.x, sprite.y) != 0.0;
 
     if (!info.portal.empty()) {
         sprite.visible = false;
@@ -1209,6 +1211,7 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
     if (destroyed) {
         destroyed->x = x;
         destroyed->y = y;
+        destroyed->followsGround = source->followsGround;
         // Three-dimensional debris starts flying with the effect instead of appearing after it.
         destroyed->visible = destroyed->model != nullptr;
         destroyed->modelTimeSeconds = 0.0;
@@ -1221,6 +1224,7 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
         explosion->x = x;
         explosion->y = y;
         explosion->verticalOffset = source->verticalOffset;
+        explosion->followsGround = source->followsGround;
         explosion->visible = !effectReplaced;
         explosion->setAnimationOrFallback(animation, "idle");
         explosion->animationTimeSeconds = 0.0;

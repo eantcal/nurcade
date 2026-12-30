@@ -283,6 +283,12 @@ start/end half-width, and start/end height. A wall entry stores two X/Z
 endpoints. The hatch is a separate mesh resting in its open position, so
 the animation and the walkway agree at the handoff.
 
+A world may also have `landingIntroDeparture`: the ship leaves the player there and flies away. `holdSeconds` is how long
+the ramp stays open, `path` where the ship goes, in how many `seconds`, and `lines` what is said, with times from the start
+of the descent. Write the elevations of the ship, of its parts and of its passengers so that they rest under the level, for
+example 14 cells below: the scene brings them up and takes them back. `startHour` sets the time of day when the world
+begins.
+
 The ship is [tevy's Sci-Fi Dropship](https://tevy.dev/models/scifi-dropship),
 version 1, LOD2, under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 The hull and hinged panel share 1536-pixel base-color, normal and packed

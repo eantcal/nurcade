@@ -318,7 +318,7 @@ void Game::skipLanding()
     if (!m_intro) {
         return;
     }
-    const bool ramp = m_intro->hasRamp();
+    const bool ramp = m_intro->hasRamp() && !m_intro->departs();
     m_intro->silence();
     m_intro->setDown(m_scene.sprites);
     m_intro.reset();

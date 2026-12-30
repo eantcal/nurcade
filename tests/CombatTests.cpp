@@ -3,6 +3,7 @@
 #include "Player.h"
 #include "SpriteCollection.h"
 #include "ViewWeapon.h"
+#include "WorldJsonLoader.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
@@ -720,4 +721,30 @@ TEST_F(CombatTests, TheDifficultyChangesTheEnemies)
     EXPECT_FALSE(combat.spawn(extra, looks, map, sprites, kCell, "world", "level"));
     combat.difficulty = Difficulty::Veteran;
     EXPECT_TRUE(combat.spawn(extra, looks, map, sprites, kCell, "world", "level"));
+}
+
+TEST_F(CombatTests, ThingsLieOnTheFloorOfTheirCell)
+{
+    WorldMap raised;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 4, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "ground.png"}},
+        "blocks": {
+            "00": {"floor": {"texture": "01", "height": 0}},
+            "01": {"floor": {"texture": "01", "height": -32}},
+            "02": {"floor": {"texture": "01", "height": -32}, "ramp": {"uphill": "east", "rise": 32}}
+        },
+        "cells": [["01", "01", "02", "00"]] })", raised).success);
+    const auto put = [&](double column, double offset) {
+        auto thing = barrel("barrel", column);
+        thing.yCell = 0.5;
+        thing.verticalOffsetCells = offset;
+        thing.passThroughWalls = true; // As every item is written.
+        return *sprites.get(*combat.spawn(thing, looks, raised, sprites, kCell, "world", "level"));
+    };
+    EXPECT_TRUE(put(0.5, 0.0).followsGround) << "In the ditch.";
+    EXPECT_FALSE(put(3.5, 0.0).followsGround) << "On level ground nothing changes.";
+    EXPECT_TRUE(put(3.5, 0.0).solidBody);
+    EXPECT_FALSE(put(3.5, -8.0).solidBody) << "Under the level, waiting for its scene.";
 }

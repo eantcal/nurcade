@@ -198,6 +198,15 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/WinFramePresenter.h
     src/win/WinTextureLoader.h)
 
+# A finished game builds the player under its own name, with its own pictures.
+set(NURCADE_PLAYER_NAME "nuRCADEPlayer" CACHE STRING "File name of the player, without .exe")
+set(NURCADE_PLAYER_TITLE "nuRCADE Player" CACHE STRING "Title of the window until a game sets its own")
+set(NURCADE_PLAYER_ICON "${CMAKE_CURRENT_SOURCE_DIR}/nuRCADE.ico" CACHE FILEPATH "Icon of the player")
+set(NURCADE_PLAYER_SMALL_ICON "${CMAKE_CURRENT_SOURCE_DIR}/nuRCADE-small.ico" CACHE FILEPATH "Icon of the window")
+set(NURCADE_PLAYER_LOADING_LOGO "${CMAKE_CURRENT_SOURCE_DIR}/branding/nurcade-loading.png" CACHE FILEPATH
+    "Square PNG with transparency for the loading screen")
+configure_file(cmake/PlayerBrand.h.in "${CMAKE_CURRENT_BINARY_DIR}/brand/PlayerBrand.h" @ONLY)
+
 set(NURCADE_DEMO_SOURCES
     src/app/nuRCADE.cpp
     nuRCADE.rc)
@@ -416,8 +425,11 @@ add_executable(nuRCADEPlayer WIN32
     nuRCADE-small.ico
     nuRCADE.ico
     ${NURCADE_RESOURCE_FILES})
+set_source_files_properties(nuRCADE.rc PROPERTIES OBJECT_DEPENDS
+    "${NURCADE_PLAYER_ICON};${NURCADE_PLAYER_SMALL_ICON};${NURCADE_PLAYER_LOADING_LOGO}")
 
 target_include_directories(nuRCADEPlayer PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/brand"
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine"
@@ -439,7 +451,7 @@ target_link_libraries(nuRCADEPlayer PRIVATE
     odbccp32)
 
 set_target_properties(nuRCADEPlayer PROPERTIES
-    OUTPUT_NAME "nuRCADEPlayer"
+    OUTPUT_NAME "${NURCADE_PLAYER_NAME}"
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(NURCADE_SHERPA_ONNX_RUNTIME_DIRS)

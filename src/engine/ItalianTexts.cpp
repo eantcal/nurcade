@@ -179,6 +179,7 @@ constexpr std::pair<const char*, const char*> kTexts[]{
     { "On the road", "In viaggio" },
     { "Flight home", "Ritorno a casa" },
     { "Rooftop arrival", "Arrivo sul tetto" },
+    { "Arrival", "Arrivo" },
     { "{}  |  Enter to skip", "{}  |  Invio per saltare" },
     { "{}  |  Enter to skip  |  P, then L: load the saved game",
         "{}  |  Invio per saltare  |  P, poi L: carica la partita salvata" },

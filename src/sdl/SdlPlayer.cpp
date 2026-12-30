@@ -7,6 +7,7 @@
 #include "FrameBuffer.h"
 #include "Game.h"
 #include "GameInfo.h"
+#include "JsonFields.h"
 #include "Language.h"
 #include "MenuBar.h"
 #include "OpenGLRenderer.h"
@@ -309,6 +310,14 @@ struct Session {
     Game game;
 };
 
+// A world after a long journey says when it begins.
+void startHour(Session& session, VirtualClock& clock)
+{
+    if (const auto hour = readJsonDouble(session.assets.world(), "startHour", -1.0); hour >= 0.0) {
+        clock.setHour(hour);
+    }
+}
+
 // The interactive player: window, menus, keys and the main loop.
 class PlayerApp {
 public:
@@ -546,6 +555,7 @@ bool PlayerApp::openWorld(const std::string& file, const CampaignProgress& campa
         if (campaign.seconds == 0.0) {
             m_clock.reset(); // The time of day goes on inside a story.
         }
+        startHour(*m_session, m_clock);
         loaded = true;
     }
     catch (const std::exception& error) {
@@ -1169,6 +1179,9 @@ int main(int argc, char* argv[])
         }
         else if (saved) {
             clock.setHour(saved->hour);
+        }
+        else if (session) {
+            startHour(*session, clock);
         }
         if (session) {
             session->game.scene().lighting.solarMinute = clock.minuteOfDay();

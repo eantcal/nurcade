@@ -28,6 +28,7 @@ inline constexpr std::string_view kDropshipAsset = "Tevy dropship";
 // The arrival that opens a world. The player may first watch the flight from inside the model. Then it
 // descends, seen from the ground, and may lower its ramp. Nothing else moves meanwhile.
 // Instead of landing, the flight may end in a crash. The player then comes to on the ground.
+// Or the ship leaves again: it lowers its ramp for the player and flies away. It then rests under the level.
 // The model may also be a car that follows a road. The arrival then ends with the drive.
 class LandingIntro {
 public:
@@ -42,6 +43,7 @@ public:
 
     void silence(); // Stops the sounds. Later ones still play.
     bool hasRamp() const noexcept { return m_ramp.has_value(); }
+    bool departs() const noexcept { return m_departure.has_value(); } // It leaves the player alone.
 
     const Player& camera() const noexcept { return flying() ? m_approach->camera : m_camera; }
     double roll() const noexcept; // Of the camera, in radians. Positive leans to the right.
@@ -55,7 +57,7 @@ public:
 
     bool crashes() const noexcept { return m_approach && m_approach->crash; }
     bool drives() const noexcept { return m_approach && m_approach->car; }
-    const char* title() const noexcept { return drives() ? "On the road" : crashes() ? "Flight home" : "Rooftop arrival"; }
+    const char* title() const noexcept { return drives() ? "On the road" : crashes() ? "Flight home" : m_departure ? "Arrival" : "Rooftop arrival"; }
 
     // What somebody in the cabin says. Times are seconds from the start of the flight.
     struct Line {
@@ -121,6 +123,16 @@ private:
         std::optional<std::size_t> spriteIndex;
     };
 
+    // The ship lets the player out, closes its ramp and leaves.
+    struct Departure {
+        double hold = 0.0; // Seconds with the ramp down.
+        double seconds = 0.0; // From the take-off until the end.
+        std::vector<Vector> path; // Smooth, from the landing place.
+        std::vector<Line> lines; // Times count from the start of the descent.
+        std::string sound;
+        double watching = 0.0; // Where the player on the ground looks at first, in radians.
+    };
+
     // Turns with the road, together with the hands that hold it.
     struct SteeringWheel {
         std::size_t modelIndex;
@@ -163,6 +175,12 @@ private:
     static std::optional<Approach> readApproach(const nlohmann::json& world, const WorldMap& map, const Player& player);
     static std::vector<Line> readLines(const nlohmann::json& config);
     void readCrash(const nlohmann::json& world, const WorldMap& map);
+    void readDeparture(const nlohmann::json& world, const WorldMap& map);
+    double takeOff() const noexcept; // The moment of the departure, in m_elapsed.
+    bool leaving() const noexcept { return m_departure && !flying() && m_elapsed >= takeOff(); }
+    void moveAway(); // The ship along the path of the departure.
+    void watchShip(); // The player on the ground follows it with their eyes.
+    void addShipPoses(); // The hull, what is fixed to it and the closed ramp, where the approach has them.
     bool advanceCrash(double seconds, const PlaySound& play); // After the flight.
     ModelPose missilePose(const WorldMap& map) const;
     void animateSpeaker(SpriteCollection& sprites);
@@ -191,6 +209,8 @@ private:
     double m_descent = 0.0; // World units.
     std::optional<Ramp> m_ramp;
     std::optional<Aftermath> m_aftermath;
+    std::optional<Departure> m_departure;
+    double m_rise = 0.0; // From the place of the models at rest to the landing place. Only with a departure.
     double m_ground = 0.0; // Height of the landing place.
     double m_elapsed = 0.0;
     double m_previous = -1.0; // m_elapsed before the latest advance().

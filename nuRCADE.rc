@@ -1,6 +1,7 @@
 // Microsoft Visual C++ generated resource script.
 //
 #include "nuRCADE-resource.h"
+#include "PlayerBrand.h"
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
@@ -29,11 +30,11 @@ LANGUAGE LANG_ITALIAN, SUBLANG_ITALIAN
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
-IDI_NURCADE          ICON                    "nuRCADE.ico"
+IDI_NURCADE          ICON                    NURCADE_PLAYER_ICON
 
-IDI_SMALL               ICON                    "nuRCADE-small.ico"
+IDI_SMALL               ICON                    NURCADE_PLAYER_SMALL_ICON
 
-IDR_LOADING_LOGO        RCDATA                  "branding/nurcade-loading.png"
+IDR_LOADING_LOGO        RCDATA                  NURCADE_PLAYER_LOADING_LOGO
 
 
 /////////////////////////////////////////////////////////////////////////////

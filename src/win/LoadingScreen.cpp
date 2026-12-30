@@ -53,9 +53,10 @@ void centeredText(HDC dc, int width, int top, int height, int weight, COLORREF c
 
 } // namespace
 
-LoadingScreen::LoadingScreen(HWND window, HICON icon)
+LoadingScreen::LoadingScreen(HWND window, HICON icon, std::string title)
     : m_window(window)
     , m_icon(icon)
+    , m_title(std::move(title))
 {
     present(0.0, 0.0);
     m_painter = std::jthread([this](std::stop_token stop) {
@@ -103,7 +104,7 @@ void LoadingScreen::present(double fraction, double seconds)
     if (const auto memory = CreateCompatibleDC(dc)) {
         if (const GdiObject<HBITMAP> bitmap(CreateCompatibleBitmap(dc, client.right, client.bottom)); bitmap) {
             const auto previous = SelectObject(memory, bitmap.get());
-            draw(memory, client.right, client.bottom, m_icon, fraction, stage, seconds);
+            draw(memory, client.right, client.bottom, m_icon, m_title, fraction, stage, seconds);
             BitBlt(dc, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
             SelectObject(memory, previous);
         }
@@ -112,7 +113,7 @@ void LoadingScreen::present(double fraction, double seconds)
     ReleaseDC(m_window, dc);
 }
 
-void LoadingScreen::draw(HDC dc, int width, int height, HICON icon,
+void LoadingScreen::draw(HDC dc, int width, int height, HICON icon, const std::string& title,
     double fraction, const std::string& stage, double seconds)
 {
     constexpr int bands = 64;
@@ -127,7 +128,7 @@ void LoadingScreen::draw(HDC dc, int width, int height, HICON icon,
         const auto size = unit * 10;
         DrawIconEx(dc, (width - size) / 2, middle - unit * 16, icon, size, size, 0, nullptr, DI_NORMAL);
     }
-    centeredText(dc, width, middle - unit * 5, unit * 4, FW_BOLD, RGB(240, 246, 250), "nuRCADE");
+    centeredText(dc, width, middle - unit * 5, unit * 4, FW_BOLD, RGB(240, 246, 250), title);
 
     const auto barWidth = (std::min)(width * 3 / 4, unit * 28);
     const auto thickness = (std::max)(3, unit / 3);

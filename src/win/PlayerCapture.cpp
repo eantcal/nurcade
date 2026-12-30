@@ -25,26 +25,26 @@ void check(HRESULT hr)
 }
 
 // The known Pictures folder may be in OneDrive, which would upload every capture.
-fs::path localPictures()
+fs::path localPictures(const std::wstring& name)
 {
     PWSTR folder = nullptr;
     const auto hr = SHGetKnownFolderPath(FOLDERID_Profile, KF_FLAG_DEFAULT, nullptr, &folder);
     const fs::path profile(SUCCEEDED(hr) ? folder : L"");
     CoTaskMemFree(folder);
     check(hr);
-    return profile / L"Pictures" / L"nuRCADE";
+    return profile / L"Pictures" / name;
 }
 
-fs::path capturePath(const fs::path& folder, bool gif)
+fs::path capturePath(const fs::path& folder, const std::wstring& prefix, bool gif)
 {
-    const auto path = folder.empty() ? localPictures() : folder;
+    const auto path = folder.empty() ? localPictures(prefix) : folder;
     fs::create_directories(path);
     SYSTEMTIME t{};
     GetLocalTime(&t);
-    wchar_t name[100];
-    swprintf_s(name, L"nuRCADE-%04u%02u%02u-%02u%02u%02u-%03u",
+    wchar_t name[40];
+    swprintf_s(name, L"-%04u%02u%02u-%02u%02u%02u-%03u",
         t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
-    return path / (std::wstring(name) + (gif ? L".gif" : L".png"));
+    return path / (prefix + name + (gif ? L".gif" : L".png"));
 }
 
 // Only publish a complete file. The stream is released before renaming on Windows.
@@ -71,9 +71,9 @@ struct Output {
         gifFile.close();
     }
 
-    void open(IWICImagingFactory* factory, const fs::path& folder, bool isGif, UINT w, UINT h)
+    void open(IWICImagingFactory* factory, const fs::path& folder, const std::wstring& prefix, bool isGif, UINT w, UINT h)
     {
-        path = capturePath(folder, isGif);
+        path = capturePath(folder, prefix, isGif);
         temp = path;
         temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".part";
         width = isGif ? std::min(w, 640u) : w;
@@ -255,13 +255,13 @@ void PlayerCapture::run()
             if (!factory) throw E_FAIL;
             if (job.action == Action::Photo) {
                 Output png;
-                png.open(factory.Get(),m_folder,false,job.width,job.height);
+                png.open(factory.Get(),m_folder,m_name,false,job.width,job.height);
                 png.writePhoto(factory.Get(),job.pixels.data());
                 png.save();
                 recycle(std::move(job.pixels));
                 m_result = "PNG saved";
             } else if (job.action == Action::Start) {
-                gif.emplace().open(factory.Get(),m_folder,true,job.width,job.height);
+                gif.emplace().open(factory.Get(),m_folder,m_name,true,job.width,job.height);
                 last = std::move(job);
             } else if (gif) {
                 // Timestamp the preceding frame so dropped frames do not speed up the clip.
