@@ -76,7 +76,7 @@ struct ModelHit {
     Point normal;
 };
 
-// A model in the level, seen from its own axes.
+// A model in the level, seen from its own axes. The leaf of a door is where it has turned to.
 struct PlacedMesh {
     const WorldModel& model;
     double base;
@@ -87,7 +87,7 @@ struct PlacedMesh {
         : model(placed)
         , base(map.modelBaseHeight(placed))
     {
-        const auto angle = std::remainder(placed.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+        const auto angle = std::remainder(placed.yawDegrees + map.leafAngle(placed), 360.0) * std::numbers::pi / 180.0;
         cs = std::cos(angle);
         sn = std::sin(angle);
     }
@@ -135,6 +135,39 @@ struct PlacedMesh {
         return nearest;
     }
 };
+
+bool hasLeaf(const WorldMap& map, int row, int column) noexcept
+{
+    return std::any_of(map.getModels().begin(), map.getModels().end(), [&](const WorldModel& model) {
+        return model.swingDegrees != 0.0 && cellOf(map, { model.x, 0.0, model.y }) == std::pair{ row, column };
+    });
+}
+
+// Keeps a mark on the leaf of a door that turns.
+void follow(const WorldMap& map, Plasma::Mark& mark) noexcept
+{
+    if (!mark.leaf || *mark.leaf >= map.getModels().size()) {
+        return;
+    }
+    const auto& leaf = map.getModels()[*mark.leaf];
+    const auto degrees = map.leafAngle(leaf);
+    if (degrees == mark.leafDegrees) {
+        return;
+    }
+    const auto angle = (degrees - mark.leafDegrees) * std::numbers::pi / 180.0;
+    const auto cs = std::cos(angle), sn = std::sin(angle);
+    const auto turn = [&](Point& vector) {
+        vector = { vector[0] * cs - vector[2] * sn, vector[1], vector[0] * sn + vector[2] * cs };
+    };
+    const Point hinge{ leaf.x, 0.0, leaf.y };
+    auto arm = between(hinge, mark.at);
+    turn(arm);
+    mark.at = along(hinge, arm, 1.0);
+    turn(mark.normal);
+    turn(mark.side);
+    turn(mark.up);
+    mark.leafDegrees = degrees;
+}
 
 double distanceToSegment(const WorldMap::Point2d& point, const Point& from, const Point& to) noexcept
 {
@@ -218,6 +251,7 @@ void Plasma::advance(const WorldMap& map, double deltaSeconds)
 {
     for (auto& mark : marks) {
         mark.age += deltaSeconds;
+        follow(map, mark);
     }
     for (auto& burst : bursts) {
         burst.age += deltaSeconds;
@@ -296,10 +330,15 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
                 && map.blocksLineOfSight(flat(outside), flat(inside));
         };
         if (!pane && !impact->outside && supported(point)) {
-            impact->mark = makeMark(map, point, normal, markRadiusCells, supported);
             const auto [row, column] = cellOf(map, beyond);
-            if (const auto* block = map.blockAtCell(row, column); block && block->door.enabled) {
-                impact->mark->door = { row, column };
+            const auto* block = map.blockAtCell(row, column);
+            const bool door = block && block->door.enabled;
+            // The panel of a hinged door is invisible: its leaf shows the mark. One that slides shows it while closed.
+            if (!door || (map.doorOpenAmountAt(row, column) <= 0.0 && !hasLeaf(map, row, column))) {
+                impact->mark = makeMark(map, point, normal, markRadiusCells, supported);
+                if (door) {
+                    impact->mark->door = { row, column };
+                }
             }
         }
     }
@@ -326,7 +365,7 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
         level(block->ceiling.height, { 0.0, -1.0, 0.0 });
     }
 
-    // A box taller than the eyes stops the shot just before the object inside it.
+    // A box taller than the eyes, or the panel of a hinged door, stops the shot just before the object inside it.
     const auto distance = std::hypot(step[0], step[1], step[2]);
     const bool insideBox = impact && !impact->mark && !impact->outside && distance > 0.0;
     const auto reach = impact ? impact->share + (insideBox ? map.getCellDx() / distance : 0.0) : 1.0;
@@ -359,6 +398,10 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
         impact = Impact{ .share = nearest->share * reach, .mark = makeMark(map, point, normal, markRadiusCells, [&](const Point& place) {
             return mesh.hit(along(place, normal, kProbe), along(place, normal, -kProbe)).has_value();
         }) };
+        if (target->swingDegrees != 0.0) {
+            impact->mark->leaf = static_cast<std::size_t>(target - map.getModels().data());
+            impact->mark->leafDegrees = map.leafAngle(*target);
+        }
     }
     return impact;
 }

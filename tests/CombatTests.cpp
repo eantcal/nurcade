@@ -411,6 +411,62 @@ TEST_F(CombatTests, BulletsAndExplosionsMarkTheWalls)
     EXPECT_GE(soot, 2) << "On the floor and on the wall.";
 }
 
+TEST_F(CombatTests, MarksTurnWithTheLeafOfADoor)
+{
+    nu::rcade::BlockDefinition doorway;
+    doorway.walls = { { 1, 0, static_cast<int>(kCell), nu::rcade::WallSpanKind::Transparent, true } };
+    doorway.walls.front().footprint = nu::rcade::WallFootprint{ 0.48f, 0.0f, 0.52f, 1.0f };
+    doorway.door.enabled = true;
+    doorway.door.openTimeSeconds = 1.0;
+    doorway.door.triggerDistanceCells = 1.35;
+    std::vector<Cell> cells(3 * 12, 0);
+    for (const int row : { 0, 1, 2 }) cells[row * 12 + 11] = 1;
+    ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+    map.setBlockDefinition(7, doorway);
+    map.setBlockId(1, 5, 7);
+    // As wide as the cell and as tall as the room, just behind the face of the panel, with the hinge in the north.
+    auto mesh = std::make_shared<WorldModelMesh>();
+    for (const auto& [x, y] : { std::pair{ 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } }) {
+        mesh->vertices.push_back({});
+        mesh->vertices.back().position = { x, y, 0.01f };
+    }
+    mesh->indices = { 0, 1, 2, 0, 2, 3 };
+    WorldModel leaf{ mesh, 5.5 * kCell, 1.0 * kCell, 90.0, kCell };
+    leaf.swingDegrees = 90.0;
+    map.setModels({ leaf });
+
+    Plasma plasma;
+    const Plasma::Point from{ 5.2 * kCell, 0.5 * kCell, 1.7 * kCell }, to{ 5.8 * kCell, 0.5 * kCell, 1.7 * kCell };
+    const auto closed = plasma.trace(map, from, to);
+    ASSERT_TRUE(closed && closed->mark && closed->mark->leaf);
+    EXPECT_NEAR(closed->mark->at[0], 5.49 * kCell, 1e-3);
+    plasma.burn(*closed->mark);
+
+    // Pushed from the west, the leaf ends along the north side of the room beyond.
+    map.updateDoors(4.5 * kCell, 1.5 * kCell, {}, 0.5);
+    plasma.advance(map, 0.1);
+    map.updateDoors(4.5 * kCell, 1.5 * kCell, {}, 0.5);
+    plasma.advance(map, 0.1);
+    ASSERT_EQ(plasma.marks.size(), 1U);
+    const auto& mark = plasma.marks.front();
+    EXPECT_NEAR(mark.at[0], 6.2 * kCell, 1e-3);
+    EXPECT_NEAR(mark.at[1], 0.5 * kCell, 1e-3);
+    EXPECT_NEAR(mark.at[2], 1.01 * kCell, 1e-3);
+    EXPECT_NEAR(std::abs(mark.normal[2]), 1.0, 1e-6);
+    EXPECT_FALSE(plasma.trace(map, from, to)) << "Nothing is left in the opening.";
+    const auto open = plasma.trace(map, { 6.2 * kCell, 0.5 * kCell, 1.3 * kCell }, { 6.2 * kCell, 0.5 * kCell, 0.9 * kCell });
+    ASSERT_TRUE(open && open->mark);
+    EXPECT_TRUE(open->mark->leaf) << "The open leaf takes the shots.";
+
+    // It closes again, and the mark is back where it was.
+    for (int i = 0; i < 10; ++i) {
+        map.updateDoors(1.5 * kCell, 1.5 * kCell, {}, 0.5);
+        plasma.advance(map, 0.1);
+    }
+    ASSERT_EQ(plasma.marks.size(), 1U);
+    for (std::size_t axis = 0; axis < 3; ++axis) EXPECT_NEAR(plasma.marks.front().at[axis], closed->mark->at[axis], 1e-6);
+}
+
 TEST_F(CombatTests, ABurnNearACornerStopsAtItsEdge)
 {
     std::vector<Cell> cells(3 * 12, 0);

@@ -49,6 +49,8 @@ public:
         double radius = 0.0;
         double age = 0.0;
         std::optional<std::pair<int, int>> door; // Row and column of the closed door it lies on.
+        std::optional<std::size_t> leaf; // The model of the door leaf it lies on, and turns with.
+        double leafDegrees = 0.0; // How far that leaf was turned when the mark was last moved.
     };
 
     struct Burst {
@@ -99,7 +101,8 @@ public:
 
     void clear();
 
-    // Cools the burns, ends the bursts and forgets the marks of doors that open and of broken glass.
+    // Cools the burns and ends the bursts. Marks turn with the leaves of hinged doors.
+    // Those of doors that slide away and of broken glass are forgotten.
     void advance(const WorldMap& map, double deltaSeconds);
 
     // The first wall, floor, ceiling or piece of furniture on the way.
