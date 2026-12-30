@@ -393,7 +393,7 @@ struct Thinker {
         if (!actor.rangedAttack) {
             if (away <= actor.stoppingDistanceCells * cell) {
                 mind.velocity = {};
-                sprite.setAnimationOrFallback("attack", "idle");
+                sprite.setAnimationOrFallback(sprite.timedMeleeClip() ? "idle" : "attack", "idle");
                 sprite.advanceAnimation(delta);
                 return;
             }

@@ -147,6 +147,58 @@ TEST_F(CombatTests, MeleeNeedsToBeCloseAndWaitsForItsCooldown)
     EXPECT_DOUBLE_EQ(life.stats.health, 80.0);
 }
 
+void giveTimedBite(Sprite& sprite)
+{
+    auto model = std::make_shared<SpriteModel>();
+    auto& clip = model->rig.emplace().clips["attack"];
+    clip.loop = false;
+    clip.seconds = 0.6;
+    clip.meleeImpactSeconds = 0.15;
+    sprite.model = model;
+}
+
+TEST_F(CombatTests, TimedBiteCommitsToItsPoseAndHitsOnceEvenOnALongFrame)
+{
+    auto& sprite = *sprites.get(spawn(enemy("near", 1.8)));
+    giveTimedBite(sprite);
+    update();
+    EXPECT_EQ(sprite.activeAnimation, "attack");
+    EXPECT_EQ(life.stats.health, 100.0);
+    const auto x = sprite.x;
+    update();
+    EXPECT_EQ(sprite.x, x);
+    EXPECT_EQ(life.stats.health, 100.0);
+    combat.update({ player, map, sprites }, 0.65);
+    EXPECT_EQ(life.stats.health, 80.0);
+    update();
+    EXPECT_EQ(life.stats.health, 80.0);
+}
+
+TEST_F(CombatTests, DodgingDuringTheWindupSpendsTheBite)
+{
+    auto& sprite = *sprites.get(spawn(enemy("near", 1.8)));
+    giveTimedBite(sprite);
+    update();
+    player.setPos({ 0.7 * kCell, 1.5 * kCell });
+    combat.update({ player, map, sprites }, 0.2);
+    player.setPos({ 1.5 * kCell, 1.5 * kCell });
+    update();
+    EXPECT_EQ(sprite.activeAnimation, "attack");
+    EXPECT_EQ(life.stats.health, 100.0);
+    EXPECT_TRUE(played.empty());
+}
+
+TEST_F(CombatTests, DeathCancelsAPendingBite)
+{
+    auto& sprite = *sprites.get(spawn(enemy("near", 1.8)));
+    giveTimedBite(sprite);
+    update();
+    combat.actors.front().dead = true;
+    combat.update({ player, map, sprites }, 0.25);
+    EXPECT_EQ(sprite.activeAnimation, "death");
+    EXPECT_EQ(life.stats.health, 100.0);
+}
+
 TEST_F(CombatTests, APunchHurtsOnlyWhatIsCloseAndMakesNoNoise)
 {
     ViewWeapon fist;

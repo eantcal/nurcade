@@ -185,6 +185,18 @@ struct Sprite {
         return true;
     }
 
+    const SpriteModelRig::Clip* timedMeleeClip() const noexcept
+    {
+        if (model && model->rig) {
+            const auto& clips = model->rig->clips;
+            const auto it = clips.find("attack");
+            if (it != clips.end() && it->second.meleeImpactSeconds > 0.0) {
+                return &it->second;
+            }
+        }
+        return nullptr;
+    }
+
     // Rigged attack clips start at the moment of the shot or bite.
     void restartModelAttack() noexcept
     {

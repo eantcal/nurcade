@@ -53,6 +53,8 @@ struct SpriteActor {
     double attackRangeCells = 0.0;
     double attackCooldownSeconds = 1.0;
     double attackFovDegrees = 70.0;
+    enum class Swing { Ready, Windup, Recovery };
+    Swing swing = Swing::Ready;
     double attackCooldownRemaining = 0.0;
     int attackBurstShots = 3;
     int attackBurstShotsRemaining = 0;

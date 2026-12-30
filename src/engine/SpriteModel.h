@@ -53,6 +53,7 @@ struct SpriteModelRig {
         bool loop = true;
         std::vector<std::vector<Bone>> frames; // Evenly spaced. The first and last ones mark both ends of the clip.
         double speed = 0; // Walking speed, in model units per second, at which the feet do not slide. Zero if unknown.
+        double meleeImpactSeconds = 0; // Optional contact time in a single non-looping attack.
     };
 
     // Part of the body that can turn on its own, such as the torso over the hips.

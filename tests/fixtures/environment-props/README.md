@@ -198,6 +198,10 @@ it with the bones in its `*.rig.json` file:
   and replaces missing clips. A clip can use up to 48 bones. The optional
   `speed` is the walking speed the clip was made for, in model units per
   second. The player adapts the playback to the actual speed so the feet do not slide.
+  An `attack` clip of an enemy that bites can set `meleeImpactSeconds`, the
+  moment of the contact. The enemy then stands still for the whole clip and
+  hurts the player only if they are still within reach at that moment, so a
+  bite can be dodged. Without it the bite hurts at once.
 - `torso` and `head`, both optional, name a `root` bone, a `pivot`, and the
   `bones` that turn with it. They let an enemy aim and look at the player
   while its legs walk elsewhere.

@@ -1360,23 +1360,56 @@ void Combat::updateMeleeAttacks(const ActorScene& scene)
 {
     const auto cellSize = averageCellSize(scene.map);
     for (auto& actor : actors) {
-        if (actor.rangedAttack || actor.attackDamage <= 0.0 || actor.attackCooldownRemaining > 0.0
-            || actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0)
-            || (actor.mind.enabled && (!actor.mind.engaged || actor.mind.pauseSeconds > 0.0))) {
+        if (actor.rangedAttack || actor.attackDamage <= 0.0 || actor.dead
+            || (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
             continue;
         }
         auto* sprite = scene.sprites.get(actor.spriteIndex);
+        if (!sprite || !sprite->visible) {
+            continue;
+        }
         const auto range = (std::max)(0.35, actor.stoppingDistanceCells + 0.1) * cellSize;
-        if (!sprite || !sprite->visible || !seesPlayer(scene, actor, *sprite, range)) {
+        const auto* clip = sprite->timedMeleeClip();
+        using Swing = SpriteActor::Swing;
+        if (clip && actor.swing != Swing::Ready) {
+            // Consume the contact even if the player dodged or a door closed.
+            if (actor.swing == Swing::Windup && sprite->animationTimeSeconds >= clip->meleeImpactSeconds) {
+                actor.swing = Swing::Recovery;
+                if (seesPlayer(scene, actor, *sprite, range)) {
+                    m_sounds.playEffect(scene, actor, *sprite, kMeleeAttackSound, 75, ActorSounds::Kind::Local);
+                    m_player.takeDamage(actor.attackDamage);
+                }
+            }
+            if (sprite->animationTimeSeconds >= clip->seconds) {
+                actor.swing = Swing::Ready;
+            }
+            continue;
+        }
+        if (actor.attackCooldownRemaining > 0.0
+            || (actor.mind.enabled && (!actor.mind.engaged || actor.mind.pauseSeconds > 0.0))
+            || !seesPlayer(scene, actor, *sprite, range)) {
             continue;
         }
 
+        actor.attackCooldownRemaining = (std::max)(0.1, actor.attackCooldownSeconds);
+        if (clip && sprite->animation("attack")) {
+            actor.swing = Swing::Windup;
+            actor.state = ActorState::Attacking;
+            actor.mind.velocity = {};
+            if (sprite->activeAnimation == "attack") {
+                sprite->restartModelAttack();
+            }
+            else {
+                sprite->setAnimation("attack");
+            }
+            m_sounds.playEvent(scene, *sprite, "attack", actor.soundStop.get_token());
+            continue;
+        }
         sprite->setAnimationOrFallback("attack", "idle");
         sprite->restartModelAttack();
         m_sounds.playEffect(scene, actor, *sprite, kMeleeAttackSound, 75, ActorSounds::Kind::Local);
         m_sounds.playEvent(scene, *sprite, "attack", actor.soundStop.get_token());
         m_player.takeDamage(actor.attackDamage);
-        actor.attackCooldownRemaining = (std::max)(0.1, actor.attackCooldownSeconds);
     }
 }
 

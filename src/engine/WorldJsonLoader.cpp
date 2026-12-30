@@ -391,6 +391,12 @@ namespace {
 			clip.seconds = readDouble(entry, "seconds", 0.0);
 			clip.loop = readBool(entry, "loop", true);
 			clip.speed = readDouble(entry, "speed", 0.0);
+			if (entry.contains("meleeImpactSeconds")) {
+				clip.meleeImpactSeconds = readDouble(entry, "meleeImpactSeconds", -1.0);
+				if (name != "attack" || clip.loop || !(clip.meleeImpactSeconds >= 0.0 && clip.meleeImpactSeconds <= clip.seconds)) {
+					return false;
+				}
+			}
 			if (!(clip.seconds > 0.0) || !std::isfinite(clip.seconds)
 				|| !(clip.speed >= 0.0) || !std::isfinite(clip.speed)
 				|| frames == entry.end() || !frames->is_array() || frames->empty()) {

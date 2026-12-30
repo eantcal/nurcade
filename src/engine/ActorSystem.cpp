@@ -159,7 +159,17 @@ void ActorSystem::update(
             std::max(0.0, actor.attackHoldSecondsRemaining - deltaSeconds);
         actor.noiseAlertSecondsRemaining =
             std::max(0.0, actor.noiseAlertSecondsRemaining - deltaSeconds);
-        const auto* body = sprites.get(actor.spriteIndex);
+        auto* body = sprites.get(actor.spriteIndex);
+        // Plant the feet and commit to the original heading until the strike finishes.
+        if (actor.swing != SpriteActor::Swing::Ready) {
+            if (body && body->visible && body->activeAnimation == "attack" && body->timedMeleeClip()
+                && !actor.dead && (actor.maxHealth <= 0.0 || actor.health > 0.0)) {
+                body->advanceAnimation(deltaSeconds);
+                body->advanceModelMotion(deltaSeconds);
+                continue;
+            }
+            actor.swing = SpriteActor::Swing::Ready;
+        }
         const bool thinks = actor.mind.enabled && body && body->visible && !actor.dead
             && (actor.maxHealth <= 0.0 || actor.health > 0.0);
         if (!thinks || !actorTactics::update(scene, actors, index, deltaSeconds, routeBudget)) {
@@ -321,7 +331,7 @@ void ActorSystem::updateChasingActor(
         if (sprite->facingRadians < 0.0) {
             sprite->facingRadians += kPi * 2.0;
         }
-        sprite->setAnimationOrFallback("attack", "idle");
+        sprite->setAnimationOrFallback(!actor.rangedAttack && sprite->timedMeleeClip() ? "idle" : "attack", "idle");
         sprite->advanceAnimation(deltaSeconds);
         return;
     }
