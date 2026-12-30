@@ -140,6 +140,19 @@ TEST_F(GameInfoTests, FindsTheFilesNextToIt)
     EXPECT_FALSE(isGameFile(directory / "one.world.json"));
 }
 
+TEST_F(GameInfoTests, BringsItsOwnFonts)
+{
+    std::ofstream(directory / "one.json") << "{}";
+    std::ofstream(directory / "Letters.ttf") << "font";
+    const std::string start = R"({ "title": "A", "saves": "A", "firstWorld": "one.json", "fonts": )";
+    useFonts(read(start + R"({ "text": "Letters.ttf" } })"));
+    EXPECT_EQ(hudFontFiles()[static_cast<std::size_t>(HudFont::Small)].filename(), "Letters.ttf");
+    EXPECT_EQ(hudFontFiles()[static_cast<std::size_t>(HudFont::Table)].filename(), "Letters.ttf") << "Without one for tables.";
+    EXPECT_TRUE(hudFontFiles()[static_cast<std::size_t>(HudFont::Title)].empty());
+    hudFontFiles() = {};
+    EXPECT_THROW(read(start + R"({ "title": "missing.ttf" } })"), std::runtime_error);
+}
+
 TEST_F(GameInfoTests, RefusesFilesThatWouldNotPlay)
 {
     std::ofstream(directory / "one.json") << "{}";

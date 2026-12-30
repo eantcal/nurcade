@@ -106,7 +106,7 @@ bool canOccupyPatrolPosition(
         }
     }
 
-    return !map.blocksMovement({ sprite.x, sprite.y }, { x, y }, radius);
+    return actorTactics::mayStep(actor, sprite, map, { x, y }) && !map.blocksMovement({ sprite.x, sprite.y }, { x, y }, radius);
 }
 
 void setSpriteFacingFromPatrolDirection(
@@ -459,30 +459,24 @@ bool ActorSystem::moveActorToward(
     const auto collisionMode = (actor.collidesWithWorld || actor.attackDamage > 0.0)
         ? SpriteCollection::CollisionMode::BlockSolidWalls
         : SpriteCollection::CollisionMode::PassThroughWalls;
+    const auto move = [&](double x, double y) {
+        return actorTactics::mayStep(actor, *sprite, map, { sprite->x + x, sprite->y + y })
+            && sprites.move(actor.spriteIndex, x, y, map, collisionMode);
+    };
 
     sprite->setAnimationOrFallback("walk", "idle");
     sprite->advanceAnimation(deltaSeconds);
-    if (sprites.move(actor.spriteIndex, moveX, moveY, map, collisionMode)) {
+    if (move(moveX, moveY)) {
         return true;
     }
 
     auto moved = false;
     if (moveX != 0.0) {
-        moved = sprites.move(
-            actor.spriteIndex,
-            moveX,
-            0.0,
-            map,
-            collisionMode) || moved;
+        moved = move(moveX, 0.0);
     }
 
     if (moveY != 0.0) {
-        moved = sprites.move(
-            actor.spriteIndex,
-            0.0,
-            moveY,
-            map,
-            collisionMode) || moved;
+        moved = move(0.0, moveY) || moved;
     }
 
     if (!moved) {

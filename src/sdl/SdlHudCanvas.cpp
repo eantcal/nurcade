@@ -31,8 +31,11 @@ SDL_FColor sdlColor(HudColor color)
 }
 
 // The first installed font of those that distributions usually ship, or empty.
-std::string findFontFile(HudFont font)
+std::filesystem::path findFontFile(HudFont font)
 {
+    if (const auto& own = hudFontFiles()[static_cast<std::size_t>(font)]; !own.empty()) {
+        return own;
+    }
     const auto names = font == HudFont::Small || font == HudFont::Table
         ? std::vector<std::string>{ "dejavu/DejaVuSansMono-Bold.ttf", "liberation/LiberationMono-Bold.ttf" }
         : std::vector<std::string>{ "dejavu/DejaVuSans-Bold.ttf", "liberation/LiberationSans-Bold.ttf" };

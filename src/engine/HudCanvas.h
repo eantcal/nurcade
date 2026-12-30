@@ -6,7 +6,9 @@
 #include "Language.h"
 #include "Texture.h"
 
+#include <array>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,6 +46,14 @@ enum class HudFont {
     Table, // Fixed pitch, for the mission summary.
     Title
 };
+
+// The TrueType files of a game, by HudFont. An empty one leaves the font of the system.
+// Set them before the first text. The name of each file is also the name of its font.
+inline std::array<std::filesystem::path, 4>& hudFontFiles()
+{
+    static std::array<std::filesystem::path, 4> files;
+    return files;
+}
 
 struct HudPen {
     HudColor color = 0;

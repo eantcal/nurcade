@@ -7,6 +7,8 @@
 
 #include <windows.h>
 
+#include <string>
+
 // Draws the HUD with GDI. Restores the device context when it goes away.
 class GdiHudCanvas final : public HudCanvas {
 public:
@@ -27,6 +29,10 @@ public:
     void icon(const Texture& image, const HudRect& area, HudColor background) override;
     void beginClip(const HudRect& area) override;
     void endClip() override;
+
+    // For texts drawn without a canvas. The font lives as long as the program.
+    static HFONT font(HudFont font);
+    static std::wstring fontFamily(HudFont font);
 
 private:
     HDC m_dc = nullptr;

@@ -407,8 +407,6 @@ namespace {
 		std::unique_ptr<std::remove_pointer<HBRUSH>::type, GdiObjectDeleter>;
 	using PenHandle =
 		std::unique_ptr<std::remove_pointer<HPEN>::type, GdiObjectDeleter>;
-	using FontHandle =
-		std::unique_ptr<std::remove_pointer<HFONT>::type, GdiObjectDeleter>;
 	using MemoryDcHandle =
 		std::unique_ptr<std::remove_pointer<HDC>::type, DcDeleter>;
 
@@ -2055,7 +2053,7 @@ namespace {
 			SetTextColor(hdc, RGB(240, 244, 249));
 			SetBkColor(hdc, RGB(15, 21, 29));
 			SetBkMode(hdc, OPAQUE);
-			SelectObject(hdc, GetStockObject(DEFAULT_GUI_FONT));
+			SelectObject(hdc, GdiHudCanvas::font(HudFont::Small));
 			RECT hint{ videoPosX + 16, videoPosY + renderHeight - 36,
 				videoPosX + renderWidth - 16, videoPosY + renderHeight };
 			const auto text = std::string(g_landingIntro->title()) + "  |  Enter to skip"
@@ -2067,25 +2065,7 @@ namespace {
 			return;
 		}
 
-		// The HUD font never changes; create it once and reuse it. Recreating a
-		// GDI font every frame (font mapping) is pure overhead on the per-frame
-		// HUD path. UI is single-threaded, so a static handle is safe.
-		static FontHandle font(CreateFontA(
-			-13,
-			0,
-			0,
-			0,
-			FW_SEMIBOLD,
-			FALSE,
-			FALSE,
-			FALSE,
-			ANSI_CHARSET,
-			OUT_DEFAULT_PRECIS,
-			CLIP_DEFAULT_PRECIS,
-			DEFAULT_QUALITY,
-			DEFAULT_PITCH | FF_DONTCARE,
-			"Consolas"));
-		SelectObjectScope fontSelect(hdc, font.get());
+		SelectObjectScope fontSelect(hdc, GdiHudCanvas::font(HudFont::Small));
 
 		RECT viewport{
 			videoPosX,
@@ -3499,6 +3479,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			g_gameInfo = readGameInfo(file);
 			options.projectPath = g_gameInfo->firstWorld.string();
 			g_capture.setName(g_gameInfo->saves);
+			useFonts(*g_gameInfo);
 		}
 	}
 	catch (const std::exception& error) {

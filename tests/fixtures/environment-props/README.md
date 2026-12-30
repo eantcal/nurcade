@@ -359,7 +359,8 @@ blast and the interval of its missiles.
 The riflemen guard the headquarters and the last rooftop. They share the skeleton and the clips of the berserk
 soldier, without the gore. Their uniform, armor, helmet, goggles and green rifle were
 made for nuRCADE, and the directional PNGs in
-`res/worlds/demo_embedded/sprites/rifleman` are renders of the same model. An enemy
+`res/worlds/demo_embedded/sprites/rifleman` are renders of the same model. Enemies never step off a ledge, and `area`
+(`minX`, `minY`, `maxX`, `maxY`, in cells) keeps one inside a part of its level. An enemy
 with a `pickupWeapon` keeps it until it dies. Then the player takes it from the body.
 
 ## Dr. Marsh

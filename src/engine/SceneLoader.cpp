@@ -167,6 +167,10 @@ namespace {
 			sprite.detectionRadiusCells = readDouble(entry, "detectionRadiusCells", 0.0);
 			sprite.patrolRadiusCells = readDouble(entry, "patrolRadiusCells", 0.0);
 			sprite.engagementHysteresisCells = readDouble(entry, "engagementHysteresisCells", 0.5);
+			if (const auto area = entry.find("area"); area != entry.end() && area->is_object()) {
+				sprite.area = { readDouble(*area, "minX", 0.0), readDouble(*area, "minY", 0.0),
+					readDouble(*area, "maxX", 0.0), readDouble(*area, "maxY", 0.0) };
+			}
 			sprite.patrolCircuit = readBool(entry, "patrolCircuit", false);
 			sprite.stoppingDistanceCells = readDouble(entry, "stoppingDistanceCells", 0.0);
 			sprite.maxHealth = readDouble(entry, "maxHealth", 0.0);

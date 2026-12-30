@@ -56,6 +56,31 @@ double distanceToSegment(Point p, Point a, Point b) noexcept
     return distance(p, { a.first + dx * t, a.second + dy * t });
 }
 
+constexpr double kLedge = 0.25; // A lower floor than this next to the feet, in cells. Stairs fall less.
+
+bool onFloor(const SpriteActor& actor, const Sprite& sprite, const WorldMap& map, Point at) noexcept
+{
+    // The body is wider than what it collides with.
+    const auto reach = (std::max)(sprite.collisionRadius, sprite.scale * 0.36);
+    if (actor.area) {
+        const auto& [left, top, right, bottom] = *actor.area;
+        if (at.first < left + reach || at.first > right - reach || at.second < top + reach || at.second > bottom - reach) {
+            return false;
+        }
+    }
+    if (!map.hasRampTerrain()) {
+        return true;
+    }
+    const auto lowest = map.floorHeightAt(at.first, at.second) - kLedge * cellSizeOf(map);
+    for (int i = 0; i < 8; ++i) {
+        const auto angle = i * kPi / 4.0;
+        if (map.floorHeightAt(at.first + std::cos(angle) * reach, at.second + std::sin(angle) * reach) < lowest) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool alive(const SpriteActor& actor) noexcept
 {
     return !actor.dead && (actor.maxHealth <= 0.0 || actor.health > 0.0);
@@ -95,7 +120,7 @@ struct Thinker {
 
     bool canStand(Point from, Point to) const
     {
-        return !scene.map.blocksMovement(from, to, sprite.collisionRadius * 1.1)
+        return actorTactics::mayStep(actor, sprite, scene.map, to) && !scene.map.blocksMovement(from, to, sprite.collisionRadius * 1.1)
             && !scene.sprites.bodyBlocksPath(from, to, sprite.collisionRadius, &sprite);
     }
 
@@ -257,11 +282,31 @@ struct Thinker {
         }
     }
 
+    // A straight way without a ledge and inside the area.
+    bool staysOnFloor(Point from, Point to) const
+    {
+        if (!scene.map.hasRampTerrain() && !actor.area) {
+            return true;
+        }
+        const auto steps = static_cast<int>(std::ceil(distance(from, to) / (cell * 0.08)));
+        auto height = scene.map.floorHeightAt(from.first, from.second);
+        for (int i = 1; i <= steps; ++i) {
+            const auto share = static_cast<double>(i) / steps;
+            const Point at{ std::lerp(from.first, to.first, share), std::lerp(from.second, to.second, share) };
+            const auto floor = scene.map.floorHeightAt(at.first, at.second); // No step may jump over an edge.
+            if (floor < height - kLedge * cell || !onFloor(actor, sprite, scene.map, at)) {
+                return false;
+            }
+            height = floor;
+        }
+        return true;
+    }
+
     // Next point on the way to a target, around the obstacles.
     Point nextStep(Point target)
     {
         const auto radius = (std::max)(1.0, sprite.collisionRadius);
-        if (!scene.map.blocksMovement(position(), target, radius)) {
+        if (!scene.map.blocksMovement(position(), target, radius) && staysOnFloor(position(), target)) {
             mind.route.clear();
             return target;
         }
@@ -269,7 +314,8 @@ struct Thinker {
         const bool moved = !mind.route.empty() && distance(mind.route.back(), target) > cell;
         if ((mind.route.empty() || moved) && mind.routeSeconds <= 0.0 && routeBudget) {
             routeBudget = false;
-            mind.route = guideRoute(scene.map, position(), target, radius, nullptr, WorldMap::DoorPolicy::Current);
+            mind.route = guideRoute(scene.map, position(), target, radius, nullptr, WorldMap::DoorPolicy::Current,
+                [this](Point from, Point to) { return staysOnFloor(from, to); });
             mind.routeSeconds = mind.route.empty() ? 2.5 : 0.8;
         }
         while (!mind.route.empty() && distance(position(), mind.route.front()) < cell * 0.12) {
@@ -303,7 +349,9 @@ struct Thinker {
         for (const auto offset : { 0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5 }) {
             const auto angle = heading + offset * mind.steerSign;
             const auto length = speed * delta * (std::abs(offset) > 0.9 ? 0.7 : 1.0);
-            if (scene.sprites.move(actor.spriteIndex, std::cos(angle) * length, std::sin(angle) * length, scene.map)) {
+            const Point next{ sprite.x + std::cos(angle) * length, sprite.y + std::sin(angle) * length };
+            if (actorTactics::mayStep(actor, sprite, scene.map, next)
+                && scene.sprites.move(actor.spriteIndex, next.first - sprite.x, next.second - sprite.y, scene.map)) {
                 if (offset < 0.0) {
                     mind.steerSign = -mind.steerSign;
                 }
@@ -469,6 +517,15 @@ struct Thinker {
 };
 
 } // namespace
+
+bool actorTactics::mayStep(const SpriteActor& actor, const Sprite& sprite, const WorldMap& map, ActorMind::Point to) noexcept
+{
+    if ((!map.hasRampTerrain() && !actor.area) || onFloor(actor, sprite, map, to)) {
+        return true;
+    }
+    return !onFloor(actor, sprite, map, { sprite.x, sprite.y })
+        && map.floorHeightAt(to.first, to.second) > map.floorHeightAt(sprite.x, sprite.y) - 0.125 * cellSizeOf(map);
+}
 
 void actorTactics::alert(SpriteActor& actor, ActorMind::Point source)
 {

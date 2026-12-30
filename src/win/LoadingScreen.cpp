@@ -4,6 +4,7 @@
 #include "LoadingScreen.h"
 
 #include "Language.h"
+#include "GdiHudCanvas.h"
 #include "WideText.h"
 
 #include <algorithm>
@@ -41,8 +42,9 @@ void fill(HDC dc, const RECT& area, COLORREF color)
 
 void centeredText(HDC dc, int width, int top, int height, int weight, COLORREF color, const std::string& text)
 {
-    const GdiObject<HFONT> font(CreateFontA(-height, 0, 0, 0, weight, FALSE, FALSE, FALSE, ANSI_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
+    const GdiObject<HFONT> font(CreateFontW(-height, 0, 0, 0, weight, FALSE, FALSE, FALSE, ANSI_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+        GdiHudCanvas::fontFamily(HudFont::Title).c_str()));
     const auto previous = SelectObject(dc, font.get());
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, color);

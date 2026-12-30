@@ -10,6 +10,8 @@
 #include "Difficulty.h"
 
 #include <nlohmann/json_fwd.hpp>
+#include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,6 +34,7 @@ public:
 		double speedCellsPerSecond = 0.0;
 		double detectionRadiusCells = 0.0;
 		double patrolRadiusCells = 0.0;
+		std::optional<std::array<double, 4>> area; // Left, top, right and bottom, in cells. The actor never leaves it.
 		double engagementHysteresisCells = 0.5;
 		bool patrolCircuit = false;
 		double stoppingDistanceCells = 0.0;

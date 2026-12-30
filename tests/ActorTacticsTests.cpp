@@ -9,6 +9,7 @@
 #include "ActorTactics.h"
 #include "Player.h"
 #include "SpriteCollection.h"
+#include "WorldJsonLoader.h"
 #include "WorldMap.h"
 
 #include <gtest/gtest.h>
@@ -139,6 +140,54 @@ TEST_F(ActorTacticsTests, AHuntWalksAroundTheWallToTheLastKnownPosition)
     actorTactics::alert(actors[0], { player.getX(), player.getY() });
     run(9.0);
     EXPECT_LT(away(0), 1.0);
+}
+
+TEST_F(ActorTacticsTests, NobodyLeavesTheArea)
+{
+    build(std::vector<std::string>(8, std::string(12, '.')));
+    add(2.5, 3.5, 0.0, false);
+    actors[0].area = { 1.0 * kCell, 1.0 * kCell, 5.0 * kCell, 7.0 * kCell };
+    place(9.5, 3.5);
+    for (int i = 0; i < 20; ++i) {
+        actorTactics::alert(actors[0], { player.getX(), player.getY() });
+        run(0.5);
+        ASSERT_LE(sprites.all()[0].x, 4.81 * kCell);
+    }
+    EXPECT_GT(sprites.all()[0].x, 4.0 * kCell); // It came as close as it may.
+}
+
+TEST_F(ActorTacticsTests, NobodyJumpsFromARampartToReachThePlayer)
+{
+    // A rampart one cell high with stairs at its east end, and the ground south of it.
+    std::string cells;
+    for (const auto* row : { R"(["02","02","02","02","02"])", R"(["02","02","02","02","02"])", R"(["00","00","01","03","02"])",
+             R"(["00","00","00","00","00"])", R"(["00","00","00","00","00"])" }) {
+        cells += (cells.empty() ? "" : ",") + std::string(row);
+    }
+    const auto loaded = WorldJsonLoader{}.loadFromString(R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 5, "rows": 5, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+        "textures": {"01": {"file": "ground.png"}},
+        "blocks": {
+            "00": {"floor": {"texture": "01", "height": 0}},
+            "01": {"floor": {"texture": "01", "height": 0}, "ramp": {"uphill": "east", "rise": 32}},
+            "02": {"floor": {"texture": "01", "height": 64}},
+            "03": {"floor": {"texture": "01", "height": 32}, "ramp": {"uphill": "east", "rise": 32}}
+        },
+        "cells": [)" + cells + "]}", map);
+    ASSERT_TRUE(loaded.success) << testing::PrintToString(loaded.errors);
+    add(0.7, 1.0, 0.0, false);
+    place(0.7, 3.6);
+    auto height = map.floorHeightAt(sprites.all()[0].x, sprites.all()[0].y);
+    ASSERT_EQ(height, 64.0);
+    for (int step = 0; step < 1800; ++step) {
+        actorTactics::alert(actors[0], { player.getX(), player.getY() });
+        run(kStep);
+        const auto now = map.floorHeightAt(sprites.all()[0].x, sprites.all()[0].y);
+        ASSERT_LE(height - now, 16.0) << "It fell at " << sprites.all()[0].x / kCell << ", " << sprites.all()[0].y / kCell;
+        height = now;
+    }
+    EXPECT_LT(away(0), 1.0) << "It took the stairs.";
 }
 
 TEST_F(ActorTacticsTests, WithoutATraceTheActorGoesBackHome)

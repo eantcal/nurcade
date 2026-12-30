@@ -218,6 +218,12 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.speedCellsPerSecond = instance.speedCellsPerSecond;
     actor.detectionRadiusCells = instance.detectionRadiusCells;
     actor.patrolRadiusCells = instance.patrolRadiusCells;
+    if (instance.area) {
+        const auto width = sprite.x / (std::max)(0.001, instance.xCell);
+        const auto depth = sprite.y / (std::max)(0.001, instance.yCell);
+        const auto& cells = *instance.area;
+        actor.area = { cells[0] * width, cells[1] * depth, cells[2] * width, cells[3] * depth };
+    }
     actor.engagementHysteresisCells = instance.engagementHysteresisCells;
     actor.patrolCircuit = instance.patrolCircuit;
     actor.stoppingDistanceCells = instance.stoppingDistanceCells;

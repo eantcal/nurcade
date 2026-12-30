@@ -51,6 +51,8 @@ public sealed class EditorSpriteInstance
     public double? MissileIntervalSeconds { get; set; }
     /// <summary>The easiest difficulty that has this sprite. Without one, all of them.</summary>
     public string? FromDifficulty { get; set; }
+    /// <summary>Where the actor stays (minX, minY, maxX and maxY, in cells). The editor only keeps it.</summary>
+    public System.Text.Json.JsonElement? Area { get; set; }
     public double PickupHealth { get; set; }
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }

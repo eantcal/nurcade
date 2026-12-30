@@ -1143,6 +1143,7 @@ int main(int argc, char* argv[])
         }
         if (isGameFile(options.world)) {
             info = readGameInfo(options.world);
+            useFonts(*info);
             options.world = info->firstWorld.string();
             setPlayerDataFolder(info->saves);
         }

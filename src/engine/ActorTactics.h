@@ -12,6 +12,9 @@
 #include <utility>
 #include <vector>
 
+class WorldMap;
+struct Sprite;
+
 struct ActorScene;
 struct SpriteActor;
 
@@ -53,6 +56,10 @@ void alert(SpriteActor& actor, ActorMind::Point source);
 // leave its patrol, which then continues as usual.
 bool update(const ActorScene& scene, std::vector<SpriteActor>& actors, std::size_t index,
     double deltaSeconds, bool& routeBudget);
+
+// Whether the actor keeps its whole body on the floor where it stands, away from ledges, and inside its area.
+// One that is already out may go anywhere but down.
+bool mayStep(const SpriteActor& actor, const Sprite& sprite, const WorldMap& map, ActorMind::Point to) noexcept;
 
 // Whether a ranged actor may start or continue a burst.
 bool mayShoot(const std::vector<SpriteActor>& actors, const SpriteActor& actor) noexcept;

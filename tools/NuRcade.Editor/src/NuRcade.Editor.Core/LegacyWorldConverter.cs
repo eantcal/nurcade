@@ -609,6 +609,7 @@ public static class LegacyWorldConverter
             MissileBlastCells = sprite.MissileBlastCells,
             MissileIntervalSeconds = sprite.MissileIntervalSeconds,
             FromDifficulty = sprite.FromDifficulty,
+            Area = sprite.Area,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,

@@ -137,6 +137,12 @@ With a `map`, a map opens between the missions: a shot strikes the one just fini
 
 The places follow the order of the story, and their worlds are found by file name. Points go from 0 to 1 across the picture and down. `route` bends the line that arrives there and `label` moves the name, both optional like `picture` and `shot`.
 
+A game can bring its own TrueType fonts. Each file has the name of its font, as in `Harbour Text.ttf`. `table` is for columns, so its letters must all have the same width. A missing one leaves the font of the system.
+
+```json
+"fonts": { "text": "fonts/Harbour Text.ttf", "table": "fonts/Harbour Table.ttf", "title": "fonts/Harbour Title.ttf" }
+```
+
 An enemy with `"fromDifficulty": "veteran"` appears only from that level up. Single worlds play as `commander`.
 
 On Windows a game can also have a program of its own. Set `NURCADE_PLAYER_NAME`, `NURCADE_PLAYER_TITLE`, `NURCADE_PLAYER_ICON`, `NURCADE_PLAYER_SMALL_ICON` and `NURCADE_PLAYER_LOADING_LOGO` in CMake, for example from a project that adds this one with `add_subdirectory`.

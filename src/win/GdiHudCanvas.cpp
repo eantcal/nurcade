@@ -5,6 +5,7 @@
 
 #include "WideText.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -68,28 +69,14 @@ std::vector<POINT> gdiPoints(const std::vector<HudPoint>& points)
 // The fonts never change: mapping one for every frame would be a waste.
 HFONT gdiFont(HudFont font)
 {
-    static const GdiHandle<HFONT> smallFont(CreateFontA(
-        -13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Consolas"));
-    static const GdiHandle<HFONT> largeFont(CreateFontA(
-        -22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-    static const GdiHandle<HFONT> tableFont(CreateFontA(
-        -19, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas"));
-    static const GdiHandle<HFONT> titleFont(CreateFontA(
-        -30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-        ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI"));
-    switch (font) {
-    case HudFont::Large: return largeFont.get();
-    case HudFont::Table: return tableFont.get();
-    case HudFont::Title: return titleFont.get();
-    default: return smallFont.get();
-    }
+    const auto make = [](HudFont kind, int height, int weight, DWORD quality) {
+        return GdiHandle<HFONT>(CreateFontW(-height, 0, 0, 0, weight, FALSE, FALSE, FALSE, ANSI_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH | FF_DONTCARE, GdiHudCanvas::fontFamily(kind).c_str()));
+    };
+    static const std::array fonts{ make(HudFont::Small, 13, FW_SEMIBOLD, DEFAULT_QUALITY),
+        make(HudFont::Large, 22, FW_SEMIBOLD, CLEARTYPE_QUALITY), make(HudFont::Table, 19, FW_SEMIBOLD, CLEARTYPE_QUALITY),
+        make(HudFont::Title, 30, FW_BOLD, CLEARTYPE_QUALITY) };
+    return fonts[static_cast<std::size_t>(font)].get();
 }
 
 void stretchPixels(HDC dc, const HudRect& area, int width, int height, const Texture::Pixel* pixels)
@@ -124,6 +111,21 @@ GdiHudCanvas::~GdiHudCanvas()
     if (m_state) {
         RestoreDC(m_dc, m_state);
     }
+}
+
+HFONT GdiHudCanvas::font(HudFont font)
+{
+    return gdiFont(font);
+}
+
+std::wstring GdiHudCanvas::fontFamily(HudFont font)
+{
+    const auto& file = hudFontFiles()[static_cast<std::size_t>(font)];
+    // Adding the same file again only counts its users.
+    if (!file.empty() && AddFontResourceExW(file.c_str(), FR_PRIVATE, nullptr) > 0) {
+        return file.stem().wstring();
+    }
+    return font == HudFont::Small || font == HudFont::Table ? L"Consolas" : L"Segoe UI";
 }
 
 void GdiHudCanvas::fill(const HudRect& area, HudColor color)

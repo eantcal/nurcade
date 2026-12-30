@@ -3,6 +3,7 @@
 
 #include "GameInfo.h"
 
+#include "HudCanvas.h"
 #include "JsonFields.h"
 
 #include <fstream>
@@ -49,6 +50,11 @@ std::vector<GameInfo::Place> readPlaces(const nlohmann::json& map)
 
 } // namespace
 
+void useFonts(const GameInfo& game)
+{
+    hudFontFiles() = { game.textFont, game.textFont, game.tableFont.empty() ? game.textFont : game.tableFont, game.titleFont };
+}
+
 GameInfo readGameInfo(const std::filesystem::path& file)
 {
     std::ifstream input(file, std::ios::binary);
@@ -82,6 +88,14 @@ GameInfo readGameInfo(const std::filesystem::path& file)
     }
     if (std::error_code error; !std::filesystem::is_regular_file(game.firstWorld, error)) {
         fail("\"firstWorld\" is not a file.");
+    }
+    if (const auto fonts = document.find("fonts"); fonts != document.end() && fonts->is_object()) {
+        for (const auto& [name, target] : { std::pair{ "text", &game.textFont }, { "table", &game.tableFont }, { "title", &game.titleFont } }) {
+            *target = pathIn(*fonts, name);
+            if (std::error_code error; !target->empty() && !std::filesystem::is_regular_file(*target, error)) {
+                fail(std::string("the font \"") + name + "\" is not a file.");
+            }
+        }
     }
     if (const auto map = document.find("map"); map != document.end()) {
         try {

@@ -9,7 +9,9 @@
 
 #include "ActorTactics.h"
 
+#include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <stop_token>
 #include <vector>
@@ -36,6 +38,7 @@ struct SpriteActor {
     double speedCellsPerSecond = 0.0;
     double detectionRadiusCells = 0.0;
     double patrolRadiusCells = 0.0;
+    std::optional<std::array<double, 4>> area; // Left, top, right and bottom, in world units. It never leaves it.
     double engagementHysteresisCells = 0.5;
     bool patrolCircuit = false;
     bool chasePlayer = true;

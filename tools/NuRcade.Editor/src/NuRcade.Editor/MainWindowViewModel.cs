@@ -3106,6 +3106,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         to.MissileBlastCells = from.MissileBlastCells;
         to.MissileIntervalSeconds = from.MissileIntervalSeconds;
         to.FromDifficulty = from.FromDifficulty;
+        to.Area = from.Area;
         to.PickupHealth = from.PickupHealth;
         to.UnlocksMap = from.UnlocksMap;
         to.SavePoint = from.SavePoint;
@@ -5225,6 +5226,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             MissileBlastCells = sprite.MissileBlastCells,
             MissileIntervalSeconds = sprite.MissileIntervalSeconds,
             FromDifficulty = sprite.FromDifficulty,
+            Area = sprite.Area,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
