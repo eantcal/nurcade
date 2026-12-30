@@ -9,6 +9,7 @@
 #include "Texture.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <utility>
@@ -93,7 +94,7 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
     if (const auto* ammo = section("ammo")) {
         weapon.setAmmo(
             readJsonInt(*ammo, "magazineSize", 0),
-            readJsonInt(*ammo, "maxAmmo", 0),
+            static_cast<int>(std::lround(readJsonInt(*ammo, "maxAmmo", 0) * source.ammo)),
             readJsonInt(*ammo, "initialAmmo", -1));
     }
     if (const auto* anchor = section("anchor")) {
@@ -160,7 +161,8 @@ void Arsenal::load(const SceneLoader::Scene& scene, const ArsenalSource& source)
             weapon->setScreenHeightFraction(config.screenHeightFraction);
         }
         if (weapon && config.initialAmmo >= 0) {
-            weapon->setAmmoCounts(config.initialAmmo, std::max(0, config.initialAmmo - weapon->magazineSize()));
+            const auto rounds = static_cast<int>(std::lround(config.initialAmmo * source.ammo));
+            weapon->setAmmoCounts(rounds, std::max(0, rounds - weapon->magazineSize()));
         }
         return weapon;
     };

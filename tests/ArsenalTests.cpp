@@ -294,3 +294,12 @@ TEST_F(ArsenalTests, BareHandsFightUntilAWeaponIsFound)
 }
 
 } // namespace
+
+TEST_F(ArsenalTests, TheDifficultyChangesHowMuchAWeaponCarries)
+{
+    source.ammo = 1.5;
+    arsenal.load(scene, source);
+    EXPECT_EQ(arsenal.entries()[0].weapon.maxAmmo(), 8);
+    EXPECT_EQ(arsenal.entries()[1].weapon.totalAmmo(), 90);
+    EXPECT_EQ(arsenal.entries()[1].weapon.magazineSize(), 30);
+}

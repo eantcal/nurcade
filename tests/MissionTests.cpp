@@ -187,3 +187,14 @@ TEST_F(MissionTests, UnlimitedAttemptsNeverEndTheGame)
     EXPECT_FALSE(life.gameOver);
     EXPECT_TRUE(life.unlimitedAttempts);
 }
+
+TEST_F(MissionTests, CountsOnlyTheEnemiesOfTheDifficulty)
+{
+    auto world = missionWorld();
+    world["layers"][0]["spriteInstances"].push_back(
+        { { "name", "extra" }, { "maxHealth", 50 }, { "chasePlayer", true }, { "fromDifficulty", "veteran" } });
+    mission.load("world", world);
+    EXPECT_EQ(mission.stats(combat).totalEnemies, 2);
+    mission.load("world", world, Difficulty::NoWayBack);
+    EXPECT_EQ(mission.stats(combat).totalEnemies, 3);
+}

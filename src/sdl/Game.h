@@ -34,6 +34,7 @@ class SdlAudio;
 
 // A file of the player in the data folder of the user.
 std::filesystem::path playerDataFile(const std::string& name);
+void setPlayerDataFolder(const std::string& name); // Of a finished game. Each one keeps its own files.
 inline std::filesystem::path savedGameFile() { return playerDataFile("savegame.json"); }
 
 // Turns at a rate that ramps up while the key is held, like the Windows player.
@@ -54,6 +55,7 @@ public:
         std::string layer; // The start of the world when empty.
         bool intro = true; // Only at the start of the world.
         bool immortal = false;
+        Difficulty difficulty = Difficulty::Commander;
         CampaignProgress campaign; // From the previous worlds of the story.
         const SavedGame* saved = nullptr; // Goes on from here instead. Only read by the constructor.
     };
@@ -65,6 +67,7 @@ public:
     LoadedScene& scene() noexcept { return m_scene; }
     const std::string& currentLayer() const noexcept { return m_scene.layer; }
     const PlayerLife& life() const noexcept { return m_life; }
+    Difficulty difficulty() const noexcept { return m_combat.difficulty; }
     const PlayerKit& kit() const noexcept { return m_kit; }
     const Lifts& lifts() const noexcept { return m_lifts; }
     bool savePointOpen() const noexcept { return m_savePoints.panel().visible; }

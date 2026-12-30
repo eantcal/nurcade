@@ -190,7 +190,8 @@ LoadedScene SceneAssets::load(const std::string& layerId,
     arsenal.load(scene, {
         .directory = directory(),
         .loadTexture = loadTexture,
-        .reportError = [](const std::string& message) { std::cerr << message << '\n'; }
+        .reportError = [](const std::string& message) { std::cerr << message << '\n'; },
+        .ammo = rulesOf(combat.difficulty).ammo
     });
 
     result.playerStats = scene.playerStats;

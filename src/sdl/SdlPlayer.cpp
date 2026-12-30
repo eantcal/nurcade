@@ -6,6 +6,7 @@
 #include "AboutText.h"
 #include "FrameBuffer.h"
 #include "Game.h"
+#include "GameInfo.h"
 #include "Language.h"
 #include "MenuBar.h"
 #include "OpenGLRenderer.h"
@@ -16,6 +17,8 @@
 #include "SceneAssets.h"
 #include "SdlAudio.h"
 #include "SimulationClock.h"
+#include "TextureLoader.h"
+#include "TitleScreen.h"
 #include "VirtualClock.h"
 
 #include <SDL3/SDL.h>
@@ -40,7 +43,9 @@
 namespace {
 
 struct Options {
-    std::string world = "res/worlds/demo_embedded/demo.world.json";
+    std::string world = "res/worlds/demo_embedded/demo.world.json"; // Or a game.json.
+    bool worldGiven = false;
+    std::optional<Difficulty> difficulty; // A finished game starts at once with it.
     std::string layer;
     std::string screenshot;
     std::optional<double> hour;
@@ -93,6 +98,12 @@ Options parseOptions(int argc, char* argv[])
                 throw std::invalid_argument("Use --language=en or --language=it.");
             }
         }
+        else if (const auto code = value("--difficulty=")) {
+            options.difficulty = difficultyFromCode(*code);
+            if (!options.difficulty) {
+                throw std::invalid_argument("Use --difficulty=tourist, recruit, commander, veteran or no-way-back.");
+            }
+        }
         else if (argument == "--continue") {
             options.resume = true;
         }
@@ -121,13 +132,14 @@ Options parseOptions(int argc, char* argv[])
         }
         else if (argument.starts_with("--")) {
             throw std::invalid_argument("Unknown option " + std::string(argument)
-                + "\nUsage: nuRCADEPlayer [world.json | --continue] [--layer=id] [--hour=8.5] [--size=1280x720]"
+                + "\nUsage: nuRCADEPlayer [world.json | game.json | --continue] [--layer=id] [--hour=8.5] [--size=1280x720]"
                   " [--fullscreen] [--dev [--immortal]] [--skip-intro] [--quality=fast]"
-                  " [--language=en|it]"
+                  " [--language=en|it] [--difficulty=commander]"
                   " [--screenshot=file.bmp [--after=seconds]]");
         }
         else {
             options.world = argument;
+            options.worldGiven = true;
         }
     }
     return options;
@@ -147,6 +159,42 @@ void chooseLanguage(Language choice)
     writeLanguage(playerDataFile({}), choice);
 }
 
+std::shared_ptr<Texture> titlePicture(const GameInfo& game)
+{
+    return game.background.empty() ? nullptr : loadTextureFromFile(game.background.string(), 0, 0);
+}
+
+// The painter of a picture without a window.
+struct Screenshot {
+    Screenshot(int width, int height)
+        : surface(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_XRGB8888), &SDL_DestroySurface)
+    {
+        checkSdl(surface != nullptr, "Could not create the screenshot");
+        painter.reset(SDL_CreateSoftwareRenderer(surface.get()));
+        checkSdl(painter != nullptr, "Could not draw the screenshot");
+    }
+
+    void save(const std::string& file)
+    {
+        checkSdl(SDL_RenderPresent(painter.get()) && SDL_SaveBMP(surface.get(), file.c_str()),
+            "Could not save the screenshot");
+    }
+
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface;
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> painter{ nullptr, &SDL_DestroyRenderer };
+};
+
+void saveTitleScreenshot(const Options& options, const GameInfo& info)
+{
+    Screenshot picture(options.width, options.height);
+    SdlHudCanvas canvas(picture.painter.get());
+    TitleScreen title;
+    loadWorldTexts(info.directory);
+    title.open(info, titlePicture(info), {});
+    title.draw(canvas, { 0, 0, options.width, options.height }, {});
+    picture.save(options.screenshot);
+}
+
 const FrameBuffer& draw(OpenGLRenderer& renderer, Game& game, int width, int height)
 {
     return renderer.render(game.view(), width, height, game.scene().lighting, OpenGLProjection::Panoramic);
@@ -160,17 +208,11 @@ void saveScreenshot(const Options& options, OpenGLRenderer& renderer, Game& game
         game.advance(untouched.data(), SimulationClock::stepSeconds);
     }
     game.scene().lighting.solarMinute = clock.minuteOfDay();
-    const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-        SDL_CreateSurface(options.width, options.height, SDL_PIXELFORMAT_XRGB8888), &SDL_DestroySurface);
-    checkSdl(surface != nullptr, "Could not create the screenshot");
-    const std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> painter(
-        SDL_CreateSoftwareRenderer(surface.get()), &SDL_DestroyRenderer);
-    checkSdl(painter != nullptr, "Could not draw the screenshot");
-    GameView view(painter.get());
+    Screenshot picture(options.width, options.height);
+    GameView view(picture.painter.get());
     view.compose(draw(renderer, game, options.width, options.height),
         { 0, 0, options.width, options.height }, game, clock);
-    checkSdl(SDL_RenderPresent(painter.get()) && SDL_SaveBMP(surface.get(), options.screenshot.c_str()),
-        "Could not save the screenshot");
+    picture.save(options.screenshot);
 }
 
 // Returns true when the key belongs to the open floor list of a lift.
@@ -268,22 +310,31 @@ struct Session {
 // The interactive player: window, menus, keys and the main loop.
 class PlayerApp {
 public:
-    PlayerApp(const Options& options, std::unique_ptr<Session> session, SdlAudio& audio,
-        OpenGLRenderer& renderer, const VirtualClock& clock)
-        : m_session(std::move(session))
-        , m_window(options.width, options.height, options.fullscreen)
+    // A finished game without a session starts on its title screen.
+    PlayerApp(const Options& options, const std::optional<GameInfo>& info, std::unique_ptr<Session> session,
+        SdlAudio& audio, OpenGLRenderer& renderer, const VirtualClock& clock)
+        : m_info(info)
+        , m_session(std::move(session))
+        , m_window(options.width, options.height, options.fullscreen, info ? info->title : std::string())
         , m_audio(audio)
         , m_renderer(renderer)
         , m_clock(clock)
         , m_developer(options.developer)
         , m_fast(options.fast)
     {
+        if (!m_session) {
+            openTitle();
+        }
     }
 
     void run();
 
 private:
     Game& game() noexcept { return m_session->game; }
+
+    void openTitle(); // Drops the game in progress.
+    void handleTitle(const SDL_Event& event);
+    void answerTitle(TitleScreen::Action action);
 
     void handle(const SDL_Event& event);
     void handleClick(HudPoint point);
@@ -298,7 +349,9 @@ private:
     Menu levelMenu();
 
     void chooseWorld();
-    void openWorld(const std::string& file, const CampaignProgress& campaign = {});
+    // Returns false when the world cannot be loaded.
+    bool openWorld(const std::string& file, const CampaignProgress& campaign = {},
+        std::optional<Difficulty> difficulty = {});
     void openStoryWorld(const std::string& name, const CampaignProgress& campaign = {}); // Next to this one.
     void jumpToLevel(const std::string& layer);
     void restart();
@@ -318,7 +371,8 @@ private:
     void show();
     void measure();
 
-    std::unique_ptr<Session> m_session;
+    const std::optional<GameInfo> m_info; // Of a finished game.
+    std::unique_ptr<Session> m_session; // Empty before the first game.
     PlayerWindow m_window; // Its pictures belong to the session.
     SdlAudio& m_audio;
     OpenGLRenderer& m_renderer;
@@ -330,6 +384,7 @@ private:
     bool m_fast;
     const Uint32 m_fileChosen = SDL_RegisterEvents(1); // Sent by the file dialog, with the name or the error.
     PauseMenu m_pause;
+    TitleScreen m_title;
     bool m_choosingFile = false;
     bool m_altAlone = false; // Alt is down and nothing else has been pressed.
     bool m_leaving = false; // Waits for a confirmation.
@@ -373,10 +428,10 @@ void PlayerApp::pause()
         if (const auto saved = readSavedGame(savedGameFile())) {
             label = saved->label;
         }
-        m_pause.open(label);
+        m_pause.open(label, m_info.has_value());
     }
     catch (const std::exception& error) {
-        m_pause.open({});
+        m_pause.open({}, m_info.has_value());
         m_pause.failed(error.what());
     }
 }
@@ -391,6 +446,9 @@ void PlayerApp::pressPause(PauseMenu::Key key)
         break;
     case PauseMenu::Action::Load:
         loadGame();
+        break;
+    case PauseMenu::Action::Title:
+        openTitle();
         break;
     }
 }
@@ -418,19 +476,24 @@ void PlayerApp::loadGame()
         if (!saved) {
             throw std::runtime_error("There is no saved game yet.");
         }
-        const auto world = saved->findWorld(m_session->assets.directory());
+        const auto world = saved->findWorld(
+            m_session ? std::filesystem::path(m_session->assets.directory()) : m_info->firstWorld.parent_path());
         m_window.showLoading(world.filename().string());
         // The game in progress goes on when the saved one cannot be loaded.
         auto opened = std::make_unique<Session>(world.string(), m_audio,
-            Game::Settings{ .immortal = game().life().immortal, .saved = &*saved });
-        game().skipLanding();
+            Game::Settings{ .immortal = m_session && game().life().immortal, .saved = &*saved });
+        if (m_session) {
+            game().skipLanding();
+        }
         m_window.forgetImages();
         m_session = std::move(opened);
         m_clock.setHour(saved->hour);
         m_pause.close();
+        m_title.close();
     }
     catch (const std::exception& error) {
         m_pause.failed(error.what());
+        m_title.failed(error.what());
     }
     levelLoaded();
 }
@@ -456,24 +519,132 @@ void PlayerApp::openStoryWorld(const std::string& name, const CampaignProgress& 
     openWorld((std::filesystem::path(m_session->assets.worldFile()).parent_path() / name).string(), campaign);
 }
 
-void PlayerApp::openWorld(const std::string& file, const CampaignProgress& campaign)
+bool PlayerApp::openWorld(const std::string& file, const CampaignProgress& campaign, std::optional<Difficulty> difficulty)
 {
     m_window.showLoading(std::filesystem::path(file).filename().string());
+    bool loaded = false;
     try {
         // The game in progress goes on when the new world cannot be loaded.
-        auto opened = std::make_unique<Session>(file, m_audio, Game::Settings{ {}, true, game().life().immortal, campaign });
-        game().skipLanding();
+        auto opened = std::make_unique<Session>(file, m_audio, Game::Settings{
+            .immortal = m_session && game().life().immortal,
+            .difficulty = difficulty.value_or(m_session ? game().difficulty() : Difficulty::Commander),
+            .campaign = campaign });
+        if (m_session) {
+            game().skipLanding();
+        }
         m_window.forgetImages();
         m_session = std::move(opened);
         m_pause.close();
         if (campaign.seconds == 0.0) {
             m_clock.reset(); // The time of day goes on inside a story.
         }
+        loaded = true;
     }
     catch (const std::exception& error) {
         m_window.tell("Open project", error.what(), true);
     }
     levelLoaded();
+    return loaded;
+}
+
+void PlayerApp::openTitle()
+{
+    if (m_session) {
+        game().skipLanding();
+        m_window.forgetImages();
+        m_audio.playMusic({}, false, 0);
+        m_session.reset();
+    }
+    m_pause.close();
+    std::string label;
+    std::string problem;
+    try {
+        if (const auto saved = readSavedGame(savedGameFile())) {
+            label = saved->label;
+        }
+    }
+    catch (const std::exception& error) {
+        problem = error.what();
+    }
+    loadWorldTexts(m_info->directory);
+    m_title.open(*m_info, titlePicture(*m_info), label);
+    m_title.failed(problem);
+}
+
+void PlayerApp::answerTitle(TitleScreen::Action action)
+{
+    switch (action) {
+    case TitleScreen::Action::None:
+        break;
+    case TitleScreen::Action::Continue:
+        loadGame();
+        break;
+    case TitleScreen::Action::NewGame:
+        if (openWorld(m_info->firstWorld.string(), {}, m_title.difficulty())) {
+            m_title.close();
+        }
+        break;
+    case TitleScreen::Action::Language:
+        chooseLanguage(language() == Language::Italian ? Language::English : Language::Italian);
+        break;
+    case TitleScreen::Action::Fullscreen:
+        m_window.toggleFullscreen();
+        break;
+    case TitleScreen::Action::Music:
+        m_audio.toggleMusic();
+        break;
+    case TitleScreen::Action::Effects:
+        m_audio.toggleEffects();
+        break;
+    case TitleScreen::Action::Quit:
+        m_finished = true;
+        break;
+    }
+}
+
+void PlayerApp::handleTitle(const SDL_Event& event)
+{
+    switch (event.type) {
+    case SDL_EVENT_QUIT:
+        m_finished = true;
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        m_title.pointAt(m_window.pointOf(event));
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event.button.button == SDL_BUTTON_LEFT) {
+            answerTitle(m_title.click(m_window.pointOf(event)));
+        }
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        switch (event.key.key) {
+        case SDLK_UP:
+        case SDLK_W:
+            m_title.press(TitleScreen::Key::Up);
+            break;
+        case SDLK_DOWN:
+        case SDLK_S:
+            m_title.press(TitleScreen::Key::Down);
+            break;
+        case SDLK_ESCAPE:
+            m_title.press(TitleScreen::Key::Escape);
+            break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+            if (!event.key.repeat) {
+                answerTitle(m_title.press(TitleScreen::Key::Enter));
+            }
+            break;
+        case SDLK_F5:
+            m_window.toggleFullscreen();
+            break;
+        default:
+            break;
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 void PlayerApp::toggleEffects()
@@ -658,13 +829,13 @@ void PlayerApp::handle(const SDL_Event& event)
         }
         break;
     case SDL_EVENT_KEY_UP:
-        if (event.key.key == SDLK_LALT && std::exchange(m_altAlone, false)) {
+        if (m_window.hasMenus() && event.key.key == SDLK_LALT && std::exchange(m_altAlone, false)) {
             auto& bar = m_window.menus();
             bar.isOpen() ? bar.close() : bar.open();
         }
         break;
     case SDL_EVENT_KEY_DOWN:
-        if (!handleMenuKey(event.key) && (!event.key.repeat || event.key.key == SDLK_BACKSPACE)) {
+        if (!(m_window.hasMenus() && handleMenuKey(event.key)) && (!event.key.repeat || event.key.key == SDLK_BACKSPACE)) {
             handleKey(event.key);
         }
         break;
@@ -735,9 +906,9 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
     const auto key = event.key;
     const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER;
     if (m_pause.isOpen() && (key < SDLK_F1 || key > SDLK_F12)) {
-        if (key == SDLK_P || key == SDLK_S || key == SDLK_L || enter || key == SDLK_ESCAPE) {
+        if (key == SDLK_P || key == SDLK_S || key == SDLK_L || key == SDLK_Q || enter || key == SDLK_ESCAPE) {
             pressPause(key == SDLK_P ? PauseMenu::Key::Pause : key == SDLK_S ? PauseMenu::Key::Save
-                : key == SDLK_L ? PauseMenu::Key::Load : enter ? PauseMenu::Key::Enter : PauseMenu::Key::Escape);
+                : key == SDLK_L ? PauseMenu::Key::Load : key == SDLK_Q ? PauseMenu::Key::Title : enter ? PauseMenu::Key::Enter : PauseMenu::Key::Escape);
         }
         return;
     }
@@ -761,7 +932,10 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
         game().toggleMissionStatus();
     }
     else if (game().summary() && game().summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
-        if (key == SDLK_N) {
+        if (key == SDLK_N && m_info) {
+            openTitle();
+        }
+        else if (key == SDLK_N) {
             m_finished = true;
         }
         else {
@@ -851,7 +1025,7 @@ void PlayerApp::measure()
     }
     const auto rate = std::to_string(m_frames * SDL_NS_PER_SECOND / (now - m_measured));
     m_performance = "FPS " + rate;
-    SDL_SetWindowTitle(m_window.handle(), ("nuRCADE Player - " + game().currentLayer() + " - " + m_clock.text()
+    SDL_SetWindowTitle(m_window.handle(), m_info ? m_info->title.c_str() : ("nuRCADE Player - " + game().currentLayer() + " - " + m_clock.text()
         + " - " + rate + " fps").c_str());
     m_measured = now;
     m_frames = 0;
@@ -862,7 +1036,7 @@ void PlayerApp::run()
     while (!m_finished) {
         SDL_Event event;
         while (!m_finished && SDL_PollEvent(&event)) {
-            handle(event);
+            m_title.isOpen() ? handleTitle(event) : handle(event);
         }
         if (std::exchange(m_leaving, false)) {
             m_finished = m_window.confirmExit();
@@ -870,6 +1044,11 @@ void PlayerApp::run()
         }
         if (m_finished) {
             return;
+        }
+        if (m_title.isOpen()) {
+            m_audio.update();
+            m_window.showTitle(m_title, m_audio.musicEnabled(), m_audio.effectsEnabled());
+            continue;
         }
         simulate();
         m_audio.update();
@@ -888,21 +1067,45 @@ int main(int argc, char* argv[])
     int status = 0;
     try {
         auto options = parseOptions(argc, argv);
+        std::optional<GameInfo> info;
+        if (!options.worldGiven) {
+            const auto* folder = SDL_GetBasePath();
+            if (const auto file = std::filesystem::path(folder ? folder : "") / "game.json"; std::filesystem::exists(file)) {
+                options.world = file.string();
+            }
+        }
+        if (isGameFile(options.world)) {
+            info = readGameInfo(options.world);
+            options.world = info->firstWorld.string();
+            setPlayerDataFolder(info->saves);
+        }
         std::optional<SavedGame> saved;
         if (options.resume) {
             saved = readSavedGame(savedGameFile());
             if (!saved) {
                 throw std::runtime_error("There is no saved game yet.");
             }
-            options.world = saved->findWorld({}).string();
+            options.world = saved->findWorld(info ? info->firstWorld.parent_path() : std::filesystem::path()).string();
         }
         checkSdl(SDL_Init(SDL_INIT_VIDEO), "Could not start SDL");
         setLanguage(options.language.value_or(readLanguage(playerDataFile({}), systemLocale())));
-        std::cout << "Loading " << options.world << "..." << std::endl;
+        const bool titleFirst = info && !options.resume && !options.difficulty && options.layer.empty();
+        if (titleFirst && !options.screenshot.empty()) {
+            saveTitleScreenshot(options, *info);
+            SDL_Quit();
+            return 0;
+        }
         SdlAudio audio;
-        auto session = std::make_unique<Session>(options.world, audio,
-            Game::Settings{ options.layer, options.intro, options.developer && options.immortal, {},
-                saved ? &*saved : nullptr });
+        std::unique_ptr<Session> session;
+        if (!titleFirst) {
+            std::cout << "Loading " << options.world << "..." << std::endl;
+            session = std::make_unique<Session>(options.world, audio, Game::Settings{
+                .layer = options.layer,
+                .intro = options.intro,
+                .immortal = options.developer && options.immortal,
+                .difficulty = options.difficulty.value_or(Difficulty::Commander),
+                .saved = saved ? &*saved : nullptr });
+        }
         VirtualClock clock;
         if (options.hour) {
             clock.setHour(*options.hour);
@@ -910,14 +1113,16 @@ int main(int argc, char* argv[])
         else if (saved) {
             clock.setHour(saved->hour);
         }
-        session->game.scene().lighting.solarMinute = clock.minuteOfDay();
+        if (session) {
+            session->game.scene().lighting.solarMinute = clock.minuteOfDay();
+        }
 
         OpenGLRenderer renderer(SceneAssets::wallProjectionScale);
         renderer.setAntialiasing(samplesFor(options.fast));
         renderer.setAmbientOcclusion(!options.fast);
         std::cout << "OpenGL " << renderer.driverDescription() << std::endl;
         if (options.screenshot.empty()) {
-            PlayerApp(options, std::move(session), audio, renderer, clock).run();
+            PlayerApp(options, info, std::move(session), audio, renderer, clock).run();
         }
         else {
             saveScreenshot(options, renderer, session->game, clock);

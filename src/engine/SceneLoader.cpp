@@ -184,6 +184,7 @@ namespace {
 			sprite.missileSpeedCells = readDouble(entry, "missileSpeedCells", 6.0);
 			sprite.missileBlastCells = readDouble(entry, "missileBlastCells", 1.5);
 			sprite.missileIntervalSeconds = readDouble(entry, "missileIntervalSeconds", 6.0);
+			sprite.fromDifficulty = difficultyFromCode(readString(entry, "fromDifficulty", {})).value_or(Difficulty::Tourist);
 			sprite.pickupHealth = readDouble(entry, "pickupHealth", 0.0);
 			sprite.unlocksMap = readBool(entry, "unlocksMap", false);
 			sprite.savePoint = readBool(entry, "savePoint", false);

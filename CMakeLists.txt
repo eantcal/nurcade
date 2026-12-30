@@ -56,6 +56,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Companion.cpp
     src/engine/Footing.cpp
     src/engine/Footsteps.cpp
+    src/engine/GameInfo.cpp
     src/engine/GifWriter.cpp
     src/engine/Guide.cpp
     src/engine/Hud.cpp
@@ -84,6 +85,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
+    src/engine/TitleScreen.cpp
     src/engine/ScopeView.cpp
     src/engine/ViewWeapon.cpp
     src/engine/Voice.cpp
@@ -104,9 +106,11 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Color.h
     src/engine/ColumnDepthBuffer.h
     src/engine/Combat.h
+    src/engine/Difficulty.h
     src/engine/EventText.h
     src/engine/Footing.h
     src/engine/Footsteps.h
+    src/engine/GameInfo.h
     src/engine/GifWriter.h
     src/engine/FrameBuffer.h
     src/engine/Hud.h
@@ -147,6 +151,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/SpriteSet.h
     src/engine/SpriteProjection.h
     src/engine/TextCompare.h
+    src/engine/TitleScreen.h
     src/engine/Texture.h
     src/engine/ViewWeapon.h
     src/engine/Voice.h
@@ -839,6 +844,7 @@ if(BUILD_TESTING)
     source_group("Tests" FILES
         tests/ActorSystemTests.cpp
         tests/ActorTacticsTests.cpp
+        tests/TitleScreenTests.cpp
         tests/ColumnDepthBufferTests.cpp
         tests/FrameBufferTests.cpp
         tests/MapCellTests.cpp

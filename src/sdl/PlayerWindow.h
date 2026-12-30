@@ -19,6 +19,7 @@
 
 class Game;
 class PauseMenu;
+class TitleScreen;
 
 // Throws with the error of SDL when an operation fails.
 void checkSdl(bool succeeded, const char* action);
@@ -50,7 +51,8 @@ private:
 class PlayerWindow {
 public:
     // The size is that of the game, below the menu bar.
-    PlayerWindow(int width, int height, bool fullscreen);
+    // A finished game has a title and no menu bar.
+    PlayerWindow(int width, int height, bool fullscreen, const std::string& gameTitle = {});
 
     SDL_Window* handle() const noexcept { return m_window.get(); }
 
@@ -66,12 +68,14 @@ public:
     HudRect gameArea() const;
     void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance,
         const PauseMenu& pause);
+    void showTitle(TitleScreen& title, bool music, bool effects);
     void showLoading(const std::string& name);
     void forgetImages(); // Call it before the images of a world are released.
 
     // A fullscreen window shows its menu bar only while a menu is open.
     MenuBar& menus() noexcept { return m_menus; }
-    bool menusVisible() const noexcept { return !fullscreen() || m_menus.isOpen(); }
+    bool hasMenus() const noexcept { return m_hasMenus; }
+    bool menusVisible() const noexcept { return m_hasMenus && (!fullscreen() || m_menus.isOpen()); }
 
     HudPoint pointOf(SDL_Event mouse) const; // In pixels.
     std::optional<std::size_t> floorAt(HudPoint point) const { return m_view->floorAt(point); }
@@ -83,6 +87,7 @@ private:
     bool has(SDL_WindowFlags flag) const noexcept { return (SDL_GetWindowFlags(handle()) & flag) != 0; }
     SDL_Point sizeAt(double scale) const;
 
+    const bool m_hasMenus;
     int m_width;
     int m_height;
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> m_window{ nullptr, &SDL_DestroyWindow };

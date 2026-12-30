@@ -649,3 +649,19 @@ TEST(PlayerLifeTests, ImmortalPlayersNeitherDrainNorDie)
 }
 
 } // namespace
+
+TEST_F(CombatTests, TheDifficultyChangesTheEnemies)
+{
+    combat.difficulty = Difficulty::NoWayBack;
+    spawn(gunner("gunner", 3.5));
+    EXPECT_NEAR(combat.actors.front().maxHealth, 30.0 / 0.8, 1e-9);
+    update();
+    EXPECT_NEAR(life.stats.health, 100.0 - 1.8 * 20.0 / 4.0, 1e-9);
+
+    auto extra = enemy("extra", 6.5);
+    extra.fromDifficulty = Difficulty::Veteran;
+    combat.difficulty = Difficulty::Commander;
+    EXPECT_FALSE(combat.spawn(extra, looks, map, sprites, kCell, "world", "level"));
+    combat.difficulty = Difficulty::Veteran;
+    EXPECT_TRUE(combat.spawn(extra, looks, map, sprites, kCell, "world", "level"));
+}

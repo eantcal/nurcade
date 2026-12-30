@@ -110,6 +110,7 @@ void writeSavedGame(const std::filesystem::path& file, const SavedGame& game)
         { "version", kVersion },
         { "world", utf8(game.world) },
         { "label", game.label },
+        { "difficulty", rulesOf(game.difficulty).code },
         { "hour", game.hour },
         { "missionSeconds", game.missionSeconds },
         { "livesRemaining", game.livesRemaining },
@@ -153,6 +154,7 @@ std::optional<SavedGame> readSavedGame(const std::filesystem::path& file)
         SavedGame game;
         game.world = pathFromUtf8(document.at("world").get<std::string>());
         game.label = document.value("label", std::string());
+        game.difficulty = difficultyFromCode(document.value("difficulty", std::string())).value_or(Difficulty::Commander);
         game.hour = document.at("hour").get<double>();
         game.missionSeconds = document.at("missionSeconds").get<double>();
         game.livesRemaining = document.at("livesRemaining").get<int>();

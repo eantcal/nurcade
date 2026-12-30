@@ -5,6 +5,7 @@
 
 #include "Campaign.h"
 #include "Checkpoint.h"
+#include "Difficulty.h"
 
 #include <filesystem>
 #include <optional>
@@ -15,6 +16,7 @@
 struct SavedGame {
     std::filesystem::path world; // The file to open.
     std::string label; // For the player: the level and the time.
+    Difficulty difficulty = Difficulty::Commander;
     double hour = 0.0; // Of the day in the game.
     double missionSeconds = 0.0;
     int livesRemaining = PlayerLife::initialLives;

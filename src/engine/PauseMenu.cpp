@@ -6,10 +6,11 @@
 #include <algorithm>
 #include <utility>
 
-void PauseMenu::open(std::string savedGame)
+void PauseMenu::open(std::string savedGame, bool hasTitle)
 {
     *this = {};
     m_open = true;
+    m_hasTitle = hasTitle;
     m_saved = std::move(savedGame);
 }
 
@@ -18,12 +19,12 @@ PauseMenu::Action PauseMenu::press(Key key)
     if (!m_open) {
         return Action::None;
     }
-    const bool confirming = std::exchange(m_confirming, false);
+    const auto asked = std::exchange(m_asked, std::nullopt);
     m_message.clear();
     m_error = false;
     switch (key) {
     case Key::Escape:
-        if (confirming) {
+        if (asked) {
             return Action::None;
         }
         [[fallthrough]];
@@ -38,11 +39,21 @@ PauseMenu::Action PauseMenu::press(Key key)
             failed("There is no saved game yet.");
             return Action::None;
         }
-        if (confirming || m_upToDate) {
+        if (asked == key || m_upToDate) {
             return Action::Load;
         }
-        m_confirming = true;
+        m_asked = key;
         m_message = "Unsaved progress will be lost. Press L again to load.";
+        return Action::None;
+    case Key::Title:
+        if (!m_hasTitle) {
+            return Action::None;
+        }
+        if (asked == key || m_upToDate) {
+            return Action::Title;
+        }
+        m_asked = key;
+        m_message = "Unsaved progress will be lost. Press Q again to leave.";
         return Action::None;
     }
     return Action::None;
@@ -68,7 +79,7 @@ void PauseMenu::draw(HudCanvas& canvas, const HudRect& viewport) const
     }
     constexpr int margin = 24;
     const auto width = std::min(560, viewport.width() - 32);
-    constexpr int height = 236;
+    const int height = m_hasTitle ? 262 : 236;
     const auto left = viewport.left + (viewport.width() - width) / 2;
     const auto top = viewport.top + (viewport.height() - height) / 2;
     const HudRect panel{ left, top, left + width, top + height };
@@ -85,9 +96,12 @@ void PauseMenu::draw(HudCanvas& canvas, const HudRect& viewport) const
     constexpr auto hint = hudRgb(150, 160, 172);
     line("P   Continue", text, 26);
     line("S   Save the game", text, 26);
-    line("L   Load the saved game", m_saved.empty() ? hint : text, 34);
+    line("L   Load the saved game", m_saved.empty() ? hint : text, m_hasTitle ? 26 : 34);
+    if (m_hasTitle) {
+        line("Q   Quit to the title screen", text, 34);
+    }
     line(m_saved.empty() ? "No saved game" : "Saved: " + m_saved, hint, 34);
     if (!m_message.empty()) {
-        line(m_message, m_error ? hudRgb(240, 120, 110) : m_confirming ? hudRgb(255, 220, 88) : hudRgb(150, 230, 150), 0);
+        line(m_message, m_error ? hudRgb(240, 120, 110) : m_asked ? hudRgb(255, 220, 88) : hudRgb(150, 230, 150), 0);
     }
 }

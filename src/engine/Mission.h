@@ -87,7 +87,7 @@ struct GameCompletionStats {
 // What a world asks of the player, on all of its levels.
 class Mission {
 public:
-    void load(const std::string& worldPath, const nlohmann::json& world);
+    void load(const std::string& worldPath, const nlohmann::json& world, Difficulty difficulty = Difficulty::Commander);
 
     const GameGoal& goal() const noexcept { return m_goal; }
     const MissionPlan& plan() const noexcept { return m_plan; }
@@ -113,6 +113,7 @@ private:
         bool keys = true;
         bool items = true;
         bool props = true;
+        Difficulty difficulty = Difficulty::Commander;
     };
     void addSprites(const std::string& worldPath, const std::string& layerId,
         const nlohmann::json& node, const Scope& scope);

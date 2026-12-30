@@ -56,6 +56,7 @@ public sealed class EditorProjectDocumentServiceTests
                 ProjectileSpeedCells = 5.5,
                 MissileDamage = 30.0,
                 MissileIntervalSeconds = 7.0,
+                FromDifficulty = "veteran",
                 SavePoint = true,
                 DamageResponse = new EditorSpriteDamageResponse {
                     Type = "break",
@@ -121,6 +122,7 @@ public sealed class EditorProjectDocumentServiceTests
             Assert.AreEqual(5.5, sprite.ProjectileSpeedCells, 1e-9);
             Assert.AreEqual(30.0, sprite.MissileDamage);
             Assert.AreEqual(7.0, sprite.MissileIntervalSeconds);
+            Assert.AreEqual("veteran", sprite.FromDifficulty);
             Assert.IsNull(sprite.MissileSpeedCells);
             Assert.IsTrue(sprite.SavePoint);
             Assert.IsNotNull(sprite.DamageResponse);

@@ -79,6 +79,8 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "MissionPanel.h"
 #include "MissionSummary.h"
 #include "PauseMenu.h"
+#include "TitleScreen.h"
+#include "GameInfo.h"
 #include "Pickups.h"
 #include "SavedGame.h"
 #include "AudioSession.h"
@@ -239,6 +241,8 @@ static Companion g_companion{ companionSays };
 Mission g_mission;
 GameCheckpoint g_autoCheckpoint;
 PauseMenu g_pauseMenu; // The game waits while it is open.
+std::optional<GameInfo> g_gameInfo; // Of a finished game.
+TitleScreen g_title; // Takes the place of the game while it is open.
 const SavedGame* g_resuming = nullptr; // Set while LoadProjectIntoEngine brings a saved game back.
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
@@ -556,7 +560,7 @@ namespace {
 	void updateRendererMenuAndTitle() noexcept
 	{
 		const bool openGL = activeRendererBackend() == RendererBackend::OpenGL;
-		SetWindowTextA(g_hWnd, openGL ? "nuRCADE Player [OpenGL]" : g_szAppTitle);
+		SetWindowTextA(g_hWnd, g_gameInfo ? g_gameInfo->title.c_str() : openGL ? "nuRCADE Player [OpenGL]" : g_szAppTitle);
 		g_presenter.init(g_hWnd, openGL);
 		if (const auto menu = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd)) {
 			CheckMenuItem(menu, ID_VIEW_RENDERER_SOFTWARE, MF_BYCOMMAND | (openGL ? MF_UNCHECKED : MF_CHECKED));
@@ -577,6 +581,13 @@ namespace {
 	// Starts again from the English menus of the program.
 	void rebuildMenus()
 	{
+		if (g_gameInfo) {
+			// A finished game shows no menus. Its options are on the title screen.
+			DestroyMenu(g_fullscreen ? std::exchange(g_windowedMenu, nullptr) : GetMenu(g_hWnd));
+			SetMenu(g_hWnd, nullptr);
+			updateRendererMenuAndTitle();
+			return;
+		}
 		const auto menu = LoadMenu(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDC_NURCADE));
 		if (!menu) {
 			return;
@@ -611,6 +622,7 @@ namespace {
 		bool developerMode = false;
 		bool startWindowed = false;
 		bool resume = false; // The saved game.
+		std::optional<Difficulty> difficulty; // A finished game starts at once with it.
 		std::optional<Language> language; // Otherwise the one chosen before, or the one of Windows.
 	};
 
@@ -651,6 +663,11 @@ namespace {
 				continue;
 			}
 
+			if (trimmed.starts_with("--difficulty=")) {
+				options.difficulty = difficultyFromCode(trimmed.substr(13));
+				continue;
+			}
+
 			if (trimmed == "--continue") {
 				options.resume = true;
 				continue;
@@ -688,6 +705,16 @@ namespace {
 		}
 
 		return options;
+	}
+
+	// Next to the program.
+	std::filesystem::path bundledGameFile()
+	{
+		std::array<wchar_t, 32768> program{};
+		const auto length = GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size()));
+		const auto file = std::filesystem::path(std::wstring(program.data(), length)).parent_path() / "game.json";
+		std::error_code error;
+		return length > 0 && std::filesystem::is_regular_file(file, error) ? file : std::filesystem::path();
 	}
 
 	std::string findBundledDemoFile(const std::string& name)
@@ -1571,7 +1598,7 @@ namespace {
 		const auto base = localAppData != nullptr && *localAppData != '\0'
 			? std::string(localAppData)
 			: g_currentWorldDir;
-		const auto directory = std::filesystem::path(base) / "nuRCADE";
+		const auto directory = std::filesystem::path(base) / (g_gameInfo ? g_gameInfo->saves : "nuRCADE");
 		std::error_code error;
 		std::filesystem::create_directories(directory, error);
 		return directory;
@@ -1600,7 +1627,7 @@ namespace {
 		const auto file = settingsDirectory() / "leaderboard.json";
 		std::error_code error;
 		// Earlier versions forgot the separators.
-		if (!std::filesystem::exists(file, error)) {
+		if (!g_gameInfo && !std::filesystem::exists(file, error)) {
 			const auto old = file.parent_path().parent_path().string() + "nuRCADEleaderboard.json";
 			std::filesystem::rename(old, file, error);
 		}
@@ -2489,7 +2516,7 @@ namespace {
 		const std::string& worldPath, const nlohmann::json& document)
 	{
 		g_lifts.load(document);
-		g_mission.load(worldPath, document);
+		g_mission.load(worldPath, document, g_combat.difficulty);
 		g_playerLife.unlimitedAttempts = g_mission.plan().restartOnDeath;
 		if (!document.is_object()) {
 			return;
@@ -2726,7 +2753,8 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 			.loadTexture = loadTextureFromFile,
 			.reportError = [](const std::string& message) {
 				showMessage(g_hWnd, message.c_str(), g_szAppTitle, MB_OK | MB_ICONWARNING);
-			}
+			},
+			.ammo = rulesOf(g_combat.difficulty).ammo
 		});
 	}
 
@@ -2989,10 +3017,10 @@ static void pauseGame()
 		if (const auto saved = readSavedGame(savedGameFile())) {
 			label = saved->label;
 		}
-		g_pauseMenu.open(label);
+		g_pauseMenu.open(label, g_gameInfo.has_value());
 	}
 	catch (const std::exception& error) {
-		g_pauseMenu.open({});
+		g_pauseMenu.open({}, g_gameInfo.has_value());
 		g_pauseMenu.failed(error.what());
 	}
 }
@@ -3018,6 +3046,7 @@ static void saveGame()
 		const SavedGame saved{
 			.world = std::filesystem::absolute(g_currentProjectPath),
 			.label = savedGameLabel(g_lifts.displayName(g_activeLayerId)),
+			.difficulty = g_combat.difficulty,
 			.hour = g_virtualClock.hours(),
 			.missionSeconds = g_missionElapsedSeconds,
 			.livesRemaining = g_playerLife.livesRemaining,
@@ -3035,14 +3064,18 @@ static void saveGame()
 	}
 }
 
-static bool loadSavedGame()
+// Returns why it cannot be loaded, or nothing.
+static std::string loadSavedGame()
 {
+	const auto difficulty = g_combat.difficulty;
 	try {
 		const auto saved = readSavedGame(savedGameFile());
 		if (!saved) {
 			throw std::runtime_error("There is no saved game yet.");
 		}
-		const auto world = saved->findWorld(g_currentWorldDir).string();
+		const auto world = saved->findWorld(
+			g_currentWorldDir.empty() && g_gameInfo ? g_gameInfo->firstWorld.parent_path() : g_currentWorldDir).string();
+		g_combat.difficulty = saved->difficulty;
 		const auto previous = std::exchange(g_currentProjectPath, std::string()); // Loads even the same world again.
 		g_resuming = &*saved;
 		const bool loaded = LoadProjectIntoEngine(world);
@@ -3051,12 +3084,141 @@ static bool loadSavedGame()
 			g_currentProjectPath = previous;
 			throw std::runtime_error("The saved game could not be loaded.");
 		}
-		return true;
+		return {};
 	}
 	catch (const std::exception& error) {
 		g_resuming = nullptr;
-		g_pauseMenu.failed(error.what());
-		return false;
+		g_combat.difficulty = difficulty;
+		return error.what();
+	}
+}
+
+static void drawTitle()
+{
+	RECT client{};
+	if (!GetClientRect(g_hWnd, &client) || client.right <= 0 || client.bottom <= 0) {
+		return;
+	}
+	const auto window = GetDC(g_hWnd);
+	{
+		const std::unique_ptr<std::remove_pointer_t<HDC>, DcDeleter> memory(CreateCompatibleDC(window));
+		const BitmapHandle bitmap(CreateCompatibleBitmap(window, client.right, client.bottom));
+		if (memory && bitmap) {
+			const auto previous = SelectObject(memory.get(), bitmap.get());
+			{
+				GdiHudCanvas canvas(memory.get());
+				g_title.draw(canvas, { 0, 0, client.right, client.bottom },
+					{ g_fullscreen, g_backgroundMusicEnabled, g_soundEffectsEnabled });
+			}
+			BitBlt(window, 0, 0, client.right, client.bottom, memory.get(), 0, 0, SRCCOPY);
+			SelectObject(memory.get(), previous);
+		}
+	}
+	ReleaseDC(g_hWnd, window);
+}
+
+// Drops the game in progress.
+static void openTitle()
+{
+	cancelLandingIntro();
+	closeBriefing();
+	g_textToSpeechPlayer.stop();
+	g_backgroundMusicPath.clear();
+	applyBackgroundMusicState();
+	g_combat.clear();
+	g_pauseMenu.close();
+	std::string label;
+	std::string problem;
+	try {
+		if (const auto saved = readSavedGame(savedGameFile())) {
+			label = saved->label;
+		}
+	}
+	catch (const std::exception& error) {
+		problem = error.what();
+	}
+	loadWorldTexts(g_gameInfo->directory);
+	const auto& picture = g_gameInfo->background;
+	g_title.open(*g_gameInfo, picture.empty() ? nullptr : loadTextureFromFile(picture.string(), 0, 0), label);
+	g_title.failed(problem);
+}
+
+static bool startNewGame(Difficulty difficulty)
+{
+	g_combat.difficulty = difficulty;
+	g_campaign = {};
+	g_currentProjectPath.clear();
+	g_playerLife.gameOver = false;
+	g_playerLife.livesRemaining = PlayerLife::initialLives;
+	g_autoCheckpoint = {};
+	return LoadProjectIntoEngine(g_gameInfo->firstWorld.string());
+}
+
+static void answerTitle(TitleScreen::Action action)
+{
+	switch (action) {
+	case TitleScreen::Action::None:
+		break;
+	case TitleScreen::Action::Continue:
+		if (const auto problem = loadSavedGame(); problem.empty()) {
+			g_title.close();
+		}
+		else {
+			g_title.failed(problem);
+		}
+		break;
+	case TitleScreen::Action::NewGame:
+		if (startNewGame(g_title.difficulty())) {
+			g_title.close();
+		}
+		break;
+	case TitleScreen::Action::Language:
+		chooseLanguage(language() == Language::Italian ? Language::English : Language::Italian);
+		break;
+	case TitleScreen::Action::Fullscreen:
+		ToggleFullscreen(g_hWnd);
+		break;
+	case TitleScreen::Action::Music:
+		g_backgroundMusicEnabled = !g_backgroundMusicEnabled;
+		break;
+	case TitleScreen::Action::Effects:
+		g_soundEffectsEnabled = !g_soundEffectsEnabled;
+		break;
+	case TitleScreen::Action::Quit:
+		DestroyWindow(g_hWnd);
+		return;
+	}
+	// Loading time is not play time, and the key that chose is not for the game.
+	g_resetSimulationClock = true;
+	g_savePointEnterWasPressed = g_savePointEscapeWasPressed = true;
+}
+
+static void pressTitleKey(WPARAM key, bool repeated)
+{
+	switch (key) {
+	case VK_UP:
+	case 'W':
+		g_title.press(TitleScreen::Key::Up);
+		break;
+	case VK_DOWN:
+	case 'S':
+		g_title.press(TitleScreen::Key::Down);
+		break;
+	case VK_ESCAPE:
+		g_title.press(TitleScreen::Key::Escape);
+		break;
+	case VK_RETURN:
+		if (!repeated) {
+			answerTitle(g_title.press(TitleScreen::Key::Enter));
+		}
+		break;
+	case VK_F5:
+		if (!repeated) {
+			ToggleFullscreen(g_hWnd);
+		}
+		break;
+	default:
+		break;
 	}
 }
 
@@ -3069,7 +3231,12 @@ static void pressPause(PauseMenu::Key key)
 		saveGame();
 		break;
 	case PauseMenu::Action::Load:
-		loadSavedGame();
+		if (const auto problem = loadSavedGame(); !problem.empty()) {
+			g_pauseMenu.failed(problem);
+		}
+		break;
+	case PauseMenu::Action::Title:
+		openTitle();
 		break;
 	}
 	// The recovery panel polls these keys: this press was not for it.
@@ -3083,6 +3250,7 @@ static void pressPauseKey(WPARAM key)
 	case 'P': pressPause(PauseMenu::Key::Pause); break;
 	case 'S': pressPause(PauseMenu::Key::Save); break;
 	case 'L': pressPause(PauseMenu::Key::Load); break;
+	case 'Q': pressPause(PauseMenu::Key::Title); break;
 	case VK_RETURN: pressPause(PauseMenu::Key::Enter); break;
 	case VK_ESCAPE:
 		g_escapeConsumedByOverlay = true;
@@ -3287,7 +3455,19 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	int       nCmdShow)
 {
 	MSG msg = { 0 };
-	const auto options = parseCommandLineOptions(lpCmdLine);
+	auto options = parseCommandLineOptions(lpCmdLine);
+	try {
+		const auto file = options.projectPath.empty() ? bundledGameFile() : std::filesystem::path(options.projectPath);
+		if (isGameFile(file)) {
+			g_gameInfo = readGameInfo(file);
+			options.projectPath = g_gameInfo->firstWorld.string();
+		}
+	}
+	catch (const std::exception& error) {
+		showMessage(nullptr, error.what(), g_szAppTitle, MB_OK | MB_ICONERROR);
+		return 1;
+	}
+	g_combat.difficulty = options.difficulty.value_or(Difficulty::Commander);
 	if (!options.rendererError.empty()) {
 		showMessage(nullptr, options.rendererError.c_str(), g_szAppTitle, MB_OK | MB_ICONERROR);
 		return 1;
@@ -3324,8 +3504,13 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 	g_playerLife.immortal = g_developerMode && options.playerImmortal;
 	rebuildMenus();
 
-	const auto resumed = options.resume && loadSavedGame();
-	const auto loaded = resumed || (options.projectPath.empty()
+	const auto resumed = options.resume && loadSavedGame().empty();
+	const bool titleFirst = g_gameInfo && !resumed && !options.difficulty;
+	if (titleFirst) {
+		g_loadingScreen.reset();
+		openTitle();
+	}
+	const auto loaded = resumed || titleFirst || (options.projectPath.empty()
 		? LoadDefaultWorldIntoEngine()
 		: LoadProjectOrWorldIntoEngine(options.projectPath));
 	g_loadingScreen.reset();
@@ -3369,6 +3554,14 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
+		}
+
+		if (g_bActive && g_title.isOpen()) {
+			drawTitle();
+			Sleep(15);
+			simulation.reset();
+			lastFrameTick = Clock::now();
+			continue;
 		}
 
 		if (g_bActive) {
@@ -4238,7 +4431,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_CLOSE:
-		if (showMessage(
+		if (g_title.isOpen() || showMessage(
 			hWnd,
 			"Exit the game?\nUnsaved progress will be lost.",
 			"Confirm exit",
@@ -4266,6 +4459,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return 0L;
 
 	case WM_MOUSEMOVE:
+		g_title.pointAt({ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) });
 		if (g_lastMousePosition != lParam || g_cursorHidden) {
 			g_lastMousePosition = lParam;
 			g_cursorHidden = false;
@@ -4297,6 +4491,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_LBUTTONUP:
+		if (g_title.isOpen()) {
+			answerTitle(g_title.click({ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) }));
+			return 0L;
+		}
 		if (g_lifts.panel().visible && !g_pauseMenu.isOpen()) {
 			const POINT cursor{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
 			const auto button = std::find_if(g_liftButtons.begin(), g_liftButtons.end(),
@@ -4324,6 +4522,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_KEYDOWN:
+		if (g_title.isOpen()) {
+			pressTitleKey(wParam, (HIWORD(lParam) & KF_REPEAT) != 0);
+			return 0L;
+		}
 		// Handle any non-accelerated key commands
 		// Esc belongs to the topmost overlay first; it leaves fullscreen only when no overlay is open.
 		if (wParam == VK_ESCAPE && g_escapeConsumedByOverlay) {
@@ -4381,6 +4583,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (g_missionSummary.awaitingRestart()) {
 			if (wParam == 'Y') {
 				RestartGameFromBeginning();
+				return 0L;
+			}
+			if (wParam == 'N' && g_gameInfo) {
+				openTitle();
 				return 0L;
 			}
 			if (wParam == 'N') {

@@ -206,7 +206,7 @@ RuntimeSpriteInfo describe(const SceneLoader::SpriteInstance& instance, bool isA
 }
 
 SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite& sprite,
-    std::size_t spriteIndex, const std::string& persistenceKey)
+    std::size_t spriteIndex, const std::string& persistenceKey, const DifficultyRules& rules)
 {
     SpriteActor actor;
     actor.spriteIndex = spriteIndex;
@@ -222,9 +222,11 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.patrolCircuit = instance.patrolCircuit;
     actor.stoppingDistanceCells = instance.stoppingDistanceCells;
     actor.collidesWithWorld = !instance.passThroughWalls;
-    actor.maxHealth = (std::max)(0.0, instance.maxHealth);
-    actor.health = std::clamp(instance.health, 0.0, actor.maxHealth);
-    actor.attackDamage = (std::max)(0.0, instance.attackDamage);
+    // A stronger player is the same as weaker enemies.
+    const auto health = actor.chasePlayer ? 1.0 / rules.playerDamage : 1.0;
+    actor.maxHealth = (std::max)(0.0, instance.maxHealth * health);
+    actor.health = std::clamp(instance.health * health, 0.0, actor.maxHealth);
+    actor.attackDamage = (std::max)(0.0, instance.attackDamage * rules.enemyDamage);
     actor.rangedAttack = instance.rangedAttack;
     actor.projectileSpeedCells = (std::max)(0.0, instance.projectileSpeedCells);
     actor.attackRangeCells = (std::max)(0.0, instance.attackRangeCells);
@@ -232,7 +234,7 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.attackFovDegrees = (std::max)(1.0, instance.attackFovDegrees);
     actor.attackBurstShots = (std::max)(1, instance.attackBurstShots);
     actor.attackBurstPauseSeconds = (std::max)(0.1, instance.attackBurstPauseSeconds);
-    actor.missileDamage = (std::max)(0.0, instance.missileDamage);
+    actor.missileDamage = (std::max)(0.0, instance.missileDamage * rules.enemyDamage);
     actor.missileSpeedCells = (std::max)(1.0, instance.missileSpeedCells);
     actor.missileBlastCells = (std::max)(0.3, instance.missileBlastCells);
     actor.missileIntervalSeconds = (std::max)(1.0, instance.missileIntervalSeconds);
@@ -324,7 +326,7 @@ std::optional<std::size_t> Combat::spawn(
     const std::string& activeLayerId)
 {
     const auto look = looks.find(instance.spriteSet);
-    if (!instance.visible || look == looks.end()) {
+    if (!instance.visible || look == looks.end() || difficulty < instance.fromDifficulty) {
         return std::nullopt;
     }
 
@@ -399,7 +401,7 @@ std::optional<std::size_t> Combat::spawn(
     }
 
     if (isActor) {
-        auto actor = makeActor(instance, sprite, index, info.persistenceKey);
+        auto actor = makeActor(instance, sprite, index, info.persistenceKey, rulesOf(difficulty));
         showInjury(actor, sprite);
         sprite.idleOffsetSeconds = static_cast<double>(index % 7) * 0.43;
         if (const auto state = ledger.actors.find(actor.persistenceKey); state != ledger.actors.end()) {

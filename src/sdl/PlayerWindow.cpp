@@ -6,6 +6,7 @@
 #include "Game.h"
 #include "MissionPanel.h"
 #include "PauseMenu.h"
+#include "TitleScreen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -111,13 +112,15 @@ void GameView::tint(const HudRect& area, std::array<Uint8, 3> color, double opac
     }
 }
 
-PlayerWindow::PlayerWindow(int width, int height, bool fullscreen)
-    : m_width(width)
+PlayerWindow::PlayerWindow(int width, int height, bool fullscreen, const std::string& gameTitle)
+    : m_hasMenus(gameTitle.empty())
+    , m_width(width)
     , m_height(height)
 {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-    checkSdl(SDL_CreateWindowAndRenderer("nuRCADE Player", width, height + MenuBar::height,
+    checkSdl(SDL_CreateWindowAndRenderer(m_hasMenus ? "nuRCADE Player" : gameTitle.c_str(), width,
+        height + (m_hasMenus ? MenuBar::height : 0),
         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0),
         &window, &renderer), "Could not open the player window");
     m_window.reset(window);
@@ -131,7 +134,7 @@ SDL_Point PlayerWindow::sizeAt(double scale) const
     // The menu bar is measured in pixels, the window may not be.
     const auto density = std::max(0.1f, SDL_GetWindowPixelDensity(handle()));
     return { static_cast<int>(std::lround(m_width * scale)),
-        static_cast<int>(std::lround(m_height * scale + MenuBar::height / density)) };
+        static_cast<int>(std::lround(m_height * scale + (m_hasMenus ? MenuBar::height / density : 0.0f))) };
 }
 
 bool PlayerWindow::hasScale(double scale) const
@@ -155,7 +158,7 @@ HudRect PlayerWindow::gameArea() const
 {
     HudRect area;
     checkSdl(SDL_GetWindowSizeInPixels(handle(), &area.right, &area.bottom), "Could not read the window size");
-    if (!fullscreen()) {
+    if (m_hasMenus && !fullscreen()) {
         area.top = MenuBar::height;
     }
     return has(SDL_WINDOW_MINIMIZED) || area.width() <= 0 || area.height() <= 0 ? HudRect{} : area;
@@ -171,6 +174,14 @@ void PlayerWindow::show(const FrameBuffer& frame, Game& game, const VirtualClock
         m_menus.draw(m_view->canvas(), { 0, 0, area.right, area.bottom });
     }
     checkSdl(SDL_RenderPresent(m_renderer.get()), "Could not show the frame");
+}
+
+void PlayerWindow::showTitle(TitleScreen& title, bool music, bool effects)
+{
+    SDL_SetRenderDrawColor(m_renderer.get(), 0, 0, 0, 255);
+    SDL_RenderClear(m_renderer.get());
+    title.draw(m_view->canvas(), gameArea(), { fullscreen(), music, effects });
+    checkSdl(SDL_RenderPresent(m_renderer.get()), "Could not show the title screen");
 }
 
 void PlayerWindow::showLoading(const std::string& name)

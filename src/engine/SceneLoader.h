@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "Difficulty.h"
+
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
@@ -46,6 +48,7 @@ public:
 		double missileDamage = 0.0; // Also launches missiles, unless zero.
 		double missileSpeedCells = 6.0;
 		double missileBlastCells = 1.5;
+		Difficulty fromDifficulty = Difficulty::Tourist; // Easier games leave it out.
 		double missileIntervalSeconds = 6.0;
 		double pickupHealth = 0.0;
 		bool unlocksMap = false;

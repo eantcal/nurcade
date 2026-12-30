@@ -49,6 +49,8 @@ public sealed class EditorSpriteInstance
     public double? MissileSpeedCells { get; set; }
     public double? MissileBlastCells { get; set; }
     public double? MissileIntervalSeconds { get; set; }
+    /// <summary>The easiest difficulty that has this sprite. Without one, all of them.</summary>
+    public string? FromDifficulty { get; set; }
     public double PickupHealth { get; set; }
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }

@@ -275,6 +275,9 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`Checkpoint`](../../src/engine/Checkpoint.h) | Recovery stations and the progress they keep |
 | [`SavedGame`](../../src/engine/SavedGame.h) | The game in progress as a JSON file |
 | [`PauseMenu`](../../src/engine/PauseMenu.h) | The panel of a paused game |
+| [`GameInfo`](../../src/engine/GameInfo.h) | Reads `game.json`, which turns the player into a finished game |
+| [`TitleScreen`](../../src/engine/TitleScreen.h) | The menu of a finished game: continue, new game, difficulty, options |
+| [`Difficulty`](../../src/engine/Difficulty.h) | The five levels and what each one changes |
 
 ### Enemies
 

@@ -31,6 +31,7 @@ SavedGame game()
     SavedGame saved;
     saved.world = std::filesystem::path(u8"/games/citt\u00e0/office.world.json");
     saved.label = "Storage";
+    saved.difficulty = Difficulty::Veteran;
     saved.hour = 21.25;
     saved.missionSeconds = 321.5;
     saved.livesRemaining = 2;
@@ -70,6 +71,7 @@ TEST_F(SavedGameTests, BringsEverythingBackFromTheFile)
     const auto expected = game();
     EXPECT_EQ(read->world, expected.world);
     EXPECT_EQ(read->label, "Storage");
+    EXPECT_EQ(read->difficulty, Difficulty::Veteran);
     EXPECT_DOUBLE_EQ(read->hour, 21.25);
     EXPECT_DOUBLE_EQ(read->missionSeconds, 321.5);
     EXPECT_EQ(read->livesRemaining, 2);

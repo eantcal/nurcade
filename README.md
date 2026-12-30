@@ -98,6 +98,32 @@ The coastal demo starts with a talking robot guide. **Audio → Robot guide voic
 
 Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor. With the guide robot beside you and the OpenGL renderer, press **M** to make the robot project this map as a hologram, and again to hide it. The hologram also marks your position, the way ahead and the destination. The corner map returns when you hide the hologram, fight or look away from the robot. The robot steps back or aside when you walk toward it and never blocks your way.
 
+### Finished games
+
+With a `game.json`, the player becomes a game of its own: it opens on a title screen, has no menu bar, keeps its saved games in its own folder and asks for a difficulty. Put the file next to the player, or pass its path.
+
+```json
+{
+  "title": "My game",
+  "subtitle": "The first mission",
+  "saves": "MyGame",
+  "firstWorld": "worlds/first.world.json",
+  "background": "art/title.png"
+}
+```
+
+`background` is optional and should already show the title. Paths are relative to the file, and so is `languages/it.json` with the Italian subtitle. `--difficulty=commander` skips the title screen.
+
+| Difficulty | Damage by enemies | Damage to enemies | Ammunition |
+|---|---|---|---|
+| `tourist` | x 0.5 | x 1.25 | x 1.5 |
+| `recruit` | x 0.75 | x 1.1 | x 1.25 |
+| `commander` | x 1 | x 1 | x 1 |
+| `veteran` | x 1.4 | x 0.9 | x 1 |
+| `no-way-back` | x 1.8 | x 0.8 | x 0.8 |
+
+An enemy with `"fromDifficulty": "veteran"` appears only from that level up. Single worlds play as `commander`.
+
 ### The mission
 
 The coastal demo tells a story in an escape through a city and five buildings, **The Breach**. A company on the coast experiments with alien nodes, and armed men and androids guard it.

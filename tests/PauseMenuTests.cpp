@@ -37,3 +37,15 @@ TEST(PauseMenuTests, LoadsAtOnceAfterSaving)
     menu.saved("Lobby");
     EXPECT_EQ(menu.press(Key::Load), Action::Load);
 }
+
+TEST(PauseMenuTests, LeavesForTheTitleScreenOnlyInAFinishedGame)
+{
+    PauseMenu menu;
+    menu.open("Lobby");
+    EXPECT_EQ(menu.press(Key::Title), Action::None);
+    EXPECT_EQ(menu.press(Key::Title), Action::None);
+    menu.open("Lobby", true);
+    EXPECT_EQ(menu.press(Key::Load), Action::None);
+    EXPECT_EQ(menu.press(Key::Title), Action::None) << "The first question was another one.";
+    EXPECT_EQ(menu.press(Key::Title), Action::Title);
+}

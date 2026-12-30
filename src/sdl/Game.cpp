@@ -49,7 +49,14 @@ std::shared_ptr<Texture> loadHudImage(const std::string& file)
     return std::filesystem::exists(file) ? loadTextureFromFile(file, 0, 0) : nullptr;
 }
 
+std::string dataFolder = "nurcade";
+
 } // namespace
+
+void setPlayerDataFolder(const std::string& name)
+{
+    dataFolder = name;
+}
 
 std::filesystem::path playerDataFile(const std::string& name)
 {
@@ -61,7 +68,7 @@ std::filesystem::path playerDataFile(const std::string& name)
     if (!directory.is_absolute()) {
         directory = variable("HOME") / ".local/share";
     }
-    directory /= "nurcade";
+    directory /= dataFolder;
     std::error_code error; // Without the folder the scores last until the player closes.
     std::filesystem::create_directories(directory, error);
     return directory / name;
@@ -97,8 +104,9 @@ Game::Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings)
     , m_companion([this](const std::string& message) { say(m_mission.plan().captiveName + ": " + message); })
     , m_campaign(settings.campaign)
 {
+    m_combat.difficulty = settings.saved ? settings.saved->difficulty : settings.difficulty;
     m_lifts.load(assets.world());
-    m_mission.load(assets.worldFile(), assets.world());
+    m_mission.load(assets.worldFile(), assets.world(), m_combat.difficulty);
     m_images.loadPortraits(assets.directory(), loadHudImage);
     m_life.immortal = settings.immortal;
     m_life.unlimitedAttempts = m_mission.plan().restartOnDeath;
@@ -170,6 +178,7 @@ SavedGame Game::save(double hour)
     return {
         .world = std::filesystem::absolute(world),
         .label = savedGameLabel(m_lifts.displayName(m_scene.layer)),
+        .difficulty = m_combat.difficulty,
         .hour = hour,
         .missionSeconds = m_missionSeconds,
         .livesRemaining = m_life.livesRemaining,

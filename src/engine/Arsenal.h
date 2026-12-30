@@ -19,6 +19,7 @@ struct ArsenalSource {
     std::string directory; // Weapon files are relative to it. Ends with a separator unless empty.
     std::function<std::shared_ptr<Texture>(const std::string& file, int width, int height)> loadTexture;
     std::function<void(const std::string& message)> reportError;
+    double ammo = 1.0; // How many rounds the weapons carry, compared with their files.
 };
 
 // Nothing when the file cannot be read or has no idle animation.

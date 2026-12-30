@@ -5,6 +5,7 @@
 
 #include "ActorSounds.h"
 #include "ActorSystem.h"
+#include "Difficulty.h"
 #include "Plasma.h"
 #include "PlayerLife.h"
 #include "Portals.h"
@@ -122,6 +123,7 @@ public:
     std::vector<SpriteActor> actors;
     std::vector<RuntimeSpriteInfo> props;
     SpriteLedger ledger;
+    Difficulty difficulty = Difficulty::Commander; // Set it before the level is loaded.
     Plasma plasma; // Belongs to the current level.
 
     ActorSounds& sounds() noexcept { return m_sounds; }

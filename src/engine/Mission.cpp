@@ -82,7 +82,7 @@ GameCompletionStats currentLevelStats(const Combat& combat)
 
 } // namespace
 
-void Mission::load(const std::string& worldPath, const nlohmann::json& world)
+void Mission::load(const std::string& worldPath, const nlohmann::json& world, Difficulty difficulty)
 {
     *this = {};
     if (!world.is_object()) {
@@ -124,17 +124,17 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world)
 
     const auto layers = world.find("layers");
     if (layers == world.end() || !layers->is_array() || layers->empty()) {
-        addSprites(worldPath, {}, world, {});
+        addSprites(worldPath, {}, world, { .difficulty = difficulty });
     }
     else {
         // Sprites outside the levels appear on all of them: their enemies count once for each level.
-        addSprites(worldPath, {}, world, { .enemies = false });
+        addSprites(worldPath, {}, world, { .enemies = false, .difficulty = difficulty });
         for (const auto& layer : *layers) {
             if (layer.is_object()) {
                 const auto id = readJsonString(layer, "id", {});
                 m_layers.push_back(id);
-                addSprites(worldPath, id, world, { .keys = false, .items = false, .props = false });
-                addSprites(worldPath, id, layer, {});
+                addSprites(worldPath, id, world, { .keys = false, .items = false, .props = false, .difficulty = difficulty });
+                addSprites(worldPath, id, layer, { .difficulty = difficulty });
             }
         }
     }
@@ -166,7 +166,8 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
         return;
     }
     for (const auto& entry : *sprites) {
-        if (!entry.is_object() || !readJsonBool(entry, "visible", true)) {
+        if (!entry.is_object() || !readJsonBool(entry, "visible", true)
+            || scope.difficulty < difficultyFromCode(readJsonString(entry, "fromDifficulty", {})).value_or(Difficulty::Tourist)) {
             continue;
         }
         SceneLoader::SpriteInstance instance;
