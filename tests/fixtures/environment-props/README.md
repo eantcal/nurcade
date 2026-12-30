@@ -38,6 +38,7 @@ models and their original [CC0 base-color textures](https://polyhaven.com/licens
 | Fire extinguisher | UM JOORIN, [Korean Fire Extinguisher 01](https://polyhaven.com/a/korean_fire_extinguisher_01) |
 | Stationery | Mateusz Sadek, [Stationery Supplies](https://polyhaven.com/a/stationery_supplies) |
 | Office shelves | Ulan Cabanilla, [Steel Frame Shelves 03](https://polyhaven.com/a/steel_frame_shelves_03), with John Malcolm’s [Book Encyclopedia Set 01](https://polyhaven.com/a/book_encyclopedia_set_01) |
+| Author boards: four city billboards, office screens and *Fundamentals of Machine Learning* | Original nuRCADE images and models. They show the author's own projects, [nuRCADE](https://github.com/eantcal/nurcade), [nuBASIC](https://github.com/eantcal/nubasic), [mipOS](https://github.com/eantcal/mipos) and [nuNN](https://github.com/eantcal/nunn), and the author's book |
 
 The Armory's walls, floor and ceiling use scanned Poly Haven materials, also
 [CC0](https://polyhaven.com/license). Each has a base color (`diff`), an OpenGL
@@ -99,6 +100,10 @@ The pines around the airfield (`pine-*`, `pines`) were generated for nuRCADE: th
 `flames` in a mesh are fires that move. Each one goes from its `base` to its `tip`, in the units of the vertices, and `width`
 is its widest part. A `steady` one is the flame of a candle; the others also have smoke and sparks. A light on the same model flickers.
 The cars, the furniture and the gym (`school-cars*`, `school-props*`, `gym-*`), the missile and the burning debris were generated too.
+The school is called ITI Marconi. Its signs with the atom (`school-marconi*`, `school-sign`, `school-plate`) were drawn for this project.
+Two blackboards (`school-lesson*`) carry a flux through a cone in the handwriting of the author.
+The office of the author on the executive floor shows his degree and awards (`maker-award*`), without the names of other people.
+The logos on them belong to their owners and are not covered by the license of this project.
 
 `intro` holds the fields of the world for the crash. A ship that is used only there waits below the ground, with a negative
 elevation. `crash` in `landingIntroApproach` ends the flight: the `missile` arrives at `hitSeconds`, and then the ship

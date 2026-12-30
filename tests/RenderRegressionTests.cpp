@@ -19,6 +19,10 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace {
 
@@ -105,4 +109,20 @@ TEST(RenderRegressionTests, ColorKeyWallPartiallyOccludesSpriteBehindIt)
     EXPECT_TRUE(map.hasPlayerStart());
     EXPECT_DOUBLE_EQ(3.25, map.getPlayerCellPos().first);
     EXPECT_DOUBLE_EQ(1.25, map.getPlayerCellPos().second);
+}
+
+// The build on GitHub uses Visual Studio 2022. Later versions accept longer literals, so only this test tells.
+TEST(ShaderSourceTests, FitTheLiteralsOfVisualStudio2022)
+{
+    std::ifstream file(std::filesystem::path(NURCADE_REPO_DIR) / "src/render/OpenGLRenderer.cpp");
+    const std::string source{ std::istreambuf_iterator<char>(file), {} };
+    std::size_t literals = 0;
+    for (auto start = source.find("R\"("); start != std::string::npos; start = source.find("R\"(", start)) {
+        const auto end = source.find(")\"", start);
+        ASSERT_NE(end, std::string::npos);
+        EXPECT_LE(end - start, 16380U) << source.substr(start, 120);
+        start = end;
+        ++literals;
+    }
+    EXPECT_GT(literals, 5U);
 }

@@ -1119,6 +1119,7 @@ vec4 plasmaColor() {
 
 float hash(float n) { return fract(sin(n * 12.9898 + plasma.z * 3.17) * 43758.5453); }
 
+)" /* Here too. */ R"(
 // What bullets and explosions leave, and what is left of a window. Multiplied by the opacity like the plasma.
 vec4 damageColor() {
     vec2 p = texcoord;
