@@ -19,6 +19,7 @@
 #include "SimulationClock.h"
 #include "TextureLoader.h"
 #include "TitleScreen.h"
+#include "CampaignMap.h"
 #include "VirtualClock.h"
 
 #include <SDL3/SDL.h>
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -335,6 +337,10 @@ private:
     void openTitle(); // Drops the game in progress.
     void handleTitle(const SDL_Event& event);
     void answerTitle(TitleScreen::Action action);
+    // The map between the missions, and then what the player goes on to. Without a map, straight on.
+    void showMap(std::optional<std::size_t> completed, std::function<void()> after);
+    void handleMap(const SDL_Event& event);
+    void playMap();
 
     void handle(const SDL_Event& event);
     void handleClick(HudPoint point);
@@ -385,6 +391,8 @@ private:
     const Uint32 m_fileChosen = SDL_RegisterEvents(1); // Sent by the file dialog, with the name or the error.
     PauseMenu m_pause;
     TitleScreen m_title;
+    CampaignMap m_map;
+    std::function<void()> m_afterMap;
     bool m_choosingFile = false;
     bool m_altAlone = false; // Alt is down and nothing else has been pressed.
     bool m_leaving = false; // Waits for a confirmation.
@@ -580,9 +588,11 @@ void PlayerApp::answerTitle(TitleScreen::Action action)
         loadGame();
         break;
     case TitleScreen::Action::NewGame:
-        if (openWorld(m_info->firstWorld.string(), {}, m_title.difficulty())) {
-            m_title.close();
-        }
+        showMap(missionsBefore(*m_info, m_info->firstWorld), [this] {
+            if (openWorld(m_info->firstWorld.string(), {}, m_title.difficulty())) {
+                m_title.close();
+            }
+        });
         break;
     case TitleScreen::Action::Language:
         chooseLanguage(language() == Language::Italian ? Language::English : Language::Italian);
@@ -600,6 +610,48 @@ void PlayerApp::answerTitle(TitleScreen::Action action)
         m_finished = true;
         break;
     }
+}
+
+void PlayerApp::showMap(std::optional<std::size_t> completed, std::function<void()> after)
+{
+    if (!completed || m_info->places.empty()) {
+        after();
+        return;
+    }
+    loadWorldTexts(m_info->directory);
+    m_window.forgetImages();
+    m_map.open(*m_info, m_info->map.empty() ? nullptr : loadTextureFromFile(m_info->map.string(), 0, 0), *completed);
+    m_afterMap = std::move(after);
+    m_previous = SDL_GetTicksNS();
+}
+
+void PlayerApp::handleMap(const SDL_Event& event)
+{
+    const bool enter = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat
+        && (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER);
+    if (enter || (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT)) {
+        if (m_map.press()) {
+            m_map.close();
+            std::exchange(m_afterMap, {})();
+        }
+    }
+    else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F5) {
+        m_window.toggleFullscreen();
+    }
+    else if (event.type == SDL_EVENT_QUIT) {
+        m_leaving = true;
+    }
+}
+
+void PlayerApp::playMap()
+{
+    const auto now = SDL_GetTicksNS();
+    const auto elapsed = static_cast<double>(now - std::exchange(m_previous, now)) / SDL_NS_PER_SECOND;
+    if (m_map.advance(std::min(elapsed, 0.1)) == CampaignMap::Event::Shot && !m_info->mapShot.empty()) {
+        m_audio.playEffect(m_info->mapShot.string(), 100);
+    }
+    m_audio.update();
+    m_window.showMap(m_map);
 }
 
 void PlayerApp::handleTitle(const SDL_Event& event)
@@ -926,14 +978,15 @@ void PlayerApp::handleKey(const SDL_KeyboardEvent& event)
         game().endBriefing();
     }
     else if (game().summary() && game().summary()->awaitingNextWorld() && enter) {
-        openStoryWorld(game().mission().plan().nextWorld, game().campaign());
+        const auto goOn = [this] { openStoryWorld(game().mission().plan().nextWorld, game().campaign()); };
+        m_info ? showMap(missionsBefore(*m_info, game().mission().plan().nextWorld), goOn) : goOn();
     }
     else if (key == SDLK_TAB) {
         game().toggleMissionStatus();
     }
     else if (game().summary() && game().summary()->awaitingRestart() && (key == SDLK_Y || key == SDLK_N)) {
         if (key == SDLK_N && m_info) {
-            openTitle();
+            showMap(m_info->places.size(), [this] { openTitle(); });
         }
         else if (key == SDLK_N) {
             m_finished = true;
@@ -1036,7 +1089,7 @@ void PlayerApp::run()
     while (!m_finished) {
         SDL_Event event;
         while (!m_finished && SDL_PollEvent(&event)) {
-            m_title.isOpen() ? handleTitle(event) : handle(event);
+            m_map.isOpen() ? handleMap(event) : m_title.isOpen() ? handleTitle(event) : handle(event);
         }
         if (std::exchange(m_leaving, false)) {
             m_finished = m_window.confirmExit();
@@ -1044,6 +1097,10 @@ void PlayerApp::run()
         }
         if (m_finished) {
             return;
+        }
+        if (m_map.isOpen()) {
+            playMap();
+            continue;
         }
         if (m_title.isOpen()) {
             m_audio.update();

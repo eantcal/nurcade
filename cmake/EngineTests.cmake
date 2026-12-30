@@ -12,6 +12,7 @@ add_executable(nuRCADETests
     tests/ActorSystemTests.cpp
     tests/ActorTacticsTests.cpp
     tests/ArsenalTests.cpp
+    tests/CampaignMapTests.cpp
     tests/CheckpointTests.cpp
     tests/ColumnDepthBufferTests.cpp
     tests/CombatTests.cpp
@@ -37,6 +38,7 @@ add_executable(nuRCADETests
     tests/SpriteTests.cpp
     tests/StoryTests.cpp
     tests/TextureTests.cpp
+    tests/TitleScreenTests.cpp
     tests/ViewWeaponTests.cpp
     tests/VirtualClockTests.cpp
     tests/WorldJsonLoaderTests.cpp

@@ -80,6 +80,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "MissionSummary.h"
 #include "PauseMenu.h"
 #include "TitleScreen.h"
+#include "CampaignMap.h"
 #include "GameInfo.h"
 #include "Pickups.h"
 #include "SavedGame.h"
@@ -243,6 +244,8 @@ GameCheckpoint g_autoCheckpoint;
 PauseMenu g_pauseMenu; // The game waits while it is open.
 std::optional<GameInfo> g_gameInfo; // Of a finished game.
 TitleScreen g_title; // Takes the place of the game while it is open.
+CampaignMap g_campaignMap; // So does the map, that comes before the title screen.
+std::function<void()> g_afterCampaignMap;
 const SavedGame* g_resuming = nullptr; // Set while LoadProjectIntoEngine brings a saved game back.
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
@@ -3093,7 +3096,9 @@ static std::string loadSavedGame()
 	}
 }
 
-static void drawTitle()
+// Draws a screen that takes the place of the game.
+template <typename Draw>
+static void paintWindow(const Draw& draw)
 {
 	RECT client{};
 	if (!GetClientRect(g_hWnd, &client) || client.right <= 0 || client.bottom <= 0) {
@@ -3107,14 +3112,38 @@ static void drawTitle()
 			const auto previous = SelectObject(memory.get(), bitmap.get());
 			{
 				GdiHudCanvas canvas(memory.get());
-				g_title.draw(canvas, { 0, 0, client.right, client.bottom },
-					{ g_fullscreen, g_backgroundMusicEnabled, g_soundEffectsEnabled });
+				draw(canvas, HudRect{ 0, 0, client.right, client.bottom });
 			}
 			BitBlt(window, 0, 0, client.right, client.bottom, memory.get(), 0, 0, SRCCOPY);
 			SelectObject(memory.get(), previous);
 		}
 	}
 	ReleaseDC(g_hWnd, window);
+}
+
+// The map between the missions, and then what the player goes on to. Without a map, straight on.
+static void showCampaignMap(std::optional<std::size_t> completed, std::function<void()> after)
+{
+	if (!completed || g_gameInfo->places.empty()) {
+		after();
+		return;
+	}
+	g_textToSpeechPlayer.stop();
+	loadWorldTexts(g_gameInfo->directory);
+	const auto& picture = g_gameInfo->map;
+	g_campaignMap.open(*g_gameInfo, picture.empty() ? nullptr : loadTextureFromFile(picture.string(), 0, 0), *completed);
+	g_afterCampaignMap = std::move(after);
+}
+
+static void leaveCampaignMap()
+{
+	if (g_campaignMap.press()) {
+		g_campaignMap.close();
+		std::exchange(g_afterCampaignMap, {})();
+		// Loading time is not play time, and this key is not for the game.
+		g_resetSimulationClock = true;
+		g_savePointEnterWasPressed = g_savePointEscapeWasPressed = true;
+	}
 }
 
 // Drops the game in progress.
@@ -3168,9 +3197,11 @@ static void answerTitle(TitleScreen::Action action)
 		}
 		break;
 	case TitleScreen::Action::NewGame:
-		if (startNewGame(g_title.difficulty())) {
-			g_title.close();
-		}
+		showCampaignMap(missionsBefore(*g_gameInfo, g_gameInfo->firstWorld), [] {
+			if (startNewGame(g_title.difficulty())) {
+				g_title.close();
+			}
+		});
 		break;
 	case TitleScreen::Action::Language:
 		chooseLanguage(language() == Language::Italian ? Language::English : Language::Italian);
@@ -3556,8 +3587,21 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			DispatchMessage(&msg);
 		}
 
-		if (g_bActive && g_title.isOpen()) {
-			drawTitle();
+		if (g_bActive && (g_campaignMap.isOpen() || g_title.isOpen())) {
+			if (g_campaignMap.isOpen()) {
+				const auto seconds = std::chrono::duration<double>(Clock::now() - lastFrameTick).count();
+				if (g_campaignMap.advance((std::min)(seconds, 0.1)) == CampaignMap::Event::Shot) {
+					playWeaponSound(g_gameInfo->mapShot.string());
+				}
+				lastFrameTick = Clock::now();
+				paintWindow([](HudCanvas& canvas, const HudRect& area) { g_campaignMap.draw(canvas, area); });
+				Sleep(5);
+				simulation.reset();
+				continue;
+			}
+			paintWindow([](HudCanvas& canvas, const HudRect& area) {
+				g_title.draw(canvas, area, { g_fullscreen, g_backgroundMusicEnabled, g_soundEffectsEnabled });
+			});
 			Sleep(15);
 			simulation.reset();
 			lastFrameTick = Clock::now();
@@ -4491,6 +4535,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_LBUTTONUP:
+		if (g_campaignMap.isOpen()) {
+			leaveCampaignMap();
+			return 0L;
+		}
 		if (g_title.isOpen()) {
 			answerTitle(g_title.click({ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) }));
 			return 0L;
@@ -4522,6 +4570,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		break;
 
 	case WM_KEYDOWN:
+		if (g_campaignMap.isOpen()) {
+			if ((HIWORD(lParam) & KF_REPEAT) == 0) {
+				if (wParam == VK_RETURN) leaveCampaignMap();
+				else if (wParam == VK_F5) ToggleFullscreen(hWnd);
+			}
+			return 0L;
+		}
 		if (g_title.isOpen()) {
 			pressTitleKey(wParam, (HIWORD(lParam) & KF_REPEAT) != 0);
 			return 0L;
@@ -4565,7 +4620,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return 0L;
 		}
 		if (g_missionSummary.awaitingNextWorld() && wParam == VK_RETURN) {
-			ContinueStory();
+			if (g_gameInfo) {
+				showCampaignMap(missionsBefore(*g_gameInfo, g_mission.plan().nextWorld), ContinueStory);
+			}
+			else {
+				ContinueStory();
+			}
 			return 0L;
 		}
 		if (wParam == VK_TAB) {
@@ -4586,7 +4646,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				return 0L;
 			}
 			if (wParam == 'N' && g_gameInfo) {
-				openTitle();
+				showCampaignMap(g_gameInfo->places.size(), openTitle);
 				return 0L;
 			}
 			if (wParam == 'N') {

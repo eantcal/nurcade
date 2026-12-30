@@ -18,6 +18,7 @@
 #include <string>
 
 class Game;
+class CampaignMap;
 class PauseMenu;
 class TitleScreen;
 
@@ -69,6 +70,7 @@ public:
     void show(const FrameBuffer& frame, Game& game, const VirtualClock& clock, const std::string& performance,
         const PauseMenu& pause);
     void showTitle(TitleScreen& title, bool music, bool effects);
+    void showMap(const CampaignMap& map);
     void showLoading(const std::string& name);
     void forgetImages(); // Call it before the images of a world are released.
 

@@ -122,6 +122,21 @@ With a `game.json`, the player becomes a game of its own: it opens on a title sc
 | `veteran` | x 1.4 | x 0.9 | x 1 |
 | `no-way-back` | x 1.8 | x 0.8 | x 0.8 |
 
+With a `map`, a map opens between the missions: a shot strikes the one just finished, and a line runs to the next.
+
+```json
+"map": {
+  "picture": "art/map.jpg",
+  "shot": "sounds/shot.wav",
+  "places": [
+    { "name": "Harbour", "world": "first.world.json", "at": [0.2, 0.7] },
+    { "name": "Station", "world": "second.world.json", "at": [0.6, 0.4], "route": [[0.4, 0.6]], "label": [0.6, 0.3] }
+  ]
+}
+```
+
+The places follow the order of the story, and their worlds are found by file name. Points go from 0 to 1 across the picture and down. `route` bends the line that arrives there and `label` moves the name, both optional like `picture` and `shot`.
+
 An enemy with `"fromDifficulty": "veteran"` appears only from that level up. Single worlds play as `commander`.
 
 ### The mission

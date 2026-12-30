@@ -56,6 +56,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Companion.cpp
     src/engine/Footing.cpp
     src/engine/Footsteps.cpp
+    src/engine/CampaignMap.cpp
     src/engine/GameInfo.cpp
     src/engine/GifWriter.cpp
     src/engine/Guide.cpp
@@ -110,6 +111,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/EventText.h
     src/engine/Footing.h
     src/engine/Footsteps.h
+    src/engine/CampaignMap.h
     src/engine/GameInfo.h
     src/engine/GifWriter.h
     src/engine/FrameBuffer.h
@@ -844,6 +846,7 @@ if(BUILD_TESTING)
     source_group("Tests" FILES
         tests/ActorSystemTests.cpp
         tests/ActorTacticsTests.cpp
+        tests/CampaignMapTests.cpp
         tests/TitleScreenTests.cpp
         tests/ColumnDepthBufferTests.cpp
         tests/FrameBufferTests.cpp

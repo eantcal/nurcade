@@ -277,6 +277,7 @@ Models placed in the level are different from sprites. They are part of the leve
 | [`PauseMenu`](../../src/engine/PauseMenu.h) | The panel of a paused game |
 | [`GameInfo`](../../src/engine/GameInfo.h) | Reads `game.json`, which turns the player into a finished game |
 | [`TitleScreen`](../../src/engine/TitleScreen.h) | The menu of a finished game: continue, new game, difficulty, options |
+| [`CampaignMap`](../../src/engine/CampaignMap.h) | The animated map between the missions of a finished game |
 | [`Difficulty`](../../src/engine/Difficulty.h) | The five levels and what each one changes |
 
 ### Enemies

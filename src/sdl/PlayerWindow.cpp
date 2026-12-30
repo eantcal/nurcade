@@ -6,6 +6,7 @@
 #include "Game.h"
 #include "MissionPanel.h"
 #include "PauseMenu.h"
+#include "CampaignMap.h"
 #include "TitleScreen.h"
 
 #include <algorithm>
@@ -182,6 +183,14 @@ void PlayerWindow::showTitle(TitleScreen& title, bool music, bool effects)
     SDL_RenderClear(m_renderer.get());
     title.draw(m_view->canvas(), gameArea(), { fullscreen(), music, effects });
     checkSdl(SDL_RenderPresent(m_renderer.get()), "Could not show the title screen");
+}
+
+void PlayerWindow::showMap(const CampaignMap& map)
+{
+    SDL_SetRenderDrawColor(m_renderer.get(), 0, 0, 0, 255);
+    SDL_RenderClear(m_renderer.get());
+    map.draw(m_view->canvas(), gameArea());
+    checkSdl(SDL_RenderPresent(m_renderer.get()), "Could not show the map");
 }
 
 void PlayerWindow::showLoading(const std::string& name)
