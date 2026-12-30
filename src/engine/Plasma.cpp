@@ -301,12 +301,12 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
     const auto at = [&](double share) { return along(from, step, share); };
     std::optional<Impact> impact;
 
-    if (!insideLevel(map, to) || map.blocksShot(flat(from), flat(to), to[1])) {
+    if (!insideLevel(map, to) || map.blocksShot(flat(from), flat(to), from[1], to[1])) {
         double free = 0.0, blocked = 1.0;
         for (int i = 0; i < 16; ++i) {
             const auto middle = (free + blocked) * 0.5;
             const auto point = at(middle);
-            (!insideLevel(map, point) || map.blocksShot(flat(from), flat(point), point[1]) ? blocked : free) = middle;
+            (!insideLevel(map, point) || map.blocksShot(flat(from), flat(point), from[1], point[1]) ? blocked : free) = middle;
         }
         impact = Impact{ .share = free };
         const auto point = at(blocked);

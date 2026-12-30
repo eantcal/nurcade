@@ -124,6 +124,7 @@ namespace nu::rcade {
 		bool present = false;
 		FootstepMaterial footstepMaterial = FootstepMaterial::Silent;
 		std::optional<Liquid> liquid; // Only on floors.
+		MapCell::TextureKey sideTextureKey = 0; // Where a floor is higher than the next one. 0 repeats the floor.
 	};
 
 	struct WallSegment {
@@ -141,6 +142,7 @@ namespace nu::rcade {
 	struct FloorRamp {
 		WallFace uphill = WallFace::East;
 		int32_t rise = 0;
+		int32_t steps = 0; // Drawn as a staircase. Who walks on it follows the slope.
 	};
 
 	struct BlockDefinition {

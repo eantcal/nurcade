@@ -2136,6 +2136,9 @@
                                                       SelectedItem="{Binding RampUphill}" Width="78" Margin="0,0,6,0" />
                                             <Label Content="Rise" Target="{Binding ElementName=RampRise}" />
                                             <TextBox x:Name="RampRise" Text="{Binding RampRise}" Width="64" VerticalContentAlignment="Center" />
+                                            <Label Content="Steps" Target="{Binding ElementName=RampSteps}" />
+                                            <TextBox x:Name="RampSteps" Text="{Binding RampSteps}" Width="40" VerticalContentAlignment="Center"
+                                                     ToolTip="Draws a staircase. 0 leaves the slope smooth, 64 is the most." />
                                         </WrapPanel>
                                     </StackPanel>
                                 </GroupBox>

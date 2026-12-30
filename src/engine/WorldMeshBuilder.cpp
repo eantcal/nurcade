@@ -10,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -99,6 +100,93 @@ std::array<float, 2> currentAtCorner(const WorldMap& map, int row, int column) n
     return cells ? std::array{ sum[0] / cells, sum[1] / cells } : sum;
 }
 
+// How far the steps of a cell go above and below its slope.
+double halfStep(const BlockDefinition* block) noexcept
+{
+    return block && block->ramp && block->ramp->steps > 0 ? 0.5 * block->ramp->rise / block->ramp->steps : 0.0;
+}
+
+// Steps along the slope of a ramp. Each one is as far above the slope at its front as it is below it at its back.
+void appendStairs(WorldMesh& mesh, const WorldMap& map, int row, int col, const CellBounds& bounds, const BlockDefinition& block)
+{
+    const auto& ramp = *block.ramp;
+    const auto [west, east, north, south] = bounds;
+    // Going up, from the left end of the first step.
+    struct Corner { float x, z; };
+    std::array<Corner, 4> corner{}; // Low left, low right, high right, high left.
+    std::array<std::array<int, 2>, 4> beside{}; // The row and the column beyond the low end, the right, the high end and the left.
+    switch (ramp.uphill) {
+    case WallFace::North:
+        corner = { { { west, south }, { east, south }, { east, north }, { west, north } } };
+        beside = { { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } } };
+        break;
+    case WallFace::East:
+        corner = { { { west, north }, { west, south }, { east, south }, { east, north } } };
+        beside = { { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } } };
+        break;
+    case WallFace::South:
+        corner = { { { east, north }, { west, north }, { west, south }, { east, south } } };
+        beside = { { { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, 1 } } };
+        break;
+    case WallFace::West:
+        corner = { { { east, south }, { east, north }, { west, north }, { west, south } } };
+        beside = { { { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 } } };
+        break;
+    }
+    const auto depth = static_cast<double>(map.getCellDy());
+    const auto sideTexture = block.floor.sideTextureKey ? block.floor.sideTextureKey : block.floor.textureKey;
+    const auto at = [&](int side, double along) -> Corner { // Side 0 is the left.
+        const auto& low = corner[side], &high = corner[3 - side];
+        return { static_cast<float>(std::lerp(low.x, high.x, along)), static_cast<float>(std::lerp(low.z, high.z, along)) };
+    };
+    // From the first corner to the second, left to right for who looks at it.
+    const auto upright = [&](Corner from, Corner to, std::array<double, 2> bottom, double top, float u0, float u1) {
+        if (bottom[0] >= top && bottom[1] >= top) return;
+        // By height, so that the courses of the stones go on from step to step.
+        const auto v = [&](double height) { return static_cast<float>(-height / depth); };
+        appendQuad(mesh, sideTexture, {{
+            { from.x, static_cast<float>(bottom[0]), from.z, u0, v(bottom[0]) }, { to.x, static_cast<float>(bottom[1]), to.z, u1, v(bottom[1]) },
+            { to.x, static_cast<float>(top), to.z, u1, v(top) }, { from.x, static_cast<float>(top), from.z, u0, v(top) },
+        }});
+    };
+    // The floor beyond a side, at the ends that touch these two corners.
+    const auto floorBeyond = [&](int side, Corner first, Corner second) -> std::array<double, 2> {
+        const auto r = row + beside[side][0], c = col + beside[side][1];
+        const auto heights = map.floorCornerHeights(r, c);
+        const auto height = [&](Corner point) {
+            const auto isEast = point.x == static_cast<float>(c + 1) * map.getCellDx();
+            const auto isSouth = point.z == static_cast<float>(r + 1) * map.getCellDy();
+            return heights[isEast ? (isSouth ? 2 : 3) : (isSouth ? 1 : 0)];
+        };
+        const auto drop = r >= 0 && c >= 0 && r < map.getRowCount() && c < map.getColCount() ? halfStep(map.blockAtCell(r, c)) : 0.0;
+        return { height(first) - drop, height(second) - drop };
+    };
+    const auto sameStairs = [&](int side) {
+        const auto r = row + beside[side][0], c = col + beside[side][1];
+        const auto* other = r >= 0 && c >= 0 && r < map.getRowCount() && c < map.getColCount() ? map.blockAtCell(r, c) : nullptr;
+        return other && other->ramp && other->ramp->uphill == ramp.uphill && other->ramp->rise == ramp.rise
+            && other->ramp->steps == ramp.steps && other->floor.height == block.floor.height;
+    };
+
+    const auto rise = static_cast<double>(ramp.rise) / ramp.steps;
+    const auto right = sameStairs(1) ? std::nullopt : std::optional{ floorBeyond(1, corner[1], corner[2]) };
+    const auto left = sameStairs(3) ? std::nullopt : std::optional{ floorBeyond(3, corner[0], corner[3]) };
+    for (int step = 0; step < ramp.steps; ++step) {
+        const auto front = static_cast<double>(step) / ramp.steps, back = static_cast<double>(step + 1) / ramp.steps;
+        const auto top = block.floor.height + rise * (step + 0.5);
+        const auto vertex = [&](Corner point) -> WorldMeshVertex {
+            return { point.x, static_cast<float>(top), point.z, (point.x - west) / (east - west), (point.z - north) / (south - north) };
+        };
+        appendQuad(mesh, block.floor.textureKey, {{ vertex(at(0, front)), vertex(at(1, front)), vertex(at(1, back)), vertex(at(0, back)) }});
+        upright(at(0, front), at(1, front), step ? std::array{ top - rise, top - rise } : floorBeyond(0, corner[0], corner[1]), top, 0, 1);
+        const auto f = static_cast<float>(front), b = static_cast<float>(back);
+        if (right) upright(at(1, front), at(1, back), { std::lerp((*right)[0], (*right)[1], front), std::lerp((*right)[0], (*right)[1], back) }, top, f, b);
+        if (left) upright(at(0, back), at(0, front), { std::lerp((*left)[0], (*left)[1], back), std::lerp((*left)[0], (*left)[1], front) }, top, 1 - b, 1 - f);
+    }
+    // Where the ground falls away behind the last step.
+    upright(corner[2], corner[3], floorBeyond(2, corner[2], corner[3]), block.floor.height + ramp.rise - 0.5 * rise, 0, 1);
+}
+
 void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
     const CellBounds& bounds, const BlockSurface& floor)
 {
@@ -121,7 +209,12 @@ void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
     constexpr std::array<int, 4> neighborCols{ -1, 0, 1, 0 };
     for (std::size_t edge = 0; edge < corners.size(); ++edge) {
         const auto next = (edge + 1) % corners.size();
-        const auto neighbor = map.floorCornerHeights(row + neighborRows[edge], col + neighborCols[edge]);
+        const auto r = row + neighborRows[edge], c = col + neighborCols[edge];
+        auto neighbor = map.floorCornerHeights(r, c);
+        if (r >= 0 && c >= 0 && r < map.getRowCount() && c < map.getColCount()) {
+            // Down to the lowest point of its steps.
+            for (auto& height : neighbor) height -= halfStep(map.blockAtCell(r, c));
+        }
         const auto lowerStart = neighbor[(edge + 3) % corners.size()];
         const auto lowerEnd = neighbor[(edge + 2) % corners.size()];
         const auto gapStart = heights[edge] - lowerStart;
@@ -132,7 +225,10 @@ void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
 
         const auto start = gapStart < 0 ? gapStart / (gapStart - gapEnd) : 0.0;
         const auto end = gapEnd < 0 ? gapStart / (gapStart - gapEnd) : 1.0;
+        // A low edge shows the whole image. A high wall repeats it at its natural size.
+        const bool high = std::max(gapStart, gapEnd) > map.getCellDy();
         const auto vertex = [&](double t, double from, double to, float v) -> WorldMeshVertex {
+            if (high) v = static_cast<float>(-std::lerp(from, to, t) / map.getCellDy());
             return {
                 static_cast<float>(std::lerp(corners[edge].x, corners[next].x, t)),
                 static_cast<float>(std::lerp(from, to, t)),
@@ -140,7 +236,7 @@ void appendTerrainFloor(WorldMesh& mesh, const WorldMap& map, int row, int col,
                 static_cast<float>(t), v,
             };
         };
-        appendQuad(mesh, floor.textureKey, {{
+        appendQuad(mesh, floor.sideTextureKey ? floor.sideTextureKey : floor.textureKey, {{
             vertex(start, lowerStart, lowerEnd, 1), vertex(end, lowerStart, lowerEnd, 1),
             vertex(end, heights[edge], heights[next], 0), vertex(start, heights[edge], heights[next], 0),
         }});
@@ -401,7 +497,10 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
             };
 
             const auto floorSurface = mesh.surfaces.size();
-            if (map.hasRampTerrain()) {
+            if (block->floor.present && halfStep(block) > 0) {
+                appendStairs(mesh, map, row, column, bounds, *block);
+            }
+            else if (map.hasRampTerrain()) {
                 appendTerrainFloor(mesh, map, row, column, bounds, block->floor);
             }
             else {
@@ -427,9 +526,21 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
                     wallFace = WorldMeshWallFace{ row, column, index, WallFace::North, false, door.enabled };
                 }
                 const auto footprint = wallBounds(bounds, span);
+                const auto firstVertex = mesh.vertices.size();
                 appendWallSpan(mesh, footprint, span, wallFace, blockHeight);
                 appendWallUnderside(mesh, footprint, *block, span);
                 appendBoundedWallTop(mesh, footprint, *block, span);
+                if (map.hasRampTerrain() && span.footprint && span.kind == WallSpanKind::Solid && blockHeight > cellDepth) {
+                    // On a raised floor the image keeps its natural size, in line with the stones below.
+                    for (auto i = firstVertex; i + 3 < mesh.vertices.size(); i += 4) {
+                        const bool flat = mesh.vertices[i].y == mesh.vertices[i + 2].y;
+                        for (auto k = i; k < i + 4; ++k) {
+                            auto& vertex = mesh.vertices[k];
+                            if (flat) vertex.u = (vertex.x - bounds.west) / cellWidth;
+                            vertex.v = flat ? (vertex.z - bounds.north) / cellDepth : -vertex.y / cellDepth;
+                        }
+                    }
+                }
             }
         }
     }

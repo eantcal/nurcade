@@ -253,6 +253,7 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(HasRamp));
             OnPropertyChanged(nameof(RampUphill));
             OnPropertyChanged(nameof(RampRise));
+            OnPropertyChanged(nameof(RampSteps));
             NotifyBlockChanged();
         }
     }
@@ -279,6 +280,19 @@ public sealed class BlockPaletteEntryViewModel : INotifyPropertyChanged
         {
             if (m_block.Ramp is { } ramp && value is int rise && rise != ramp.Rise) {
                 ramp.Rise = rise;
+                OnPropertyChanged();
+                NotifyBlockChanged();
+            }
+        }
+    }
+
+    public int? RampSteps
+    {
+        get => m_block.Ramp?.Steps;
+        set
+        {
+            if (m_block.Ramp is { } ramp && value is >= 0 and <= 64 && value != ramp.Steps) {
+                ramp.Steps = value.Value;
                 OnPropertyChanged();
                 NotifyBlockChanged();
             }

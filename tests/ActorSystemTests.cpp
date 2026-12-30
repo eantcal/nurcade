@@ -902,6 +902,10 @@ TEST(ActorSystemTests, RampsCanBeLeftEverywhereAndClimbedWhereTheyAreLow)
     EXPECT_TRUE(blocked({ 240, 100 }, { 240, 160 }));
     EXPECT_FALSE(blocked({ 240, 160 }, { 240, 100 }));
     EXPECT_FALSE(blocked({ 576, 100 }, { 576, 160 })) << "A low step.";
+    // A route leaves some margin: 12 units are fine for the player and too many for the plan.
+    EXPECT_FALSE(blocked({ 176, 100 }, { 176, 160 }));
+    EXPECT_TRUE(map.blocksMovement({ 176, 100 }, { 176, 160 }, 16, WorldMap::DoorPolicy::PlanRoute));
+    EXPECT_FALSE(map.blocksMovement({ 100, 192 }, { 320, 192 }, 16, WorldMap::DoorPolicy::PlanRoute));
 
     // The eyes do not jump down with the feet.
     Player player(320, 125, 60, 320, 200, 0, 0.5);

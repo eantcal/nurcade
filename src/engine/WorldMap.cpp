@@ -150,6 +150,31 @@ namespace {
 		return cell;
 	}
 
+	// The part of the way that crosses the bounds, from 0 to 1. The whole way when it only touches them.
+	std::pair<double, double> crossing(const CellBounds& bounds, Point2d from, Point2d to, double radius) noexcept
+	{
+		double first = 0.0, last = 1.0;
+		for (const auto& [start, end, low, high] : { std::array{ from.first, to.first, bounds.west - radius, bounds.east + radius },
+			std::array{ from.second, to.second, bounds.north - radius, bounds.south + radius } }) {
+			const auto length = end - start;
+			if (std::abs(length) < 1e-9) continue;
+			const auto a = (low - start) / length, b = (high - start) / length;
+			first = std::max(first, std::min(a, b));
+			last = std::min(last, std::max(a, b));
+		}
+		return first <= last ? std::pair{ first, last } : std::pair{ 0.0, 1.0 };
+	}
+
+	// Whether a path with these heights meets something between a bottom and a top.
+	template <typename Heights>
+	bool meets(const Heights& heights, const CellBounds& bounds, Point2d from, Point2d to, double radius,
+		double bottom, double top) noexcept
+	{
+		const auto [first, last] = crossing(bounds, from, to, radius);
+		const auto a = std::lerp(heights.from, heights.to, first), b = std::lerp(heights.from, heights.to, last);
+		return std::max(a, b) + heights.thickness > bottom && std::min(a, b) < top;
+	}
+
 	bool isOpening(const nu::rcade::BlockDefinition& block, const nu::rcade::WallSpan& wall) noexcept
 	{
 		return wall.kind == nu::rcade::WallSpanKind::Transparent && (block.door.enabled || !wall.collision);
@@ -390,6 +415,15 @@ bool WorldMap::setMapInfo(const Cell* array, uint32_t rows, uint32_t cols)
 
 bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) const noexcept
 {
+	if (!m_hasRampTerrain) {
+		return segmentBlocksPath(from, to, radius, nullptr);
+	}
+	const auto heights = bodyHeights(from);
+	return segmentBlocksPath(from, to, radius, &heights);
+}
+
+bool WorldMap::segmentBlocksPath(Point2d from, Point2d to, double radius, const PathHeights* heights) const noexcept
+{
 	if (m_solidSegmentBlockCount == 0 || !m_hasBlockIds || getRowCount() == 0 || getColCount() == 0) {
 		return false;
 	}
@@ -409,8 +443,12 @@ bool WorldMap::solidWallSegmentBlocks(Point2d from, Point2d to, double radius) c
 			};
 			for (const auto& segment : block->wallSegments) {
 				// Like the other walls, one that starts above the actors, such as the one over a door, is not in the way.
-				if (segment.collision && segment.bottom < static_cast<int32_t>(getCellDy())
-					&& wallBlocksPath(from, to, toWorld(segment.from), toWorld(segment.to), radius)) {
+				const auto start = toWorld(segment.from), end = toWorld(segment.to);
+				if (segment.collision && (heights || segment.bottom < static_cast<int32_t>(getCellDy()))
+					&& wallBlocksPath(from, to, start, end, radius)
+					&& (!heights || meets(*heights, { std::min(start.first, end.first), std::max(start.first, end.first),
+						std::min(start.second, end.second), std::max(start.second, end.second) }, from, to, radius,
+						segment.bottom, segment.top))) {
 					return true;
 				}
 			}
@@ -500,7 +538,7 @@ std::array<double, 4> WorldMap::floorCornerHeights(int row, int column) const no
 		floorHeight(block, 1, 1), floorHeight(block, 1, 0) };
 }
 
-bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept
+bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius, bool planning) const noexcept
 {
 	if ((!m_hasRampTerrain && m_modelWalkways.empty()) || getRowCount() == 0 || getColCount() == 0) {
 		return false;
@@ -512,17 +550,19 @@ bool WorldMap::terrainStepBlocksMovement(Point2d from, Point2d to, double radius
 	const auto highest = std::min(width, depth) / 8.0;
 	// Both are the heights at the two ends of the edge, on either side of it.
 	// Positions are across the edge and along it, the latter as a fraction.
-	const auto tooHigh = [highest](std::array<double, 2> before, std::array<double, 2> after,
+	const auto tooHigh = [highest, planning](std::array<double, 2> before, std::array<double, 2> after,
 		double edge, double fromAcross, double toAcross, double fromAlong, double toAlong) {
 		const auto& mine = fromAcross < edge ? before : after;
 		const auto& other = fromAcross < edge ? after : before;
+		// A route enters the side of a slope only where that is easy, not where a small detour would end against it.
+		const auto limit = planning && other[0] - mine[0] != other[1] - mine[1] ? highest * 0.4 : highest;
 		const auto climb = [&](double along) {
 			return std::lerp(other[0] - mine[0], other[1] - mine[1], std::clamp(along, 0.0, 1.0));
 		};
 		if ((fromAcross < edge) != (toAcross < edge)) {
-			return climb(std::lerp(fromAlong, toAlong, (edge - fromAcross) / (toAcross - fromAcross))) > highest;
+			return climb(std::lerp(fromAlong, toAlong, (edge - fromAcross) / (toAcross - fromAcross))) > limit;
 		}
-		return std::max(climb(fromAlong), climb(toAlong)) > highest;
+		return std::max(climb(fromAlong), climb(toAlong)) > limit;
 	};
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
@@ -613,7 +653,80 @@ std::optional<WorldMap::Point2d> WorldMap::stepTowardsOpening(Point2d from, Poin
 	return {};
 }
 
-bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept
+WorldMap::PathHeights WorldMap::bodyHeights(Point2d from) const noexcept
+{
+	// What is lower than a step does not stop the feet, and the head is well below a storey.
+	const auto feet = groundHeightAt(from.first, from.second) + getCellDy() / 8.0;
+	return { feet, feet, getCellDy() * 0.6 };
+}
+
+WorldMap::PathHeights WorldMap::sightHeights(Point2d from, Point2d to) const noexcept
+{
+	return { groundHeightAt(from.first, from.second) + getCellDy() * 0.5, groundHeightAt(to.first, to.second) + getCellDy() * 0.5 };
+}
+
+bool WorldMap::terrainBlocksPath(Point2d from, Point2d to, const PathHeights& heights) const noexcept
+{
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, 0.0);
+	// A shot that grazes the ground leaves its mark there instead of stopping in the air.
+	const auto margin = getCellDy() / 16.0;
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto bounds = cellBounds(*this, row, col);
+			const bool inside = from.first >= bounds.west && from.first <= bounds.east
+				&& from.second >= bounds.north && from.second <= bounds.south;
+			if (!inside && !bounds.blocksPath(from, to, 0.0)) continue;
+			const auto* block = blockAtCell(row, col);
+			const auto [first, last] = crossing(bounds, from, to, 0.0);
+			for (const auto share : { first, last }) {
+				const auto u = std::clamp((std::lerp(from.first, to.first, share) - bounds.west) / getCellDx(), 0.0, 1.0);
+				const auto v = std::clamp((std::lerp(from.second, to.second, share) - bounds.north) / getCellDy(), 0.0, 1.0);
+				if (floorHeight(block, u, v) > std::lerp(heights.from, heights.to, share) + margin) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool WorldMap::raisedPathBlocked(Point2d from, Point2d to, const PathHeights& heights, bool includeCollidingGlass) const noexcept
+{
+	if (!insideWorld(*this, from) || !insideWorld(*this, to) || segmentBlocksPath(from, to, 0.0, &heights)
+		|| terrainBlocksPath(from, to, heights)) {
+		return true;
+	}
+	const auto originRow = static_cast<int>(from.second / getCellDy());
+	const auto originCol = static_cast<int>(from.first / getCellDx());
+	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, 0.0);
+	for (int row = firstRow; row <= lastRow; ++row) {
+		for (int col = firstCol; col <= lastCol; ++col) {
+			const auto* block = blockAtCell(row, col);
+			const auto bounds = cellBounds(*this, row, col);
+			if (!block) {
+				if (isSolidCellHit(row, col, m_map[row][col]) && bounds.blocksPath(from, to, 0.0)) return true;
+				continue;
+			}
+			const bool door = block->door.enabled;
+			if (door && (!block->door.blocksWhenClosed || isDoorOpenAt(row, col))) {
+				if (frameBlocks(row, col, from, to, 0.0)) return true;
+				continue;
+			}
+			const bool broken = isGlassBroken(row, col);
+			for (const auto& wall : block->walls) {
+				const bool stops = door || wall.kind == nu::rcade::WallSpanKind::Solid || (includeCollidingGlass && wall.collision);
+				if (!stops || (wall.glass && broken) || (row == originRow && col == originCol && !wall.footprint)) continue;
+				const auto panel = wallBounds(bounds, wall);
+				if (panel.blocksPath(from, to, 0.0) && meets(heights, panel, from, to, 0.0, wall.bottom, wall.top)) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius, const PathHeights* heights) const noexcept
 {
 	const auto* block = blockAtCell(row, column);
 	const auto bounds = cellBounds(*this, row, column);
@@ -622,14 +735,19 @@ bool WorldMap::cellBlocksMovement(int row, int column, Point2d from, Point2d to,
 	}
 	const bool door = block->door.enabled;
 	if (door ? !block->door.blocksWhenClosed || isDoorOpenAt(row, column) : !block->hasAnyCollidingSpan) {
-		return frameBlocks(row, column, from, to, radius);
+		// A wall above the first storey only counts where the floors are raised.
+		if (door || !heights || frameBlocks(row, column, from, to, radius)) {
+			return frameBlocks(row, column, from, to, radius);
+		}
 	}
-	if (!block->hasBoundedWalls) {
+	if (!block->hasBoundedWalls && !heights) {
 		return bounds.blocksPath(from, to, radius);
 	}
 	return std::any_of(block->walls.begin(), block->walls.end(), [&](const auto& wall) {
-		return (door || (wall.collision && wall.bottom < static_cast<int32_t>(getCellDy())))
-			&& wallBounds(bounds, wall).blocksPath(from, to, radius);
+		const auto panel = wallBounds(bounds, wall);
+		return (door || (wall.collision && (heights || wall.bottom < static_cast<int32_t>(getCellDy()))))
+			&& panel.blocksPath(from, to, radius)
+			&& (!heights || door || meets(*heights, panel, from, to, radius, wall.bottom, wall.top));
 	});
 }
 
@@ -671,23 +789,26 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 		};
 		auto minimum = pointAt(model.mesh->indices.front());
 		auto maximum = minimum;
-		double top = 0.0;
+		double top = 0.0, bottom = std::numeric_limits<double>::max();
 		for (const auto index : model.mesh->indices) {
 			const auto [x, y] = pointAt(index);
 			minimum.first = std::min(minimum.first, x);
 			minimum.second = std::min(minimum.second, y);
 			maximum.first = std::max(maximum.first, x);
 			maximum.second = std::max(maximum.second, y);
-			top = std::max(top, static_cast<double>(model.mesh->vertices[index].position[1]) * model.height);
+			const auto height = static_cast<double>(model.mesh->vertices[index].position[1]) * model.height;
+			top = std::max(top, height);
+			bottom = std::min(bottom, height);
 		}
-		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw), top + model.elevation });
+		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw), top + model.elevation,
+			modelBaseHeight(model) + bottom, top - bottom });
 	}
 	m_models = std::move(models);
 	m_solidModelBounds = std::move(solidBounds);
 	m_modelWalkways = std::move(walkways);
 }
 
-bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop) const noexcept
+bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop, const PathHeights* heights) const noexcept
 {
 	for (const auto& column : m_columns) {
 		const Point2d center{ column.x, column.y };
@@ -713,7 +834,8 @@ bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, dou
 			return { x * model.cosine + y * model.sine, -x * model.sine + y * model.cosine };
 		};
 		const CellBounds bounds{ model.minimum.first, model.maximum.first, model.minimum.second, model.maximum.second };
-		if (modelBoundsBlockPath(bounds, local(from), local(to), radius)) {
+		if (modelBoundsBlockPath(bounds, local(from), local(to), radius)
+			&& (!heights || meets(*heights, bounds, local(from), local(to), radius, model.bottom, model.bottom + model.height))) {
 			return true;
 		}
 	}
@@ -725,6 +847,8 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolic
 	if (!insideWorld(*this, from) || !insideWorld(*this, to, radius)) {
 		return true;
 	}
+	const auto body = m_hasRampTerrain ? bodyHeights(from) : PathHeights{};
+	const auto* heights = m_hasRampTerrain ? &body : nullptr;
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, radius);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
@@ -737,14 +861,14 @@ bool WorldMap::blocksMovement(Point2d from, Point2d to, double radius, DoorPolic
 						|| doorKeyringContains(m_doorKeyring, block->door.requiredKey))) continue;
 				}
 			}
-			if (cellBlocksMovement(row, col, from, to, radius)) {
+			if (cellBlocksMovement(row, col, from, to, radius, heights)) {
 				return true;
 			}
 		}
 	}
-	return solidWallSegmentBlocks(from, to, radius)
-		|| objectBlocksMovement(from, to, radius)
-		|| terrainStepBlocksMovement(from, to, radius);
+	return segmentBlocksPath(from, to, radius, heights)
+		|| objectBlocksMovement(from, to, radius, 0.0, heights)
+		|| terrainStepBlocksMovement(from, to, radius, policy == DoorPolicy::PlanRoute || policy == DoorPolicy::GuidePlan);
 }
 
 double WorldMap::actorSoundGain(Point2d listener, Point2d source, ActorSound kind) const noexcept
@@ -763,12 +887,25 @@ bool WorldMap::blocksAttack(Point2d from, Point2d to) const noexcept
 {
 	// A solid pane can be see-through. Include the same physical scenery as movement,
 	// except furniture lower than the eyes: shots pass over a desk.
+	if (m_hasRampTerrain) {
+		const auto heights = sightHeights(from, to);
+		return raisedPathBlocked(from, to, heights, true) || objectBlocksMovement(from, to, 0.0, 0.0, &heights);
+	}
 	return blocksDirectPath(from, to, true) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
 }
 
 bool WorldMap::blocksShot(Point2d from, Point2d to, double height) const noexcept
 {
-	return blocksDirectPath(from, to, true, height) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
+	return blocksShot(from, to, height, height);
+}
+
+bool WorldMap::blocksShot(Point2d from, Point2d to, double fromHeight, double toHeight) const noexcept
+{
+	if (m_hasRampTerrain) {
+		const PathHeights heights{ fromHeight, toHeight };
+		return raisedPathBlocked(from, to, heights, true) || objectBlocksMovement(from, to, 0.0, 0.0, &heights);
+	}
+	return blocksDirectPath(from, to, true, toHeight) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
 }
 
 std::optional<WorldMap::Pane> WorldMap::paneOf(int row, int column) const noexcept
@@ -832,6 +969,9 @@ bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
 
 bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass, std::optional<double> height) const noexcept
 {
+	if (m_hasRampTerrain) {
+		return raisedPathBlocked(from, to, height ? PathHeights{ *height, *height } : sightHeights(from, to), includeCollidingGlass);
+	}
 	if (!insideWorld(*this, from) || !insideWorld(*this, to) || solidWallSegmentBlocks(from, to)) {
 		return true;
 	}

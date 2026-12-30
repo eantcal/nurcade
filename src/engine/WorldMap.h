@@ -359,6 +359,8 @@ public:
 	bool blocksAttack(Point2d from, Point2d to) const noexcept;
 	// The same for a shot whose height is known: a window stops it with its glass or with the wall around it.
 	bool blocksShot(Point2d from, Point2d to, double height) const noexcept;
+	// Between two heights. On a level with raised floors the shot can pass over a wall, or hit the ground of a terrace.
+	bool blocksShot(Point2d from, Point2d to, double fromHeight, double toHeight) const noexcept;
 
 	// Broken panes are open to shots and to the eye, but nobody walks through them.
 	struct Pane {
@@ -588,11 +590,22 @@ public:
 private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
 	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass, std::optional<double> height = {}) const noexcept;
+
+	// On a level with raised floors, what a path meets also depends on its height: a line between two heights,
+	// or the body of a mover, which is as thick as this.
+	struct PathHeights {
+		double from = 0.0, to = 0.0, thickness = 0.0;
+	};
+	PathHeights bodyHeights(Point2d from) const noexcept;
+	PathHeights sightHeights(Point2d from, Point2d to) const noexcept;
+	bool raisedPathBlocked(Point2d from, Point2d to, const PathHeights& heights, bool includeCollidingGlass) const noexcept;
+	bool terrainBlocksPath(Point2d from, Point2d to, const PathHeights& heights) const noexcept;
+	bool segmentBlocksPath(Point2d from, Point2d to, double radius, const PathHeights* heights) const noexcept;
 	std::optional<Pane> paneOf(int row, int column) const noexcept;
 	bool frameBlocks(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
-	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
-	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
-	bool objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop = 0.0) const noexcept;
+	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius, const PathHeights* heights = nullptr) const noexcept;
+	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius, bool planning = false) const noexcept;
+	bool objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop = 0.0, const PathHeights* heights = nullptr) const noexcept;
 
 	struct ModelCollisionBounds {
 		Point2d origin;
@@ -601,6 +614,8 @@ private:
 		double cosine;
 		double sine;
 		double top; // Above the floor.
+		double bottom; // Of the object, from the bottom of the level.
+		double height;
 	};
 
 	struct ModelWalkwayPlacement {

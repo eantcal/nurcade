@@ -394,6 +394,16 @@ neighboring floor to the low end, then set the floor at the high end to the
 base height plus the rise. The player can cross edges where the floor heights
 match. For a wider ramp, place the same block in parallel cells.
 
+Set **Steps** to draw the ramp as a staircase. A step of about 18 cm looks right,
+which is 36 units in the demo, where a cell is 2.6 m. The player and the enemies
+climb it as they climb a slope.
+
+On a level with ramps or stairs, heights count for everything: a wall or a raised
+floor hides and protects what is behind it, and people on a rampart can shoot over
+its parapet. In the world file, `"sideTexture"` of a `floor` gives another image to
+its sides, for a rampart paved on top and built of blocks. Each place still has one
+floor only, so nobody can walk both over a bridge and under it.
+
 Save the ramp world as version 3 and play it with `--renderer=opengl`. **File →
 Export world as version 2** lists each ramp it removes. The exported cell keeps
 its floor texture and low-edge height as a flat floor.

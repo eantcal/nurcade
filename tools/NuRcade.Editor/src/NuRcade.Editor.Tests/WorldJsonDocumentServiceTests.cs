@@ -644,6 +644,8 @@ public sealed class WorldJsonDocumentServiceTests
             block.HasRamp = true;
             block.RampUphill = "north";
             block.RampRise = 32;
+            block.RampSteps = 4;
+            block.RampSteps = 65;
             CollectionAssert.AreEqual(
                 new[] { "Block 00 (): ramp removed. Its floor will be flat at the low end height." },
                 editor.DescribeWorldVersion2Omissions().ToArray());
@@ -657,6 +659,7 @@ public sealed class WorldJsonDocumentServiceTests
             Assert.AreEqual(3, modern.Document!.Version);
             Assert.AreEqual("north", modern.Document.Blocks["00"].Ramp!.Uphill);
             Assert.AreEqual(32, modern.Document.Blocks["00"].Ramp!.Rise);
+            Assert.AreEqual(4, modern.Document.Blocks["00"].Ramp!.Steps);
             Assert.AreEqual(2, legacy.Document!.Version);
             Assert.IsNull(legacy.Document.Blocks["00"].Ramp);
             Assert.AreEqual("01", legacy.Document.Blocks["00"].Floor!.Texture);

@@ -6833,6 +6833,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             clone.Floor = new WorldSurface {
                 Texture = block.Floor.Texture,
                 Height = block.Floor.Height,
+                SideTexture = block.Floor.SideTexture,
                 FootstepMaterial = block.Floor.FootstepMaterial,
                 Liquid = block.Floor.Liquid
             };

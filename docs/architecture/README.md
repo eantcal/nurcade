@@ -93,7 +93,7 @@ A block has a floor, a ceiling and a list of wall spans. A span is a piece of wa
 | Element | World version | Drawn by |
 |---|---|---|
 | Blocks, wall spans, doors, flat sprites | 2 and 3 | Both renderers |
-| Ramps, diagonal walls, thin walls, columns | 3 | OpenGL |
+| Ramps, stairs, diagonal walls, thin walls, columns | 3 | OpenGL |
 | Placed glTF models and their lights | 3 | OpenGL |
 | 360° panorama with sun, wall finishes | 3 | OpenGL |
 

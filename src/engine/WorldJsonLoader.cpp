@@ -1335,6 +1335,14 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 				}
 				block.floor.footstepMaterial = *material;
 			}
+			if (floor->contains("sideTexture")) {
+				BlockId side = 0;
+				if (!tryParseHexByte(readString(*floor, "sideTexture", {}), side) || !isMappedOpaqueTexture(side)) {
+					result.errors.push_back("Block '" + entry.key() + "' floor sideTexture must name an opaque texture.");
+					continue;
+				}
+				block.floor.sideTextureKey = side;
+			}
 			if (const auto field = floor->find("liquid"); field != floor->end() && !field->is_null()) {
 				nu::rcade::Liquid liquid;
 				liquid.flowEast = static_cast<float>(readDouble(*field, "flowEast", 0.0));
@@ -1356,11 +1364,12 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			if (version != 3 || !node->is_object()
 				|| !tryParseWallFace(readString(*node, "uphill", {}), ramp.uphill)
 				|| !readWorldHeight(*node, "rise", ramp.rise) || ramp.rise <= 0
+				|| (node->contains("steps") && !readWorldHeight(*node, "steps", ramp.steps)) || ramp.steps < 0 || ramp.steps > 64
 				|| !block.floor.present || !isMappedOpaqueTexture(block.floor.textureKey)
 				|| (floor->contains("height") && !readWorldHeight(*floor, "height", baseHeight))
 				|| baseHeight > (std::numeric_limits<int32_t>::max)() - ramp.rise) {
 				result.errors.push_back("Block '" + entry.key()
-					+ "' ramp requires world version 3, a textured floor, a cardinal uphill direction and a valid positive rise.");
+					+ "' ramp requires world version 3, a textured floor, a cardinal uphill direction, a valid positive rise and up to 64 steps.");
 			}
 			else {
 				block.ramp = ramp;

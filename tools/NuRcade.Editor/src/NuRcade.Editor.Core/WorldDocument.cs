@@ -363,6 +363,10 @@ public sealed record WorldRamp
     public required string Uphill { get; set; }
     public required int Rise { get; set; }
 
+    // Drawn as a staircase when it is not 0.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Steps { get; set; }
+
     public double HeightOffset(double x, double y) => Uphill?.ToLowerInvariant() switch {
         "north" => Rise * (1 - y),
         "east" => Rise * x,
@@ -445,6 +449,11 @@ public sealed class WorldSurface
     public static IReadOnlyList<string> FootstepMaterials { get; } = ["auto", "stone", "tile", "metal", "wood", "silent"];
     public string Texture { get; set; } = string.Empty;
     public int Height { get; set; }
+
+    /// <summary>What shows where the floor is higher than the next one. Empty repeats the floor.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SideTexture { get; set; }
+
     public string? FootstepMaterial { get; set; }
     /// <summary>Water, or worse, that runs over the floor.</summary>
     public WorldLiquid? Liquid { get; set; }

@@ -305,6 +305,109 @@ TEST(WorldMeshBuilderTests, WalksThroughRotatedModelOpeningAndFollowsItsRamp)
     EXPECT_TRUE(map.blocksMovement({ 96, 96 }, { 64, 96 }, 8));
 }
 
+TEST(WorldMeshBuilderTests, DrawsStairsInsideTheirSlopeAndClosesTheirSides)
+{
+    // Up to the east: two cells of stairs side by side, then a landing. The rest is the ground.
+    const auto world = [](int steps) {
+        return R"({
+            "format": "nurcade.world", "version": 3,
+            "grid": {"columns": 4, "rows": 4, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+            "textures": {"01": {"file": "ground.png"}, "02": {"file": "stairs.png"}, "03": {"file": "landing.png"}},
+            "blocks": {
+                "00": {"floor": {"texture": "01", "height": 0}},
+                "01": {"floor": {"texture": "02", "height": 0}, "ramp": {"uphill": "east", "rise": 128, "steps": )"
+            + std::to_string(steps) + R"(}},
+                "02": {"floor": {"texture": "03", "height": 128}}
+            },
+            "cells": [["00","00","00","00"], ["00","01","02","00"], ["00","01","02","00"], ["00","00","00","00"]]
+        })";
+    };
+    WorldMap map;
+    ASSERT_FALSE(WorldJsonLoader{}.loadFromString(world(65), map).success);
+    ASSERT_FALSE(WorldJsonLoader{}.loadFromString(world(-1), map).success);
+    const auto loaded = WorldJsonLoader{}.loadFromString(world(4), map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    const auto mesh = WorldMeshBuilder{}.build(map);
+
+    int treads = 0, risers = 0, sides = 0;
+    float lowest = 1000, highest = -1000, landingBottom = 1000;
+    for (const auto& quad : mesh.surfaces) {
+        std::array<WorldMeshVertex, 4> corner;
+        constexpr std::array<std::size_t, 4> order{ 0, 1, 2, 5 };
+        for (std::size_t i = 0; i < corner.size(); ++i) corner[i] = mesh.vertices[mesh.indices[quad.firstIndex + order[i]]];
+        if (quad.textureKey == 0x03) {
+            if (corner[0].x == 256 && corner[1].x == 256) landingBottom = std::min(corner[0].y, corner[1].y);
+        }
+        if (quad.textureKey != 0x02) continue;
+        const bool flat = corner[0].y == corner[2].y, across = corner[0].x == corner[1].x;
+        ++(flat ? treads : across ? risers : sides);
+        for (const auto& vertex : corner) {
+            lowest = std::min(lowest, vertex.y);
+            highest = std::max(highest, vertex.y);
+            if (flat) {
+                EXPECT_LE(std::abs(vertex.y - (vertex.x - 128)), 16) << "Half a step from the slope, at most.";
+            }
+        }
+        // The front of every quad looks up, west or away from the stairs.
+        const auto ax = corner[1].x - corner[0].x, ay = corner[1].y - corner[0].y, az = corner[1].z - corner[0].z;
+        const auto bx = corner[2].x - corner[0].x, by = corner[2].y - corner[0].y, bz = corner[2].z - corner[0].z;
+        const auto nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        if (flat) {
+            EXPECT_GT(ny, 0);
+        } else if (across) {
+            EXPECT_LT(nx, 0);
+        } else {
+            EXPECT_GT(nz * (corner[0].z - 256), 0);
+        }
+    }
+    EXPECT_EQ(8, treads);
+    EXPECT_EQ(8, risers);
+    EXPECT_EQ(8, sides) << "Nothing between the two cells of the stairs.";
+    EXPECT_EQ(0, lowest);
+    EXPECT_EQ(112, highest);
+    EXPECT_EQ(112, landingBottom) << "The landing closes the last half step.";
+
+    // They are climbed like a slope.
+    EXPECT_FALSE(map.blocksMovement({ 64, 192 }, { 320, 192 }, 16));
+    EXPECT_FALSE(map.blocksMovement({ 320, 192 }, { 64, 192 }, 16));
+    EXPECT_DOUBLE_EQ(64, map.groundHeightAt(192, 192));
+}
+
+TEST(WorldMeshBuilderTests, RaisedFloorsHideAndProtectWhatIsBehindThem)
+{
+    // A rampart one storey high with a parapet along its east side. The ramp only makes the level a raised one.
+    constexpr auto world = R"({
+        "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 7, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "ground.png"}, "02": {"file": "wall.png"}},
+        "blocks": {
+            "00": {"floor": {"texture": "01", "height": 0}},
+            "01": {"floor": {"texture": "01", "height": 0}, "ramp": {"uphill": "east", "rise": 128}},
+            "02": {"floor": {"texture": "01", "height": 128, "sideTexture": "02"}},
+            "03": {"floor": {"texture": "01", "height": 128}, "walls": [{"texture": "02", "bottom": 128, "top": 160,
+                "collision": true, "footprint": {"minX": 0.9, "minZ": 0, "maxX": 1, "maxZ": 1}}]}
+        },
+        "cells": [["00","00","00","02","03","00","00"], ["00","00","01","02","03","00","00"], ["00","00","00","02","03","00","00"]]
+    })";
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(world, map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_NE(nullptr, findQuad(WorldMeshBuilder{}.build(map), 0x02)) << "The side of the rampart has its own image.";
+    const WorldMap::Point2d west{ 64, 64 }, top{ 448, 64 }, edge{ 600, 64 }, east{ 800, 64 };
+
+    EXPECT_TRUE(map.blocksAttack(west, east)) << "Through the rampart.";
+    EXPECT_TRUE(map.blocksLineOfSight(west, east));
+    EXPECT_TRUE(map.blocksAttack(top, { 660, 64 })) << "The foot of the wall is hidden from the middle of it.";
+    EXPECT_FALSE(map.blocksAttack(edge, east)) << "From the edge, over the parapet.";
+    EXPECT_FALSE(map.blocksAttack(east, edge));
+    EXPECT_TRUE(map.blocksShot(edge, east, 150, 100)) << "Into the parapet.";
+    EXPECT_FALSE(map.blocksShot(edge, east, 190, 180)) << "Above it.";
+    EXPECT_TRUE(map.blocksMovement({ 580, 64 }, { 660, 64 }, 16)) << "Nobody falls over the parapet.";
+    EXPECT_FALSE(map.blocksMovement({ 440, 64 }, { 560, 64 }, 16));
+    EXPECT_FALSE(map.blocksMovement({ 700, 64 }, { 860, 64 }, 16));
+    EXPECT_FALSE(map.blocksMovement({ 440, 64 }, { 330, 64 }, 16)) << "The other side has no parapet.";
+}
+
 TEST(WorldMeshBuilderTests, ResolvesFootstepMaterialFromFloorTextureAndOverrides)
 {
     std::string world = R"({
