@@ -450,7 +450,8 @@ public static class LegacyWorldConverter
                 Footprint = wall.Footprint,
                 Bottom = wall.Bottom,
                 Top = wall.Top,
-                Collision = wall.Collision
+                Collision = wall.Collision,
+                Glass = wall.Glass
             });
         }
 

@@ -1127,6 +1127,9 @@ renderTranspWall(
 						);
 					}
 
+					if (MapCell::isTransparentTexture(wallKey)) {
+						continue; // The glass is broken.
+					}
 					transpShadingStretchBtl(
 						ray,
 						((camera.getSlope() + camera.getYProjRes()) >> 1) - ceilingProj,

@@ -35,6 +35,7 @@ constexpr double kNoiseTacticalRadiusCells = 9.0; // Beyond it a shot does not d
 constexpr double kActorHitShare = 0.22;
 constexpr double kPropHitShare = 0.28;
 constexpr double kPlasmaRangeCells = 24.0; // Enough to cross any level.
+constexpr double kBulletRangeCells = 45.0; // How far a bullet still leaves a hole.
 constexpr double kPlasmaBodyCells = 0.18; // How near a shot must pass to burn the player.
 
 double averageCellSize(const WorldMap& map) noexcept
@@ -294,7 +295,23 @@ void Combat::clear()
     props.clear();
     m_portals.clear();
     plasma.clear();
+    m_map = nullptr;
     m_sounds.reset();
+}
+
+void Combat::enterLevel(WorldMap& map, const std::string& layer)
+{
+    m_map = &map;
+    m_layer = layer;
+    ledger.visitedLayers.insert(layer);
+    for (const auto& key : ledger.brokenGlass) {
+        if (key.starts_with(layer + ":")) {
+            char* end = nullptr;
+            const auto row = std::strtol(key.c_str() + layer.size() + 1, &end, 10);
+            const auto column = *end == ':' ? std::strtol(end + 1, nullptr, 10) : -1;
+            map.breakGlass(static_cast<int>(row), static_cast<int>(column));
+        }
+    }
 }
 
 std::optional<std::size_t> Combat::spawn(
@@ -523,14 +540,139 @@ bool Combat::firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon)
         launchPlayerPlasma(scene, weapon);
         return false;
     }
-    const auto [actor, prop] = aimedTarget(scene, weapon.rangeCells() * averageCellSize(scene.map), weapon.aiming());
+    const auto cell = averageCellSize(scene.map);
+    const auto [actor, prop] = aimedTarget(scene, weapon.rangeCells() * cell, weapon.aiming());
     if (prop) {
         damageProp(scene, *prop, weapon.damage());
     }
     else if (actor) {
         hitActor(scene, *actor, weapon.damage());
     }
+    else {
+        const double x = scene.player.getX(), y = scene.player.getY();
+        const Plasma::Point eye{ x, scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * scene.player.getCenterProj(), y };
+        const bool blade = weapon.rangeCells() < 2.0;
+        const auto spread = weapon.pellets() > 1 ? 0.045 : weapon.aiming() ? 0.0 : 0.016;
+        for (int i = 0; i < weapon.pellets(); ++i) {
+            const auto heading = cameraRadians(scene.player) + random(-spread, spread);
+            markShot(scene, eye, { std::cos(heading), viewClimb(scene.player, scene.map) + random(-spread, spread), std::sin(heading) },
+                blade ? weapon.rangeCells() * cell : kBulletRangeCells * cell, !blade);
+        }
+    }
     return prop || actor;
+}
+
+double Combat::random(double low, double high)
+{
+    return std::uniform_real_distribution<double>(low, high)(m_random);
+}
+
+void Combat::markShot(const ActorScene& scene, Plasma::Point from, Plasma::Point direction, double range, bool bullet)
+{
+    const auto cell = averageCellSize(scene.map);
+    const auto length = std::hypot(direction[0], direction[1], direction[2]);
+    const auto stride = (std::min)(range, cell * 0.5);
+    if (length <= 0.0 || stride <= 0.0) {
+        return;
+    }
+    for (auto& axis : direction) {
+        axis /= length;
+    }
+    const auto ahead = [&](double distance) {
+        return Plasma::Point{ from[0] + direction[0] * distance, from[1] + direction[1] * distance, from[2] + direction[2] * distance };
+    };
+    for (double travelled = 0.0; travelled < range; travelled += stride) {
+        auto impact = plasma.trace(scene.map, from, ahead(stride), Plasma::kBulletRadiusCells);
+        if (!impact) {
+            from = ahead(stride);
+            continue;
+        }
+        const auto at = ahead(stride * impact->share);
+        if (impact->glass && hitGlass(scene, *impact, at, direction)) {
+            continue; // On through the opening.
+        }
+        if (bullet && impact->mark && !impact->glass) {
+            impact->mark->stain = Plasma::Stain::Bullet;
+            const auto& normal = impact->mark->normal;
+            plasma.smoke.push_back({ { at[0] + normal[0] * cell * 0.03, at[1] + normal[1] * cell * 0.03, at[2] + normal[2] * cell * 0.03 }, 0.0, 0.4 });
+            plasma.burn(std::move(*impact->mark));
+        }
+        return;
+    }
+}
+
+bool Combat::hitGlass(const ActorScene& scene, const Plasma::Impact& impact, const Plasma::Point& at, const Plasma::Point& direction)
+{
+    const auto [row, column] = *impact.glass;
+    const auto pane = scene.map.glassAt({ impact.mark->at[0], impact.mark->at[2] }, impact.mark->at[1]);
+    const bool shatters = pane && m_map == &scene.map && m_map->breakGlass(row, column);
+    // From in front of the wall, which is thicker than the glass and would silence it.
+    Sprite place;
+    place.x = at[0] + impact.mark->normal[0] * averageCellSize(scene.map) * 0.2;
+    place.y = at[2] + impact.mark->normal[2] * averageCellSize(scene.map) * 0.2;
+    if (const auto volume = static_cast<int>(std::lround(90.0 * m_sounds.gain(scene, place, ActorSounds::Kind::Shot))); volume > 0) {
+        m_sounds.play(shatters ? glassBreakSound : glassCrackSound, volume);
+    }
+    if (!shatters) {
+        const auto near = std::any_of(plasma.marks.begin(), plasma.marks.end(), [&](const Plasma::Mark& mark) {
+            return mark.stain == Plasma::Stain::Crack
+                && std::hypot(mark.at[0] - at[0], mark.at[1] - at[1], mark.at[2] - at[2]) < mark.radius * 0.25;
+        });
+        if (auto crack = plasma.trace(scene.map, { at[0] - direction[0] * 8.0, at[1] - direction[1] * 8.0, at[2] - direction[2] * 8.0 },
+                { at[0] + direction[0] * 8.0, at[1] + direction[1] * 8.0, at[2] + direction[2] * 8.0 }, Plasma::kCrackRadiusCells);
+            crack && crack->glass && !near) {
+            crack->mark->stain = Plasma::Stain::Crack;
+            plasma.burn(std::move(*crack->mark));
+        }
+        return false;
+    }
+    ledger.brokenGlass.insert(m_layer + ":" + std::to_string(row) + ":" + std::to_string(column));
+    const auto cell = averageCellSize(scene.map);
+    constexpr int pieces = 34;
+    for (int i = 0; i < pieces; ++i) {
+        // Most of them follow the shot. The rest drop on this side.
+        const auto push = cell * (i % 4 ? random(0.2, 1.3) : random(-0.7, -0.1));
+        plasma.shards.push_back({ { random(pane->west, pane->east), random(pane->bottom, pane->top), random(pane->north, pane->south) },
+            { direction[0] * push + cell * random(-0.25, 0.25), cell * random(-0.3, 0.7), direction[2] * push + cell * random(-0.25, 0.25) },
+            cell * random(0.02, 0.07), random(0.0, 2.0 * kPi), random(-9.0, 9.0), random(0.0, 2.0) });
+    }
+    if (plasma.shards.size() > Plasma::kMaxShards) {
+        plasma.shards.erase(plasma.shards.begin(), plasma.shards.end() - Plasma::kMaxShards);
+    }
+    return true;
+}
+
+void Combat::blacken(const ActorScene& scene, const Plasma::Point& at, double radiusCells)
+{
+    const auto cell = averageCellSize(scene.map);
+    const auto size = std::clamp(radiusCells * 0.3, 0.22, 0.6);
+    const auto look = [&](const Plasma::Point& direction, double cells) {
+        const Plasma::Point to{ at[0] + direction[0] * cells * cell, at[1] + direction[1] * cells * cell, at[2] + direction[2] * cells * cell };
+        auto impact = plasma.trace(scene.map, at, to, size);
+        if (!impact || !impact->mark) {
+            return;
+        }
+        if (impact->glass) {
+            hitGlass(scene, *impact, impact->mark->at, direction);
+            return;
+        }
+        auto& mark = *impact->mark;
+        const bool covered = std::any_of(plasma.marks.begin(), plasma.marks.end(), [&](const Plasma::Mark& other) {
+            return other.stain == Plasma::Stain::Soot
+                && std::hypot(other.at[0] - mark.at[0], other.at[1] - mark.at[1], other.at[2] - mark.at[2]) < cell * size * 0.8;
+        });
+        if (!covered) {
+            mark.stain = Plasma::Stain::Soot;
+            plasma.burn(std::move(mark));
+        }
+    };
+    look({ 0.0, -1.0, 0.0 }, 0.8);
+    look({ 0.0, 1.0, 0.0 }, 0.8);
+    constexpr int directions = 12;
+    for (int i = 0; i < directions; ++i) {
+        const auto angle = 2.0 * kPi * i / directions;
+        look({ std::cos(angle), 0.0, std::sin(angle) }, (std::max)(0.7, radiusCells * 0.6));
+    }
 }
 
 void Combat::hitActor(const ActorScene& scene, SpriteActor& actor, double damage)
@@ -801,10 +943,13 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
             // From just in front of the wall, or the wall itself would silence it.
             place.x += impact->mark->normal[0] * 4.0;
             place.y += impact->mark->normal[2] * 4.0;
-            if (bolt.missile()) {
-                impact->mark->age = 30.0; // Soot without the green embers.
+            const auto speed = std::hypot(bolt.velocity[0], bolt.velocity[1], bolt.velocity[2]);
+            if (impact->glass) {
+                hitGlass(scene, *impact, at, { bolt.velocity[0] / speed, bolt.velocity[1] / speed, bolt.velocity[2] / speed });
             }
-            plasma.burn(std::move(*impact->mark));
+            else if (!bolt.missile()) {
+                plasma.burn(std::move(*impact->mark));
+            }
         }
         if (bolt.missile()) {
             blasts.push_back({ { place.x, at[1], place.y }, damage, bolt.blastCells, shooter });
@@ -830,6 +975,7 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
     std::erase_if(plasma.bolts, [](const Plasma::Bolt& bolt) { return bolt.remaining <= 0.0; });
     for (const auto& blast : blasts) {
         plasma.burst(blast.at, blast.radiusCells * cell);
+        blacken(scene, blast.at, blast.radiusCells);
         Sprite place;
         place.x = blast.at[0];
         place.y = blast.at[2];
@@ -1088,6 +1234,7 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
     m_sounds.play(!info.damageEffectSound.empty() ? info.damageEffectSound
         : info.explodes() ? std::string(kExplosionSound) : std::string());
     if (info.explodes()) {
+        blacken(scene, { x, scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * 0.35, y }, info.explosionRadiusCells);
         damageAround(scene, info, x, y);
     }
 }
@@ -1185,6 +1332,15 @@ void Combat::shootAtPlayer(const ActorScene& scene, SpriteActor& shooter, const 
     }
     else {
         m_player.takeDamage(damage);
+        if (++m_enemyShots % 2) {
+            return;
+        }
+        // Not every bullet hits: some end on the walls behind the player.
+        const auto muzzle = scene.map.groundHeightAt(shooterSprite.x, shooterSprite.y) + shooterSprite.verticalOffset + shooterSprite.scale * 0.6;
+        const auto aside = cellSize * random(0.2, 0.55) * (random(-1.0, 1.0) < 0.0 ? -1.0 : 1.0) / (std::max)(1.0, std::hypot(dx, dy));
+        const auto height = scene.map.groundHeightAt(playerX, playerY) + scene.map.getCellDy() * random(0.25, 0.75);
+        markShot(scene, { shooterSprite.x, muzzle, shooterSprite.y },
+            { dx - dy * aside, height - muzzle, dy + dx * aside }, kBulletRangeCells * cellSize);
     }
 }
 

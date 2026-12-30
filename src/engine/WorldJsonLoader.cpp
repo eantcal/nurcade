@@ -724,6 +724,8 @@ namespace {
 			span.collision = readBool(node, "collision", true);
 		}
 
+		span.glass = readBool(node, "glass", false);
+
 		const auto kindText = readString(node, "kind", std::string("solid"));
 		std::string lower;
 		lower.reserve(kindText.size());

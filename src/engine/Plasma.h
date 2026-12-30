@@ -14,7 +14,7 @@ class Player;
 class WorldMap;
 struct WorldModelMesh;
 
-// Shots that take time to arrive, and the burns they leave where they hit the level.
+// Shots that take time to arrive, and the marks that all the weapons leave on the level.
 // Points are x, height and y in world units, as in the renderer.
 class Plasma {
 public:
@@ -36,8 +36,11 @@ public:
         bool missile() const noexcept { return blastCells > 0.0; }
     };
 
+    enum class Stain { Plasma, Bullet, Soot, Crack };
+
     // A rectangle on a surface. The four reaches are shorter where the surface ends.
     struct Mark {
+        Stain stain = Stain::Plasma;
         Point at{};
         Point normal{};
         Point side{};
@@ -56,33 +59,52 @@ public:
         double seconds() const noexcept { return blast > 0.0 ? kBlastSeconds : kBurstSeconds; }
     };
 
-    // Smoke behind a missile.
+    // Smoke behind a missile, or dust where a bullet hits.
     struct Puff {
         Point at{};
         double age = 0.0;
+        double size = 1.0;
+    };
+
+    // A piece of a broken window. It falls, and lies on the floor for a while.
+    struct Shard {
+        Point at{};
+        Point velocity{}; // World units per second.
+        double size = 0.0;
+        double angle = 0.0;
+        double spin = 0.0; // Radians per second.
+        double age = 0.0;
+        bool lying = false;
     };
 
     struct Impact {
         double share = 1.0; // How far along the step.
         bool outside = false; // The shot leaves the level.
         std::optional<Mark> mark;
+        std::optional<std::pair<int, int>> glass; // Row and column of the pane it hits.
     };
 
-    static constexpr std::size_t kMaxMarks = 64;
+    static constexpr std::size_t kMaxMarks = 160; // The oldest go first.
+    static constexpr std::size_t kMaxShards = 160;
+    static constexpr double kShardSeconds = 9.0;
     static constexpr double kMarkRadiusCells = 0.15;
+    static constexpr double kBulletRadiusCells = 0.032;
+    static constexpr double kCrackRadiusCells = 0.17;
 
     std::vector<Bolt> bolts;
     std::vector<Mark> marks;
     std::vector<Burst> bursts;
     std::vector<Puff> smoke;
+    std::vector<Shard> shards;
 
     void clear();
 
-    // Cools the burns, ends the bursts and forgets the burns of a door that opens.
+    // Cools the burns, ends the bursts and forgets the marks of doors that open and of broken glass.
     void advance(const WorldMap& map, double deltaSeconds);
 
     // The first wall, floor, ceiling or piece of furniture on the way.
-    std::optional<Impact> trace(const WorldMap& map, const Point& from, const Point& to);
+    std::optional<Impact> trace(const WorldMap& map, const Point& from, const Point& to,
+        double markRadiusCells = kMarkRadiusCells);
 
     void burst(const Point& at, double blast = 0.0) { bursts.push_back({ at, 0.0, blast }); }
     void burn(Mark mark);

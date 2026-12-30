@@ -1178,6 +1178,18 @@ public sealed class BlockWallSpanViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool Glass
+    {
+        get => m_span.Glass;
+        set
+        {
+            if (m_span.Glass != value) {
+                m_span.Glass = value;
+                NotifyChanged();
+            }
+        }
+    }
+
     public string Display =>
         $"[{m_span.Kind}] {m_span.Texture}  {m_span.Bottom}..{m_span.Top}"
         + (m_span.Passable ? " passable" : " blocking");

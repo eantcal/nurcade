@@ -50,6 +50,10 @@ public:
     void setProjectileSpeed(double cellsPerSecond) noexcept { m_projectileSpeed = cellsPerSecond > 0.0 ? cellsPerSecond : 0.0; }
     double projectileSpeedCells() const noexcept { return m_projectileSpeed; }
 
+    // How many bullets leave at each shot. More than one spread out. It changes the marks, not the damage.
+    void setPellets(int value) noexcept { m_pellets = value > 1 ? value : 1; }
+    int pellets() const noexcept { return m_pellets; }
+
     void setFireSoundPath(std::string path);
     const std::string& fireSoundPath() const noexcept;
 
@@ -149,6 +153,7 @@ private:
     double m_rangeCells = 8.0;
     double m_projectileSpeed = 0.0;
     std::string m_fireSoundPath;
+    int m_pellets = 1;
     std::string m_hitSoundPath;
     bool m_silent = false;
     bool m_usesAmmo = false;

@@ -6,6 +6,7 @@
   "screenHeightFraction": 0.34,
   "damage": 45,
   "rangeCells": 7.5,
+  "pellets": 9,
   "anchor": {
     "x": 0.5,
     "y": 1

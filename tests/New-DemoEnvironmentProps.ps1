@@ -253,6 +253,18 @@ foreach ($spriteSet in $enemies.spriteModels.Keys) {
         $world.spriteModels[$spriteSet].rig = Get-Content -LiteralPath $rigPath -Raw | ConvertFrom-Json -AsHashtable
     }
 }
+function Get-DemoCries($Directory, $Event, $Count, $Volume) {
+    return , @(1..$Count | ForEach-Object { @{ file = "effects/enemies/$Directory/$Event-$_.wav"; volume = $Volume } })
+}
+
+# Shots break the windows. The bars of the prison have no glass.
+function Set-DemoGlass($World) {
+    $panes = @($World.textures.Keys | Where-Object { $World.textures[$_].file -match '(facility-window|roof-glass|office-glass)\.png$' })
+    foreach ($wall in $World.blocks.Values.walls) {
+        if ($wall -and $wall.kind -eq 'transparent' -and $wall.texture -in $panes) { $wall.glass = $true }
+    }
+}
+
 # The feet touch the ground at the start and in the middle of the 24-frame walking cycle.
 foreach ($monster in @(
     @{ spriteSet = 'sheet_brute'; directory = 'brute'; attack = 'attack'; attackVolume = 80; stepVolume = 78 },
@@ -266,9 +278,11 @@ foreach ($monster in @(
         @{ frame = 0; file = "$sounds/step-1.ogg"; volume = $monster.stepVolume },
         @{ frame = 12; file = "$sounds/step-2.ogg"; volume = $monster.stepVolume }
     )
+    # People get hurt with a voice of their own. The brutes growl.
+    $human = $monster.spriteSet -eq 'soldier'
     $model.sounds = @{
-        hurt = @(1..2 | ForEach-Object { @{ file = "$sounds/hurt-$_.ogg"; volume = 85 } })
-        death = @(, @{ file = "$sounds/death.ogg"; volume = 100 })
+        hurt = $human ? (Get-DemoCries 'soldier' 'hurt' 3 90) : @(1..2 | ForEach-Object { @{ file = "$sounds/hurt-$_.ogg"; volume = 85 } })
+        death = $human ? (Get-DemoCries 'soldier' 'death' 2 100) : @(, @{ file = "$sounds/death.ogg"; volume = 100 })
         voice = @(1..7 | ForEach-Object { @{ file = "$sounds/line-$_.ogg"; volume = 100 } })
         alert = @(1..3 | ForEach-Object { @{ file = "$sounds/alert-$_.ogg"; volume = 100 } })
     }
@@ -287,16 +301,16 @@ $argine.walkSounds = @(
     @{ frame = 20; file = 'effects/enemies/argine07/step-2.wav'; volume = 62 }
 )
 $argine.sounds = @{
-    hurt = $world.spriteModels.soldier.sounds.hurt
-    death = $world.spriteModels.soldier.sounds.death
+    hurt = Get-DemoCries 'argine07' 'hurt' 3 90
+    death = Get-DemoCries 'argine07' 'death' 2 100
     attack = @(, @{ file = 'effects/enemies/argine07/rifle.wav'; volume = 75 })
 }
 $world.spriteSets += 'sprites/argine07/argine07.sprite.json'
 $rifleman = $world.spriteModels.rifleman
 $rifleman.walkSounds = $world.spriteModels.soldier.walkSounds
 $rifleman.sounds = @{
-    hurt = $world.spriteModels.soldier.sounds.hurt
-    death = $world.spriteModels.soldier.sounds.death
+    hurt = Get-DemoCries 'rifleman' 'hurt' 3 90
+    death = Get-DemoCries 'rifleman' 'death' 2 100
 }
 $world.spriteSets += 'sprites/rifleman/rifleman.sprite.json'
 
@@ -311,6 +325,7 @@ $world.spriteModels.cyborg_guard = @{
         @{ frame = 18; file = 'effects/enemies/cyborg/step-2.ogg'; volume = 72 }
     )
     debris = 'cyborg_guard_debris'
+    sounds = @{ hurt = Get-DemoCries 'cyborg' 'hurt' 3 90 }
 }
 # The guard breaks into pieces of its own model.
 $shards = Get-Content -LiteralPath (Join-Path $fixtures 'cyborg-debris-models.json') -Raw | ConvertFrom-Json -AsHashtable
@@ -321,7 +336,7 @@ foreach ($name in $shards.assets.Keys) {
 }
 $world.spriteModels.cyborg_guard_debris = $shards.spriteModels.cyborg_guard_debris
 $world.spriteModels.cyborg_guard_debris.sounds = @{
-    death = @(, @{ file = 'effects/enemies/cyborg/shatter.wav'; volume = 100 })
+    death = Get-DemoCries 'cyborg' 'death' 2 100
 }
 $world.spriteSets += 'sprites/cyborg_guard/cyborg_guard.sprite.json'
 if ($LandingIntro) {
@@ -756,6 +771,7 @@ if ($LandingIntro) {
     . (Join-Path $PSScriptRoot 'Add-DemoStory.ps1')
     $buildings = Add-DemoStory -World $world -TextureKeys $textureKeys -Fixtures $fixtures -PropsDirectory $textureDirectory.FullName
     foreach ($file in $buildings.Keys) {
+        Set-DemoGlass $buildings[$file]
         $buildings[$file] | ConvertTo-Json -Depth 100 -Compress |
             Set-Content -LiteralPath (Join-Path $OutputDirectory $file) -Encoding utf8NoBOM
     }
@@ -763,5 +779,6 @@ if ($LandingIntro) {
     Remove-Item -LiteralPath $worldPath
     return $buildings.Keys | ForEach-Object { Join-Path $OutputDirectory $_ }
 }
+Set-DemoGlass $world
 $world | ConvertTo-Json -Depth 100 -Compress | Set-Content -LiteralPath $worldPath -Encoding utf8NoBOM
 $worldPath

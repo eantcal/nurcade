@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -306,6 +307,108 @@ TEST_F(CombatTests, PlasmaLeavesABurnOnTheWallItHits)
     EXPECT_EQ(combat.plasma.marks.size(), Plasma::kMaxMarks);
     combat.clear();
     EXPECT_TRUE(combat.plasma.marks.empty());
+}
+
+// A window four cells ahead of the player.
+class WindowTests : public CombatTests {
+protected:
+    void build(int sill)
+    {
+        nu::rcade::BlockDefinition window;
+        const nu::rcade::WallFootprint wall{ 0.45f, 0.0f, 0.55f, 1.0f };
+        window.walls = { { 1, 0, sill, nu::rcade::WallSpanKind::Solid, true }, { 1, kLintel, kCellInt, nu::rcade::WallSpanKind::Solid, true },
+            { 2, sill, kLintel, nu::rcade::WallSpanKind::Transparent, true } };
+        for (auto& span : window.walls) span.footprint = wall;
+        window.walls.back().footprint = nu::rcade::WallFootprint{ 0.497f, 0.0f, 0.503f, 1.0f };
+        window.walls.back().glass = true;
+        std::vector<Cell> cells(3 * 12, 0);
+        for (const int row : { 0, 1, 2 }) cells[row * 12 + 11] = 1;
+        ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+        map.setBlockDefinition(7, window);
+        map.setBlockId(1, 5, 7);
+        combat.enterLevel(map, "level");
+        player.faceDegrees(0);
+        rifle.setDamage(10.0);
+        rifle.setRangeCells(9.0);
+    }
+
+    static constexpr int kCellInt = static_cast<int>(kCell);
+    static constexpr int kLintel = static_cast<int>(0.78 * kCell);
+    static constexpr WorldMap::Point2d kIn{ 1.5 * kCell, 1.5 * kCell };
+    static constexpr WorldMap::Point2d kOut{ 8.5 * kCell, 1.5 * kCell };
+    ViewWeapon rifle;
+};
+
+TEST_F(WindowTests, AShotBreaksTheGlassAndTheNextOnesGoThrough)
+{
+    build(static_cast<int>(0.28 * kCell));
+    auto target = enemy("target", 8.5);
+    target.speedCellsPerSecond = 0.0;
+    spawn(target);
+    const auto intact = map;
+    EXPECT_TRUE(map.blocksAttack(kIn, kOut));
+    EXPECT_FALSE(combat.firePlayerWeapon({ player, map, sprites }, rifle));
+    EXPECT_TRUE(map.isGlassBroken(1, 5));
+    EXPECT_EQ(played.back(), Combat::glassBreakSound);
+    EXPECT_FALSE(combat.plasma.shards.empty());
+    EXPECT_FALSE(map.blocksAttack(kIn, kOut));
+    EXPECT_FALSE(map.blocksLineOfSight(kIn, kOut));
+    EXPECT_TRUE(map.blocksMovement(kIn, kOut, 0.1 * kCell)) << "The sill still stops whoever walks.";
+    ASSERT_EQ(combat.plasma.marks.size(), 1U) << "The bullet went on to the wall behind.";
+    EXPECT_EQ(combat.plasma.marks.front().stain, Plasma::Stain::Bullet);
+    EXPECT_TRUE(combat.firePlayerWeapon({ player, map, sprites }, rifle));
+
+    for (int i = 0; i < 40; ++i) combat.plasma.advance(map, 0.05);
+    EXPECT_TRUE(std::ranges::all_of(combat.plasma.shards, &Plasma::Shard::lying));
+    for (int i = 0; i < 200; ++i) combat.plasma.advance(map, 0.05);
+    EXPECT_TRUE(combat.plasma.shards.empty());
+
+    // The window is still broken for whoever comes back.
+    combat.clear();
+    map = intact;
+    combat.enterLevel(map, "another");
+    EXPECT_FALSE(map.isGlassBroken(1, 5));
+    combat.enterLevel(map, "level");
+    EXPECT_TRUE(map.isGlassBroken(1, 5));
+}
+
+TEST_F(WindowTests, GlassWithoutASillOnlyCracks)
+{
+    build(3);
+    combat.firePlayerWeapon({ player, map, sprites }, rifle);
+    EXPECT_FALSE(map.isGlassBroken(1, 5));
+    EXPECT_TRUE(map.blocksAttack(kIn, kOut));
+    EXPECT_EQ(played, std::vector<std::string>{ Combat::glassCrackSound });
+    ASSERT_EQ(combat.plasma.marks.size(), 1U);
+    EXPECT_EQ(combat.plasma.marks.front().stain, Plasma::Stain::Crack);
+}
+
+TEST_F(CombatTests, BulletsAndExplosionsMarkTheWalls)
+{
+    std::vector<Cell> cells(3 * 12, 0);
+    for (const int row : { 0, 1, 2 }) cells[row * 12 + 7] = 1;
+    ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+    player.faceDegrees(0);
+    ViewWeapon shotgun;
+    shotgun.setDamage(45.0);
+    shotgun.setRangeCells(3.0);
+    shotgun.setPellets(9);
+    combat.firePlayerWeapon({ player, map, sprites }, shotgun);
+    EXPECT_EQ(combat.plasma.marks.size(), 9U) << "Farther than the weapon hurts.";
+    for (const auto& mark : combat.plasma.marks) EXPECT_EQ(mark.stain, Plasma::Stain::Bullet);
+
+    combat.plasma.clear();
+    ViewWeapon knife;
+    knife.setDamage(30.0);
+    knife.setRangeCells(1.25);
+    player.setPos({ 6.2 * kCell, 1.5 * kCell });
+    combat.firePlayerWeapon({ player, map, sprites }, knife);
+    EXPECT_TRUE(combat.plasma.marks.empty());
+
+    spawn(barrel("barrel", 6.5));
+    combat.damageProp({ player, map, sprites }, combat.props.back(), 100.0);
+    const auto soot = std::ranges::count(combat.plasma.marks, Plasma::Stain::Soot, &Plasma::Mark::stain);
+    EXPECT_GE(soot, 2) << "On the floor and on the wall.";
 }
 
 TEST_F(CombatTests, ABurnNearACornerStopsAtItsEdge)

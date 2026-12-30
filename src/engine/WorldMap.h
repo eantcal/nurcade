@@ -357,6 +357,21 @@ public:
 	std::optional<Point2d> stepTowardsOpening(Point2d from, Point2d to, double radius) const noexcept;
 	bool blocksLineOfSight(Point2d from, Point2d to) const noexcept;
 	bool blocksAttack(Point2d from, Point2d to) const noexcept;
+	// The same for a shot whose height is known: a window stops it with its glass or with the wall around it.
+	bool blocksShot(Point2d from, Point2d to, double height) const noexcept;
+
+	// Broken panes are open to shots and to the eye, but nobody walks through them.
+	struct Pane {
+		int row;
+		int column;
+		double west, east, north, south, bottom, top; // World units.
+	};
+	// The glass at a point of the level, unless it is broken.
+	std::optional<Pane> glassAt(Point2d point, double height) const noexcept;
+	// False when the glass can only crack, or is broken already.
+	bool breakGlass(int row, int column);
+	bool isGlassBroken(int row, int column) const noexcept;
+	const std::vector<Pane>& brokenGlass() const noexcept { return m_brokenGlass; }
 	enum class ActorSound { Local, Speech, Shot };
 	double actorSoundGain(Point2d listener, Point2d source, ActorSound kind = ActorSound::Local) const noexcept;
 
@@ -572,7 +587,8 @@ public:
 
 private:
 	bool setMapInfo(const Cell* array, uint32_t rows, uint32_t cols);
-	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept;
+	bool blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass, std::optional<double> height = {}) const noexcept;
+	std::optional<Pane> paneOf(int row, int column) const noexcept;
 	bool frameBlocks(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool cellBlocksMovement(int row, int column, Point2d from, Point2d to, double radius) const noexcept;
 	bool terrainStepBlocksMovement(Point2d from, Point2d to, double radius) const noexcept;
@@ -639,6 +655,7 @@ private:
 	std::vector<std::vector<nu::rcade::BlockId>> m_blockIds;
 	std::vector<std::vector<DoorRuntimeState>> m_doorStates;
 	std::vector<std::string> m_doorKeyring;
+	std::vector<Pane> m_brokenGlass;
 	bool m_hasBlockIds = false;
 	bool m_hasRampTerrain = false;
 	std::vector<WorldColumn> m_columns;

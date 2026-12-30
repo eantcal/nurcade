@@ -482,4 +482,9 @@ public sealed class WorldWallSpan
         get => !Collision;
         set => Collision = !value;
     }
+
+    /// <summary>Shots crack it. A transparent pane above a sill falls to pieces.</summary>
+    [JsonPropertyOrder(52)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Glass { get; set; }
 }

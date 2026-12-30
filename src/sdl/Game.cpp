@@ -114,7 +114,7 @@ void Game::load(const std::string& layer, const std::optional<SceneLoader::Playe
 {
     m_sounds.reset();
     m_scene = m_assets.load(layer, start, m_combat, m_arsenal);
-    m_combat.ledger.visitedLayers.insert(layer);
+    m_combat.enterLevel(*m_scene.map, layer);
     m_scene.map->setDoorKeyring(m_kit.keys);
     m_guide.enterLevel(m_scene.guideSprite);
     m_companion.enterLevel(m_scene.sprites, m_scene.companionSprite);

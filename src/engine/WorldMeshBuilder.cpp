@@ -423,7 +423,7 @@ WorldMesh WorldMeshBuilder::build(const WorldMap& map) const
             for (std::size_t index = 0; index < block->walls.size(); ++index) {
                 const auto& span = block->walls[index];
                 std::optional<WorldMeshWallFace> wallFace;
-                if (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty()) {
+                if (hasDoorMaterials || !span.baseAnimations.empty() || !span.overlayAnimations.empty() || span.glass) {
                     wallFace = WorldMeshWallFace{ row, column, index, WallFace::North, false, door.enabled };
                 }
                 const auto footprint = wallBounds(bounds, span);

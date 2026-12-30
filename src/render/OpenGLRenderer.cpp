@@ -1117,6 +1117,73 @@ vec4 plasmaColor() {
     return vec4(soil * soot + embers * step(away, 1.0), soot * smoothstep(1.0, 0.9, away));
 }
 
+float hash(float n) { return fract(sin(n * 12.9898 + plasma.z * 3.17) * 43758.5453); }
+
+// What bullets and explosions leave, and what is left of a window. Multiplied by the opacity like the plasma.
+vec4 damageColor() {
+    vec2 p = texcoord;
+    float away = length(p);
+    float angle = atan(p.y, p.x);
+    if (plasma.x < 10.5) {
+        float ragged = valueNoise(vec3(cos(angle) * 2.6, sin(angle) * 2.6, plasma.z)) - 0.5;
+        float hole = smoothstep(0.36, 0.22, away + ragged * 0.16);
+        float chip = smoothstep(0.80, 0.62, away + ragged * 0.75);
+        float dust = smoothstep(1.0, 0.45, away) * 0.30;
+        float edge = chip * (1.0 - hole) * smoothstep(-0.3, 0.7, dot(normalize(p + 1.0e-4), vec2(0.4, -0.9)));
+        float cover = max(max(hole * 0.96, chip * 0.58), dust);
+        return vec4(vec3(0.17, 0.16, 0.15) * edge * 0.55 + vec3(0.02) * chip, cover);
+    }
+    if (plasma.x < 11.5) {
+        float grain = valueNoise(vec3(p * 3.2, plasma.z)) * 0.6 + valueNoise(vec3(p * 9.0, plasma.z)) * 0.4;
+        float rays = valueNoise(vec3(cos(angle) * 7.0, sin(angle) * 7.0, plasma.z + 5.0));
+        float shape = away * (0.80 + 0.45 * rays) + (grain - 0.5) * 0.35;
+        float soot = smoothstep(0.92, 0.10, shape) * 0.88 * smoothstep(1.0, 0.86, max(abs(p.x), abs(p.y)));
+        float heat = exp(-plasma.y * 0.9) * smoothstep(0.62, 0.80, grain) * smoothstep(0.55, 0.1, away);
+        return vec4(vec3(0.020, 0.018, 0.016) * soot + vec3(1.0, 0.34, 0.06) * heat, soot);
+    }
+    if (plasma.x < 12.5) {
+        float lines = 0.0;
+        for (int i = 0; i < 11; ++i) {
+            float n = float(i);
+            float way = (n + hash(n)) * 6.28318 / 11.0 + sin(away * 9.0 + n * 2.0) * 0.07;
+            float reach = 0.45 + 0.55 * hash(n + 20.0);
+            float across = abs(sin(angle - way)) * away;
+            lines = max(lines, step(0.0, cos(angle - way)) * smoothstep(0.018, 0.004, across) * smoothstep(reach, reach * 0.5, away));
+        }
+        for (int i = 0; i < 2; ++i) {
+            float ring = 0.20 + 0.22 * float(i) + 0.05 * (abs(fract(angle * 1.75 + hash(float(i) + 40.0)) - 0.5) - 0.25);
+            float part = step(0.42, valueNoise(vec3(cos(angle) * 2.0, sin(angle) * 2.0, plasma.z + float(i) * 7.0)));
+            lines = max(lines, part * smoothstep(0.014, 0.003, abs(away - ring)) * 0.8);
+        }
+        float hole = smoothstep(0.065, 0.045, away);
+        float frost = smoothstep(0.17, 0.05, away) * 0.45;
+        float light = max(lines * 0.70, frost) * (1.0 - hole);
+        return vec4(vec3(0.74, 0.80, 0.82) * light, max(light, hole * 0.9));
+    }
+    if (plasma.x < 13.5) {
+        // The pane runs from -1 to 1 across, and plasma.y is half its height.
+        vec2 inside = vec2(1.0, plasma.y) - abs(p);
+        float edge = min(inside.x, inside.y);
+        if (edge < 0.050) return vec4(vec3(0.030, 0.034, 0.038), 1.0);
+        float glass = 0.0, rim = 0.0;
+        for (int side = 0; side < 2; ++side) {
+            float place = (side == 0 ? p.x * sign(p.y) : p.y * sign(p.x)) * 5.0 + (side == 0 ? 11.0 : 37.0) + sign(side == 0 ? p.y : p.x) * 90.0;
+            float depth = side == 0 ? inside.y : inside.x;
+            float tooth = floor(place), at = fract(place), peak = 0.25 + 0.5 * hash(tooth + 3.0);
+            float height = 0.05 + 0.34 * hash(tooth) * hash(tooth + 9.0) * (at < peak ? at / peak : (1.0 - at) / (1.0 - peak));
+            glass = max(glass, step(depth, height));
+            rim = max(rim, smoothstep(0.012, 0.0, abs(depth - height)));
+        }
+        float light = glass * 0.13 + rim * 0.45;
+        return vec4(vec3(0.72, 0.80, 0.82) * light, light);
+    }
+    float side = p.y > -0.7 ? 1.0 : 0.0;
+    float width = (0.75 - p.y) * (0.35 + 0.35 * hash(1.0));
+    float inner = side * step(abs(p.x + 0.2 * p.y), width);
+    float glint = 0.30 + 0.45 * smoothstep(0.10, 0.0, width - abs(p.x + 0.2 * p.y));
+    return vec4(vec3(0.74, 0.82, 0.84), 1.0) * inner * glint * plasma.y;
+}
+
 // Across is one at the side of the flame. Along is zero at its base and one at its tip.
 vec4 candleFlame(vec2 at, float time, float seed) {
     float size = 0.90 + 0.20 * valueNoise(vec3(time * 5.0, seed * 91.0, 3.0));
@@ -1170,6 +1237,10 @@ void main() {
     if (contactShadow > 0.0) {
         float fade = max(0.0, 1.0 - dot(texcoord, texcoord));
         color = vec4(0.0, 0.0, 0.0, contactShadow * fade * fade);
+        return;
+    }
+    if (plasma.x > 9.5) {
+        color = damageColor();
         return;
     }
     if (plasma.x > 8.5) {
@@ -3003,7 +3074,8 @@ struct OpenGLRenderer::Impl {
     void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading)
     {
         const auto* plasma = scene.plasma;
-        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty() && plasma->smoke.empty())) {
+        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty() && plasma->smoke.empty()
+                && plasma->shards.empty() && scene.map.brokenGlass().empty())) {
             return;
         }
         glEnable(GL_BLEND);
@@ -3026,6 +3098,15 @@ struct OpenGLRenderer::Impl {
         };
 
         // The burns lie on the surfaces themselves.
+        const auto culling = glIsEnabled(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE); // Glass shows its damage on both sides.
+        for (const auto& pane : scene.map.brokenGlass()) {
+            const bool alongX = pane.east - pane.west > pane.south - pane.north;
+            const auto half = (alongX ? pane.east - pane.west : pane.south - pane.north) * 0.5;
+            const auto rise = (pane.top - pane.bottom) * 0.5;
+            draw(13.0f, rise / half, { (pane.west + pane.east) * 0.5, (pane.bottom + pane.top) * 0.5, (pane.north + pane.south) * 0.5 },
+                alongX ? Plasma::Point{ 1.0, 0.0, 0.0 } : Plasma::Point{ 0.0, 0.0, 1.0 }, { 0.0, 1.0, 0.0 }, { half, half, rise, rise }, half);
+        }
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(-2.0f, -2.0f);
         for (const auto& mark : plasma->marks) {
@@ -3033,11 +3114,25 @@ struct OpenGLRenderer::Impl {
             for (std::size_t axis = 0; axis < at.size(); ++axis) {
                 at[axis] += mark.normal[axis] * 0.3;
             }
-            draw(3.0f, mark.age, at, mark.side, mark.up, mark.reach, mark.radius);
+            const auto kind = mark.stain == Plasma::Stain::Bullet ? 10.0f : mark.stain == Plasma::Stain::Soot ? 11.0f
+                : mark.stain == Plasma::Stain::Crack ? 12.0f : 3.0f;
+            draw(kind, mark.age, at, mark.side, mark.up, mark.reach, mark.radius);
+        }
+        const Plasma::Point right{ -heading.second, 0.0, heading.first };
+        for (const auto& shard : plasma->shards) {
+            const auto c = std::cos(shard.angle), s = std::sin(shard.angle);
+            auto at = shard.at;
+            at[1] += shard.lying ? 0.6 : 0.0;
+            const Plasma::Point side = shard.lying ? Plasma::Point{ c, 0.0, s } : Plasma::Point{ right[0] * c, s, right[2] * c };
+            const Plasma::Point up = shard.lying ? Plasma::Point{ -s, 0.0, c } : Plasma::Point{ -right[0] * s, c, -right[2] * s };
+            draw(14.0f, (std::min)(1.0, Plasma::kShardSeconds - shard.age), at, side, up,
+                { shard.size, shard.size, shard.size, shard.size }, shard.size);
         }
         glDisable(GL_POLYGON_OFFSET_FILL);
+        if (culling) {
+            glEnable(GL_CULL_FACE);
+        }
 
-        const Plasma::Point right{ -heading.second, 0.0, heading.first };
         const auto light = [&](float kind, double age, const Plasma::Point& at, double radius) {
             draw(kind, age, at, right, { 0.0, 1.0, 0.0 }, { radius, radius, radius, radius }, radius);
         };
@@ -3057,7 +3152,7 @@ struct OpenGLRenderer::Impl {
             const auto age = puff->age / Plasma::kPuffSeconds;
             auto at = puff->at;
             at[1] += cell * 0.10 * age;
-            light(8.0f, age, at, cell * (0.05 + 0.15 * std::sqrt(age)));
+            light(8.0f, age, at, cell * (0.05 + 0.15 * std::sqrt(age)) * puff->size);
         }
         for (const auto& bolt : plasma->bolts) {
             if (bolt.missile()) {

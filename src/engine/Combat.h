@@ -16,6 +16,7 @@
 #include <map>
 #include <set>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,6 +82,7 @@ struct SpriteLedger {
     std::map<std::string, RuntimeActorState> actors;
     std::set<std::string> visitedLayers;
     std::set<std::string> openPortals; // Sources of the passages opened so far.
+    std::set<std::string> brokenGlass; // Level, row and column of every broken window.
     bool captiveFreed = false; // The person to rescue follows the player.
 };
 
@@ -103,6 +105,9 @@ public:
 
     static constexpr const char* plasmaFireSound = "weapons/plasma_gun/sounds/fire.wav";
     static constexpr const char* plasmaImpactSound = "weapons/plasma_gun/sounds/impact.wav";
+
+    static constexpr const char* glassBreakSound = "effects/breaking/glass-break.wav";
+    static constexpr const char* glassCrackSound = "effects/breaking/glass-crack.wav";
 
     static constexpr const char* wadingSound = "effects/wading.wav";
 
@@ -134,6 +139,9 @@ public:
         double cellSize,
         const std::string& worldPath,
         const std::string& activeLayerId);
+
+    // Call it when the level is ready. The windows broken before are broken again.
+    void enterLevel(WorldMap& map, const std::string& layer);
 
     // Positions of live actors, which keep doors open.
     std::vector<std::pair<double, double>> actorPositions(const SpriteCollection& sprites) const;
@@ -178,6 +186,13 @@ private:
     };
     Target aimedTarget(const ActorScene& scene, double range, bool precise = false);
     void hitActor(const ActorScene& scene, SpriteActor& actor, double damage);
+    // Follows a bullet that hits nobody to the wall or the window where it ends.
+    void markShot(const ActorScene& scene, Plasma::Point from, Plasma::Point direction, double range, bool bullet = true);
+    // True when the pane falls to pieces. The direction is that of the shot.
+    bool hitGlass(const ActorScene& scene, const Plasma::Impact& impact, const Plasma::Point& at, const Plasma::Point& direction);
+    // An explosion blackens what is around it and breaks the windows.
+    void blacken(const ActorScene& scene, const Plasma::Point& at, double radiusCells);
+    double random(double low, double high);
     void launchPlayerPlasma(const ActorScene& scene, const ViewWeapon& weapon);
     void launchEnemyPlasma(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
     void launchMissile(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
@@ -191,5 +206,9 @@ private:
     Portals m_portals;
     PlayerLife& m_player;
     ActorSounds& m_sounds;
+    WorldMap* m_map = nullptr; // The current level.
+    std::string m_layer;
+    unsigned m_enemyShots = 0;
+    std::minstd_rand m_random;
     double m_wadingDamage = 0.0; // Less than a point, not taken yet.
 };

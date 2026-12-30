@@ -57,6 +57,7 @@ std::optional<ViewWeapon> loadViewWeapon(const std::string& file, const ArsenalS
     weapon.setDamage(readJsonDouble(document, "damage", 0.0));
     weapon.setRangeCells(readJsonDouble(document, "rangeCells", 8.0));
     weapon.setProjectileSpeed(readJsonDouble(document, "projectileSpeedCells", 0.0));
+    weapon.setPellets(readJsonInt(document, "pellets", 1));
     if (const auto* scope = section("scope")) {
         weapon.setScopeZoom(readJsonDouble(*scope, "zoom", 1.0));
     }

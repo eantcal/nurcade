@@ -2730,8 +2730,8 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		});
 	}
 
-	g_combat.ledger.visitedLayers.insert(g_activeLayerId);
 	theWorldMap = std::move(worldMap);
+	g_combat.enterLevel(*theWorldMap, g_activeLayerId);
 	g_sceneSprites = std::move(sceneSprites);
 	g_sceneLighting = scene
 		? OpenGLLighting{ scene->brightness, (std::max)(1.0, scene->depthShading) }

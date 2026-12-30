@@ -74,6 +74,7 @@ namespace nu::rcade {
 		int32_t top = 0;
 		WallSpanKind kind = WallSpanKind::Solid;
 		bool collision = true;
+		bool glass = false; // Shots crack it. A pane above a sill falls to pieces.
 
 		bool isFaceEnabled(WallFace face) const noexcept
 		{

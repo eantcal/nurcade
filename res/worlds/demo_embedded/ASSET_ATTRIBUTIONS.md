@@ -41,6 +41,8 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
   SoundBible (2011). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
 - `audio/tension_specimens.ogg`, `audio/tension_machines.ogg`, `audio/tension_vaults.ogg` and `audio/tension_prison.ogg` were composed and synthesised for nuRCADE.
+- The cries in `effects/enemies/rifleman` and `effects/enemies/argine07` (`hurt-*.wav` and `death-*.wav`) were made for nuRCADE from vowels of the Piper `it_IT-riccardo-x_low` voice, with a new pitch, length and level. Falls and equipment were synthesized. The voice was trained on [The M-AILABS Speech Dataset](https://github.com/imdatceleste/m-ailabs-dataset), Copyright (c) 2017-2019 by the original creators @ M-AILABS, which permits any use, including commercial use.
+- `effects/breaking/glass-break.wav` and `effects/breaking/glass-crack.wav` were generated for nuRCADE.
 - `effects/door_hinged.ogg` was generated for nuRCADE.
 - The images and sounds of `weapons/plasma_gun` were generated for nuRCADE. The arms come from the submachine gun.
 - The images and the sound of `weapons/sniper_rifle` and the images of `sprites/items/item_weapon_sniper_rifle` were generated for nuRCADE. The arms come from the submachine gun.

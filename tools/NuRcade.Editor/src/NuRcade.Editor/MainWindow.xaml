@@ -2509,6 +2509,10 @@
                                                     <CheckBox Margin="6,0,0,0" VerticalAlignment="Center"
                                                               IsChecked="{Binding Passable}"
                                                               Content="Passable" />
+                                                    <CheckBox Margin="6,0,0,0" VerticalAlignment="Center"
+                                                              ToolTip="Shots crack a transparent span. It falls to pieces when a solid span stands below it."
+                                                              IsChecked="{Binding Glass}"
+                                                              Content="Glass" />
                                                 </StackPanel>
                                                 <StackPanel Grid.Row="1"
                                                              Grid.ColumnSpan="4"
@@ -3848,6 +3852,10 @@
                                             <CheckBox Margin="6,0,0,0" VerticalAlignment="Center"
                                                       IsChecked="{Binding Passable}"
                                                       Content="Passable" />
+                                            <CheckBox Margin="6,0,0,0" VerticalAlignment="Center"
+                                                      ToolTip="Shots crack a transparent span. It falls to pieces when a solid span stands below it."
+                                                      IsChecked="{Binding Glass}"
+                                                      Content="Glass" />
                                         </StackPanel>
                                         <UniformGrid Grid.Row="1"
                                                      Grid.ColumnSpan="4"

@@ -174,14 +174,14 @@ Point wallNormal(const WorldMap& map, const Point& free, const Point& step) noex
 }
 
 template <typename Supported>
-Plasma::Mark makeMark(const WorldMap& map, const Point& at, const Point& normal, const Supported& supported)
+Plasma::Mark makeMark(const WorldMap& map, const Point& at, const Point& normal, double radiusCells, const Supported& supported)
 {
     Plasma::Mark mark;
     mark.at = at;
     mark.normal = normal;
     mark.side = std::abs(normal[1]) > 0.9 ? Point{ 1.0, 0.0, 0.0 } : unit(cross({ 0.0, 1.0, 0.0 }, normal));
     mark.up = cross(normal, mark.side);
-    mark.radius = Plasma::kMarkRadiusCells * map.getCellDx();
+    mark.radius = radiusCells * map.getCellDx();
     constexpr int steps = 10;
     for (std::size_t edge = 0; edge < mark.reach.size(); ++edge) {
         const auto& axis = edge < 2 ? mark.side : mark.up;
@@ -210,6 +210,7 @@ void Plasma::clear()
     marks.clear();
     bursts.clear();
     smoke.clear();
+    shards.clear();
     m_reach.clear();
 }
 
@@ -226,8 +227,28 @@ void Plasma::advance(const WorldMap& map, double deltaSeconds)
     }
     std::erase_if(smoke, [](const Puff& puff) { return puff.age >= kPuffSeconds; });
     std::erase_if(marks, [&map](const Mark& mark) {
-        return mark.door && map.doorOpenAmountAt(mark.door->first, mark.door->second) > 0.0;
+        return (mark.door && map.doorOpenAmountAt(mark.door->first, mark.door->second) > 0.0)
+            || (mark.stain == Stain::Crack && !map.glassAt(flat(mark.at), mark.at[1]));
     });
+    const auto cell = static_cast<double>(map.getCellDx());
+    for (auto& shard : shards) {
+        shard.age += deltaSeconds;
+        if (shard.lying) {
+            continue;
+        }
+        shard.velocity[1] -= 5.0 * cell * deltaSeconds;
+        shard.angle += shard.spin * deltaSeconds;
+        const auto next = along(shard.at, shard.velocity, deltaSeconds);
+        if (!insideLevel(map, next) || map.blocksShot(flat(shard.at), flat(next), shard.at[1])) {
+            shard.velocity[0] = shard.velocity[2] = 0.0; // It drops along the wall.
+        }
+        shard.at = along(shard.at, shard.velocity, deltaSeconds);
+        if (const auto ground = map.groundHeightAt(shard.at[0], shard.at[2]); shard.at[1] <= ground) {
+            shard.at[1] = ground;
+            shard.lying = true;
+        }
+    }
+    std::erase_if(shards, [](const Shard& shard) { return shard.age >= kShardSeconds; });
     std::erase_if(bursts, [](const Burst& burst) { return burst.age >= burst.seconds(); });
 }
 
@@ -239,25 +260,34 @@ void Plasma::burn(Mark mark)
     marks.push_back(std::move(mark));
 }
 
-std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& from, const Point& to)
+std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& from, const Point& to,
+    double markRadiusCells)
 {
     const auto step = between(from, to);
     const auto at = [&](double share) { return along(from, step, share); };
     std::optional<Impact> impact;
 
-    if (!insideLevel(map, to) || map.blocksAttack(flat(from), flat(to))) {
+    if (!insideLevel(map, to) || map.blocksShot(flat(from), flat(to), to[1])) {
         double free = 0.0, blocked = 1.0;
         for (int i = 0; i < 16; ++i) {
             const auto middle = (free + blocked) * 0.5;
             const auto point = at(middle);
-            (!insideLevel(map, point) || map.blocksAttack(flat(from), flat(point)) ? blocked : free) = middle;
+            (!insideLevel(map, point) || map.blocksShot(flat(from), flat(point), point[1]) ? blocked : free) = middle;
         }
         impact = Impact{ .share = free };
         const auto point = at(blocked);
-        const auto normal = wallNormal(map, at(free), step);
+        const auto pane = map.glassAt(flat(point), point[1]);
+        auto normal = wallNormal(map, at(free), step);
+        if (pane) {
+            const bool alongX = pane->east - pane->west > pane->south - pane->north;
+            normal = alongX ? Point{ 0.0, 0.0, step[2] > 0.0 ? -1.0 : 1.0 } : Point{ step[0] > 0.0 ? -1.0 : 1.0, 0.0, 0.0 };
+            impact->glass = { pane->row, pane->column };
+            impact->mark = makeMark(map, point, normal, markRadiusCells,
+                [&](const Point& place) { return map.glassAt(flat(place), place[1]).has_value(); });
+        }
         const auto beyond = along(point, normal, -kProbe);
-        impact->outside = !insideLevel(map, beyond);
-        // Glass and the bounds of the furniture stop the shot, but only a wall shows the burn.
+        impact->outside = !pane && !insideLevel(map, beyond);
+        // The bounds of the furniture stop the shot too, but only a wall shows the burn.
         const auto supported = [&](const Point& place) {
             const auto inside = along(place, normal, -kProbe);
             const auto outside = along(place, normal, kProbe);
@@ -265,8 +295,8 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
             return height >= 0.0 && height <= map.getCellDy() && wallCovers(map, inside)
                 && map.blocksLineOfSight(flat(outside), flat(inside));
         };
-        if (!impact->outside && supported(point)) {
-            impact->mark = makeMark(map, point, normal, supported);
+        if (!pane && !impact->outside && supported(point)) {
+            impact->mark = makeMark(map, point, normal, markRadiusCells, supported);
             const auto [row, column] = cellOf(map, beyond);
             if (const auto* block = map.blockAtCell(row, column); block && block->door.enabled) {
                 impact->mark->door = { row, column };
@@ -284,7 +314,7 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
         const auto share = std::abs(step[1]) > 1e-9 ? std::clamp((height - from[1]) / step[1], 0.0, last) : 0.0;
         auto point = at(share);
         point[1] = height;
-        impact = Impact{ .share = share, .mark = makeMark(map, point, normal, [&](const Point& place) {
+        impact = Impact{ .share = share, .mark = makeMark(map, point, normal, markRadiusCells, [&](const Point& place) {
             return insideLevel(map, place) && !map.blocksLineOfSight(flat(point), flat(place))
                 && (normal[1] < 0.0 || std::abs(map.groundHeightAt(place[0], place[2]) - height) < 1.0);
         }) };
@@ -326,7 +356,7 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
         const auto point = along(from, step, nearest->share * reach);
         const auto& normal = nearest->normal;
         const PlacedMesh mesh(map, *target);
-        impact = Impact{ .share = nearest->share * reach, .mark = makeMark(map, point, normal, [&](const Point& place) {
+        impact = Impact{ .share = nearest->share * reach, .mark = makeMark(map, point, normal, markRadiusCells, [&](const Point& place) {
             return mesh.hit(along(place, normal, kProbe), along(place, normal, -kProbe)).has_value();
         }) };
     }

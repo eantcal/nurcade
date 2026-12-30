@@ -766,12 +766,71 @@ bool WorldMap::blocksAttack(Point2d from, Point2d to) const noexcept
 	return blocksDirectPath(from, to, true) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
 }
 
+bool WorldMap::blocksShot(Point2d from, Point2d to, double height) const noexcept
+{
+	return blocksDirectPath(from, to, true, height) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
+}
+
+std::optional<WorldMap::Pane> WorldMap::paneOf(int row, int column) const noexcept
+{
+	const auto* block = blockAtCell(row, column);
+	if (!block || !block->hasAnyTransparentSpan || block->door.enabled) {
+		return {};
+	}
+	for (const auto& wall : block->walls) {
+		if (wall.glass && wall.collision && wall.kind == nu::rcade::WallSpanKind::Transparent) {
+			const auto [west, east, north, south] = wallBounds(cellBounds(*this, row, column), wall);
+			return Pane{ row, column, west, east, north, south,
+				static_cast<double>(wall.bottom), static_cast<double>(wall.top) };
+		}
+	}
+	return {};
+}
+
+std::optional<WorldMap::Pane> WorldMap::glassAt(Point2d point, double height) const noexcept
+{
+	const auto row = static_cast<int>(std::floor(point.second / getCellDy()));
+	const auto column = static_cast<int>(std::floor(point.first / getCellDx()));
+	auto pane = paneOf(row, column);
+	const auto margin = getCellDx() * 0.01;
+	if (!pane || isGlassBroken(row, column) || height < pane->bottom || height > pane->top
+		|| point.first < pane->west - margin || point.first > pane->east + margin
+		|| point.second < pane->north - margin || point.second > pane->south + margin) {
+		return {};
+	}
+	return pane;
+}
+
+bool WorldMap::breakGlass(int row, int column)
+{
+	const auto pane = paneOf(row, column);
+	if (!pane || isGlassBroken(row, column)) {
+		return false;
+	}
+	// Without a sill the opening would become a way through.
+	const auto& walls = blockAtCell(row, column)->walls;
+	if (std::none_of(walls.begin(), walls.end(), [&](const auto& wall) {
+			return wall.collision && wall.kind == nu::rcade::WallSpanKind::Solid
+				&& wall.top <= pane->bottom && wall.top - wall.bottom >= getCellDy() * 0.15;
+		})) {
+		return false;
+	}
+	m_brokenGlass.push_back(*pane);
+	return true;
+}
+
+bool WorldMap::isGlassBroken(int row, int column) const noexcept
+{
+	return std::any_of(m_brokenGlass.begin(), m_brokenGlass.end(),
+		[&](const Pane& pane) { return pane.row == row && pane.column == column; });
+}
+
 bool WorldMap::blocksLineOfSight(Point2d from, Point2d to) const noexcept
 {
 	return blocksDirectPath(from, to, false);
 }
 
-bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass) const noexcept
+bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingGlass, std::optional<double> height) const noexcept
 {
 	if (!insideWorld(*this, from) || !insideWorld(*this, to) || solidWallSegmentBlocks(from, to)) {
 		return true;
@@ -781,6 +840,20 @@ bool WorldMap::blocksDirectPath(Point2d from, Point2d to, bool includeCollidingG
 	const auto [firstCol, lastCol, firstRow, lastRow] = sweptCellRange(*this, from, to, 0.0);
 	for (int row = firstRow; row <= lastRow; ++row) {
 		for (int col = firstCol; col <= lastCol; ++col) {
+			const bool broken = !m_brokenGlass.empty() && isGlassBroken(row, col);
+			if (broken || (height && paneOf(row, col))) {
+				// Only the parts of the wall at the height of the shot, or of the eyes.
+				const auto level = height.value_or(getCellDy() * 0.5);
+				const auto bounds = cellBounds(*this, row, col);
+				for (const auto& wall : blockAtCell(row, col)->walls) {
+					if (level >= wall.bottom && level <= wall.top && !(wall.glass && broken)
+						&& (wall.kind == nu::rcade::WallSpanKind::Solid || (includeCollidingGlass && wall.collision))
+						&& wallBounds(bounds, wall).blocksPath(from, to, 0.0)) {
+						return true;
+					}
+				}
+				continue;
+			}
 			if (includeCollidingGlass && cellBlocksMovement(row, col, from, to, 0.0)) {
 				return true;
 			}
@@ -874,6 +947,10 @@ WorldMap::TextureLayer WorldMap::textureLayerForWallSpanAt(
 
 	const auto faceIndex = static_cast<std::size_t>(face);
 	if (faceIndex < span.facesEnabled.size() && !span.facesEnabled[faceIndex]) {
+		return layer;
+	}
+	if (span.glass && isGlassBroken(row, column)) {
+		layer.base = MapCell::TRANSPARENT_TEXTURE_KEY;
 		return layer;
 	}
 
