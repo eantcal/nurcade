@@ -41,8 +41,9 @@ $required = @(
     'vcruntime140_1.dll'
     'LICENSE.txt'
     'THIRD-PARTY-NOTICES.md'
-) + ('school', 'hospital', 'hangar', 'office', 'annex', 'research', 'archives', 'prison', 'demo' |
-    ForEach-Object { "res\worlds\demo_embedded\$_.world.json" })
+    'res\worlds\demo_embedded\school.world.json'
+    'res\worlds\demo_embedded\demo.world.json'
+)
 foreach ($file in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)) {
         throw "The installed copy has no $file"

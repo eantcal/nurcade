@@ -16,15 +16,18 @@ std::string_view languageCode(Language language) noexcept; // "en" or "it".
 // Also understands a locale, such as "it-IT" or "it_IT.UTF-8".
 std::optional<Language> languageFromCode(std::string_view code) noexcept;
 
+// English, unless the world or the game has a translation.
 Language language() noexcept;
 void setLanguage(Language language);
+bool hasTranslation() noexcept;
 
 // The choice of the player. Without one, the language of the system.
 Language readLanguage(const std::filesystem::path& settingsDirectory, std::string_view systemLocale);
 void writeLanguage(const std::filesystem::path& settingsDirectory, Language language);
 
-// A world has its own texts in languages/it.json: an object from each English text to the Italian one.
-// A world without that file stays in English.
+// The engine has no translation of its own. A world, or a game, brings one in its languages folder: it.json holds its own
+// texts and it-player.json those of the player, such as "Find the {} key". Each is an object from the English text to the
+// Italian one, where every {} takes a part of the English text, in the same order. Without them everything is in English.
 void loadWorldTexts(const std::filesystem::path& worldDirectory);
 
 // Recorded words also have a translation: languages/it/effects/line.wav takes the place of effects/line.ogg.

@@ -1,4 +1,5 @@
 #include "GameInfo.h"
+#include "Language.h"
 #include "LogoPicture.h"
 #include "TitleScreen.h"
 
@@ -150,7 +151,14 @@ TEST_F(TitleScreenTests, TheMouseWorksOnEveryPage)
     EXPECT_EQ(click("Fullscreen"), Action::Fullscreen);
     EXPECT_EQ(click("Background music"), Action::Music);
     EXPECT_EQ(click("Sound effects"), Action::Effects);
+    EXPECT_FALSE(draw().find("Language")) << "There is only one.";
+    const auto folder = std::filesystem::temp_directory_path() / "nurcade-title-language";
+    std::filesystem::create_directories(folder / "languages");
+    std::ofstream(folder / "languages" / "it.json") << R"({ "Church": "Chiesa" })";
+    loadWorldTexts(folder);
     EXPECT_EQ(click("Language"), Action::Language);
+    loadWorldTexts({});
+    std::filesystem::remove_all(folder);
     EXPECT_TRUE(draw({ .music = true, .effects = false }).find("Off"));
     EXPECT_EQ(click("Back"), Action::None);
     EXPECT_EQ(click("Quit"), Action::Quit);

@@ -808,6 +808,9 @@ Menu PlayerApp::viewMenu()
     }
     menu.items.push_back({ "Fit to screen", "", [this] { m_window.maximize(); },
         windowed && m_window.maximized(), windowed });
+    if (!hasTranslation()) {
+        return menu;
+    }
     menu.items.emplace_back();
     // Each one in its own language, so that everybody finds theirs.
     for (const auto& [choice, name] : { std::pair{ Language::English, "English" }, std::pair{ Language::Italian, "Italiano" } }) {
@@ -1144,6 +1147,7 @@ int main(int argc, char* argv[])
         if (isGameFile(options.world)) {
             info = readGameInfo(options.world);
             useFonts(*info);
+            loadWorldTexts(info->directory);
             options.world = info->firstWorld.string();
             setPlayerDataFolder(info->saves);
         }

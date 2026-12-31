@@ -51,7 +51,7 @@ public sealed class WeaponMetadataLoaderTests
             loaded.Document.Damage = 12.5;
             loaded.Document.RangeCells = 4.25;
             loaded.Document.Sounds!.Fire = "sounds/alternate.ogg";
-            loaded.Document.Sounds.Hit = "sounds/shotgun_fire.ogg";
+            loaded.Document.Sounds.Hit = "sounds/cannon2.ogg";
             loaded.Document.Silent = true;
             loaded.Document.FireBehavior = new WeaponFireBehaviorMetadata {
                 Automatic = true,
@@ -61,7 +61,7 @@ public sealed class WeaponMetadataLoaderTests
             loaded.Document.Ammo!.MaxAmmo = 10;
             loaded.Document.Ammo.InitialAmmo = 8;
             File.Copy(
-                Path.Combine(sourceDirectory, "sounds", "shotgun_fire.ogg"),
+                Path.Combine(sourceDirectory, "sounds", "cannon2.ogg"),
                 Path.Combine(targetDirectory.FullName, "sounds", "alternate.ogg"));
             loaded.Document.Bob.Enabled = false;
             loaded.Document.Bob.Amount = 0.35;
@@ -77,7 +77,7 @@ public sealed class WeaponMetadataLoaderTests
             Assert.AreEqual(12.5, reloaded.Document.Damage, 1e-9);
             Assert.AreEqual(4.25, reloaded.Document.RangeCells, 1e-9);
             Assert.AreEqual("sounds/alternate.ogg", reloaded.Document.Sounds!.Fire);
-            Assert.AreEqual("sounds/shotgun_fire.ogg", reloaded.Document.Sounds.Hit);
+            Assert.AreEqual("sounds/cannon2.ogg", reloaded.Document.Sounds.Hit);
             Assert.IsTrue(reloaded.Document.Silent);
             Assert.IsNotNull(reloaded.Document.FireBehavior);
             Assert.IsTrue(reloaded.Document.FireBehavior!.Automatic);
@@ -100,14 +100,14 @@ public sealed class WeaponMetadataLoaderTests
     {
         var rifle = WeaponMetadataLoader.Load(DemoWeaponPath("sniper_rifle", "sniper_rifle.weapon.json"));
         var gun = WeaponMetadataLoader.Load(DemoWeaponPath("submachine_gun", "submachine_gun.weapon.json"));
-        var plasma = WeaponMetadataLoader.Load(DemoWeaponPath("plasma_gun", "plasma_gun.weapon.json"));
-        foreach (var weapon in new[] { rifle, gun, plasma }) {
+        foreach (var weapon in new[] { rifle, gun }) {
             Assert.IsTrue(weapon.Success, string.Join(", ", weapon.Errors));
         }
 
         StringAssert.Contains(WeaponMetadataWriter.Serialize(rifle.Document!), "\"zoom\": 5");
         StringAssert.Contains(WeaponMetadataWriter.Serialize(gun.Document!), "\"lowColor\"");
-        StringAssert.Contains(WeaponMetadataWriter.Serialize(plasma.Document!), "\"projectileSpeedCells\": 13");
+        gun.Document!.ProjectileSpeedCells = 13;
+        StringAssert.Contains(WeaponMetadataWriter.Serialize(gun.Document), "\"projectileSpeedCells\": 13");
         foreach (var animation in gun.Document!.Animations) {
             Assert.AreEqual(animation.Files.Count, animation.Counters!.Value.GetArrayLength());
         }

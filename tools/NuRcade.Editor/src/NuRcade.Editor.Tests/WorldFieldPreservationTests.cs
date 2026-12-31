@@ -78,17 +78,10 @@ public sealed class WorldFieldPreservationTests
     }
 
     [TestMethod]
-    [DataRow("office.world.json")]
-    [DataRow("annex.world.json")]
-    [DataRow("research.world.json")]
-    [DataRow("archives.world.json")]
-    [DataRow("prison.world.json")]
     [DataRow("school.world.json")]
-    [DataRow("hospital.world.json")]
-    [DataRow("hangar.world.json")]
-    public void SavingTheCoastalDemoKeepsEveryAuthoredField(string file)
+    public void SavingADemoWorldKeepsEveryAuthoredField(string file)
     {
-        var path = GeneratedWorld(file);
+        var path = DemoWorld(file);
         var source = File.ReadAllText(path);
         Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
             string.Join(Environment.NewLine, errors));
@@ -110,13 +103,13 @@ public sealed class WorldFieldPreservationTests
     }
 
     [TestMethod]
-    public void MovingArgineKeepsTheStationActorAndItsRig()
+    public void MovingArgineKeepsTheActorAndItsRig()
     {
-        var path = GeneratedWorld("research.world.json");
+        var path = DemoWorld("school.world.json");
         var source = File.ReadAllText(path);
         Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(source, out var world, out var errors),
             string.Join(Environment.NewLine, errors));
-        world!.ActiveLayer = "level_station";
+        world!.ActiveLayer = "level_church";
         var map = LegacyWorldConverter.ToEditorMap(world, path);
         var guard = map.ActiveLayerSprites.Single(s => s.SpriteSet == "argine07");
         guard.XCell += 0.25;
@@ -125,7 +118,7 @@ public sealed class WorldFieldPreservationTests
         Assert.IsTrue(WorldJsonDocumentService.TryParseAndValidate(saved, out var reopened, out errors),
             string.Join(Environment.NewLine, errors));
         var moved = LegacyWorldConverter.ToEditorMap(reopened!, path).ActiveLayerSprites.Single(s => s.SpriteSet == "argine07");
-        Assert.AreEqual(3.75, moved.XCell);
+        Assert.AreEqual(11.75, moved.XCell);
         Assert.AreEqual(180.0, moved.FacingDegrees);
         using var before = JsonDocument.Parse(source);
         using var after = JsonDocument.Parse(saved);
@@ -135,19 +128,8 @@ public sealed class WorldFieldPreservationTests
         }
     }
 
-    private static string GeneratedWorld(string file)
-    {
-        // The build generates this world, so a checkout that was never built has none.
-        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../.."));
-        var path = new[] { "vs2026-x64", "vs2022-x64" }
-            .Select(preset => Path.Combine(root, "out", "build", preset, "res", "worlds", "demo_embedded", file))
-            .FirstOrDefault(File.Exists);
-        if (path is null) {
-            Assert.Inconclusive("Build the engine to generate the coastal demo.");
-        }
-
-        return path;
-    }
+    private static string DemoWorld(string file) =>
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../../res/worlds/demo_embedded", file));
 
     [TestMethod]
     public void MaterialPanelEditsAreSavedAndCanBeUndone()

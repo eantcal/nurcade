@@ -989,7 +989,7 @@ The ray caster earns its speed by giving things up: walls follow the grid, floor
 |:---:|:---:|
 | ![Courtyard drawn by the ray caster](../../screenshots/courtyard-raycast.jpg) | ![Courtyard drawn by OpenGL](../../screenshots/courtyard-opengl.jpg) |
 
-The two pictures use the same position and heading. The left one shows the classic demo world and the right one the coastal demo, which keeps its floor plan and adds furniture and lighting.
+The two pictures use the same position and heading. The left one shows the classic demo world and the right one a furnished version from an earlier release, which keeps its floor plan and adds lighting.
 
 ### XV.1 From columns to a mesh
 

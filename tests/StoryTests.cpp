@@ -761,12 +761,11 @@ TEST_F(GuideTests, ProjectsTheMapOnlyAfterAComputer)
     EXPECT_FALSE(guide.hologram());
 }
 
-#ifdef NURCADE_STORY_DIR
 TEST(StoryWorldTests, EveryOpenDoorLetsThePlayerThrough)
 {
     int doors = 0;
-    for (const std::string name : { "school", "hospital", "hangar", "office", "annex", "research", "archives", "prison" }) {
-        std::ifstream input(std::filesystem::path(NURCADE_STORY_DIR) / (name + ".world.json"), std::ios::binary);
+    for (const std::string name : { "school" }) {
+        std::ifstream input(std::filesystem::path(NURCADE_REPO_DIR "/res/worlds/demo_embedded") / (name + ".world.json"), std::ios::binary);
         auto world = nlohmann::json::parse(input);
         // This is about the walls. Without the furniture the test is quick.
         world.erase("modelAssets");
@@ -802,6 +801,5 @@ TEST(StoryWorldTests, EveryOpenDoorLetsThePlayerThrough)
             }
         }
     }
-    EXPECT_GT(doors, 50);
+    EXPECT_GT(doors, 5);
 }
-#endif

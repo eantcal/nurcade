@@ -3,8 +3,6 @@
 
 #include "Language.h"
 
-#include "ItalianTexts.h"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -63,21 +61,27 @@ std::string withoutExtension(const std::string& file)
 
 class Translator {
 public:
-    Translator()
+    using Texts = std::unordered_map<std::string, std::string>;
+
+    void set(const Texts& player, Texts world, Texts sounds)
     {
-        for (const auto& [english, italian] : italianTexts()) {
-            add(m_engine, english, italian);
+        m_player.clear();
+        m_patterns.clear();
+        for (const auto& [english, translation] : player) {
+            add(m_player, english, translation);
         }
         // The most precise one wins.
-        std::stable_sort(m_patterns.begin(), m_patterns.end(),
-            [](const Pattern& a, const Pattern& b) { return a.length > b.length; });
-    }
-
-    void setWorld(std::unordered_map<std::string, std::string> texts, std::unordered_map<std::string, std::string> sounds)
-    {
-        m_world = std::move(texts);
+        std::sort(m_patterns.begin(), m_patterns.end(), [](const Pattern& a, const Pattern& b) {
+            return a.length != b.length ? a.length > b.length : a.english < b.english;
+        });
+        m_world = std::move(world);
         m_sounds = std::move(sounds);
         m_remembered.clear();
+    }
+
+    bool empty() const noexcept
+    {
+        return m_player.empty() && m_patterns.empty() && m_world.empty();
     }
 
     const std::string& sound(const std::string& file) const
@@ -99,8 +103,6 @@ public:
     }
 
 private:
-    using Texts = std::unordered_map<std::string, std::string>;
-
     void add(Texts& texts, const std::string& english, const std::string& translation)
     {
         if (english.find(kGap) == std::string::npos) {
@@ -117,7 +119,7 @@ private:
     // Nothing when no part of the text has a translation.
     std::optional<std::string> translate(const std::string& text) const
     {
-        for (const auto* texts : { &m_world, &m_engine }) {
+        for (const auto* texts : { &m_world, &m_player }) {
             if (const auto found = texts->find(text); found != texts->end()) {
                 return found->second;
             }
@@ -163,7 +165,7 @@ private:
         return std::nullopt;
     }
 
-    Texts m_engine;
+    Texts m_player;
     Texts m_world;
     Texts m_sounds; // By the path of the English one, without its extension.
     std::vector<Pattern> m_patterns;
@@ -201,9 +203,14 @@ std::optional<Language> languageFromCode(std::string_view code) noexcept
     return std::nullopt;
 }
 
+bool hasTranslation() noexcept
+{
+    return !italian().empty();
+}
+
 Language language() noexcept
 {
-    return g_language;
+    return hasTranslation() ? g_language : Language::English;
 }
 
 void setLanguage(Language language)
@@ -226,16 +233,19 @@ void writeLanguage(const std::filesystem::path& settingsDirectory, Language lang
 
 void loadWorldTexts(const std::filesystem::path& worldDirectory)
 {
-    std::unordered_map<std::string, std::string> texts;
-    std::ifstream input(worldDirectory / "languages" / "it.json", std::ios::binary);
-    const auto document = nlohmann::json::parse(input, nullptr, false);
-    if (document.is_object()) {
-        for (const auto& [english, translation] : document.items()) {
-            if (translation.is_string()) {
-                texts.emplace(english, translation.get<std::string>());
+    const auto read = [&](const char* name) {
+        std::unordered_map<std::string, std::string> texts;
+        std::ifstream input(worldDirectory / "languages" / name, std::ios::binary);
+        const auto document = nlohmann::json::parse(input, nullptr, false);
+        if (document.is_object()) {
+            for (const auto& [english, translation] : document.items()) {
+                if (translation.is_string()) {
+                    texts.emplace(english, translation.get<std::string>());
+                }
             }
         }
-    }
+        return texts;
+    };
 
     std::unordered_map<std::string, std::string> sounds;
     std::error_code error;
@@ -246,17 +256,17 @@ void loadWorldTexts(const std::filesystem::path& worldDirectory)
             sounds.emplace(withoutExtension(name), "languages/it/" + name);
         }
     }
-    italian().setWorld(std::move(texts), std::move(sounds));
+    italian().set(read("it-player.json"), read("it.json"), std::move(sounds));
 }
 
 std::string translated(const std::string& english)
 {
-    return g_language == Language::Italian && !english.empty() ? italian()(english) : english;
+    return language() == Language::Italian && !english.empty() ? italian()(english) : english;
 }
 
 std::string translatedSound(const std::string& file)
 {
-    return g_language == Language::Italian ? italian().sound(file) : file;
+    return language() == Language::Italian ? italian().sound(file) : file;
 }
 
 std::optional<std::string> translatedSpeech(const std::string& english)

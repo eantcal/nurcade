@@ -583,6 +583,20 @@ namespace {
 	void updateBackgroundMusicMenu();
 
 	// Starts again from the English menus of the program.
+	void removeLanguageMenu(HMENU menu)
+	{
+		for (int item = GetMenuItemCount(menu) - 1; item >= 0; --item) {
+			if (const auto popup = GetSubMenu(menu, item)) {
+				if (GetMenuItemID(popup, 0) == ID_VIEW_LANGUAGE_ENGLISH) {
+					DeleteMenu(menu, item, MF_BYPOSITION);
+				}
+				else {
+					removeLanguageMenu(popup);
+				}
+			}
+		}
+	}
+
 	void rebuildMenus()
 	{
 		if (g_gameInfo) {
@@ -597,6 +611,9 @@ namespace {
 			return;
 		}
 		translateMenu(menu);
+		if (!hasTranslation()) {
+			removeLanguageMenu(menu);
+		}
 		CheckMenuRadioItem(menu, ID_VIEW_LANGUAGE_ENGLISH, ID_VIEW_LANGUAGE_ITALIAN,
 			language() == Language::Italian ? ID_VIEW_LANGUAGE_ITALIAN : ID_VIEW_LANGUAGE_ENGLISH, MF_BYCOMMAND);
 		const auto previous = g_fullscreen ? g_windowedMenu : GetMenu(g_hWnd);
@@ -2979,7 +2996,11 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 	g_currentProjectPath = projectPath;
 	g_currentWorldPath = worldPath;
 	g_currentWorldDir = worldDir;
+	const bool hadTranslation = hasTranslation();
 	loadWorldTexts(worldDir);
+	if (hasTranslation() != hadTranslation) {
+		rebuildMenus();
+	}
 	g_currentProjectDir = projectDir;
 	if (g_resuming) {
 		resumeSavedGame(*g_resuming);
@@ -3510,6 +3531,7 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			options.projectPath = g_gameInfo->firstWorld.string();
 			g_capture.setName(g_gameInfo->saves);
 			useFonts(*g_gameInfo);
+			loadWorldTexts(g_gameInfo->directory);
 		}
 	}
 	catch (const std::exception& error) {

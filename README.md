@@ -16,7 +16,7 @@ The player runs on Windows, with a [Linux version](#linux) that lacks only a few
 
 ## Two renderers, one game
 
-The same spots in the demo, from the same position and heading. On the left, the ray caster draws the classic demo. On the right, OpenGL draws the coastal demo, which keeps the floor plan and adds furniture, windows, columns and lighting.
+The same spots in the demo, from the same position and heading. On the left, the ray caster draws the classic demo. On the right, OpenGL draws a furnished version of it, with windows, columns and lighting, made for an earlier release.
 
 | Ray caster | OpenGL |
 |:---:|:---:|
@@ -76,7 +76,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `R` | Reload |
 | `Z` | Look through the scope of the sniper rifle, or stop |
 | `F` | Switch the flashlight on or off, once you have found one (OpenGL renderer) |
-| `Tab` | Show or hide the mission status (coastal demo) |
+| `Tab` | Show or hide the mission status (worlds with a mission) |
 | `P` | Pause the game. Then `S` saves it, `L` loads the saved game and `P` continues |
 | `F2` | Save the current scene as a PNG (Windows player) |
 | `F3` | Start or stop an animated GIF (Windows player) |
@@ -94,7 +94,7 @@ You can save almost anywhere, but not during the landing or a lift ride, or afte
 
 Windows captures go to `Pictures\nuRCADE` in your user folder, even when OneDrive redirects Pictures. F2 saves the rendered view at its native resolution without HUD or notifications. F3 records a silent looping GIF at up to 10 fps and 640 pixels wide. Stop with F3 or quit to finish saving. Both actions are also available under View.
 
-The coastal demo starts with a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. The dropship pilot, your own commander, the Doctor and the prisoner have voices of their own. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
+The OpenGL demo has a talking robot guide. **Audio → Robot guide voice** controls its spoken directions and tips. The dropship pilot, your own commander and the Doctor have voices of their own. **Audio → Read all event messages** is off by default. Both kinds of messages still appear in the event log.
 
 Walk over a weapon to collect it or a first aid kit to restore missing energy. The first computer unlocks the floor map automatically. A second computer adds enemies and keys. A third adds green crosses for first aid kits and cyan triangles for weapons still on the floor. With the guide robot beside you and the OpenGL renderer, press **M** to make the robot project this map as a hologram, and again to hide it. The hologram also marks your position, the way ahead and the destination. The corner map returns when you hide the hologram, fight or look away from the robot. The robot steps back or aside when you walk toward it and never blocks your way.
 
@@ -149,20 +149,12 @@ On Windows a game can also have a program of its own. Set `NURCADE_PLAYER_NAME`,
 
 ### The mission
 
-The coastal demo tells a story in an escape through a city and five buildings, **The Breach**. A company on the coast experiments with alien nodes, and armed men and androids guard it.
+There are two demo worlds, both in English:
 
-1. **School.** You are escorting Dr. Marsh, a scientist of the company, when a missile hits the dropship. It falls into the yard of a school. Before he dies, the Doctor warns you: the experiments at the headquarters may open a passage to an alien world. Your partner, Dr. Elena Ward, tried to stop them, and the company locked her up. Press **Enter** to skip the scene, and again to begin. You have only a combat knife, and a submachine gun with 14 rounds lies near the wreck. Cross the yard, the classrooms, the gym and the dining hall, an old churchyard and its church, and climb down the hatch in the sacristy. There are no lifts: each corridor locks behind you, and you cannot go back. The **sewers** lead under the city, past something that is not from this world, to the ladder of the city hospital.
-2. **Hospital.** Four floors, joined by a lift: the morgue in the basement, the emergency room, the isolation ward and surgery. The beds are full of people with a fever that no doctor can explain, and here you meet the first infected soldiers, who are no longer alive and run at you. The green key is in the emergency room, the red one in the isolation ward and the blue one in the operating theatre. The blue key opens the garage of the ambulances, where a car waits.
-3. **Hangar.** You drive out of the city before the army closes the roads. The company keeps a dropship in Hangar 3 of its old airfield, and soldiers guard it. Cross the field and walk up the ramp at the back of the ship: one of your pilots is on board.
-4. **Headquarters.** The dropship takes you to the rooftop of the company. You keep the weapons that you found. You meet no alien, because the nodes here are still dormant, but something has already come through: people of the company lie dead with plasma burns, alien matter grows between the desks, and two infected soldiers walk among them. The storage floor holds weapons, computers and safes. It is almost dark, so take one of the flashlights from the floor there and press **F** to switch it. You keep it in the next buildings. Find the green key in the personnel office, because the boardroom and the server room are behind it.
-5. **Annex.** Find the blue key in the Security Block and close the Breach, the hall where the creatures come in. The infected soldiers are here too, and the nodes are awake. The aliens with a launcher shoot plasma: kill one and walk over its body to take the gun. Now and then they also launch a missile from their shoulder. It follows you, but it turns slowly: step aside at the last moment, or put a wall in between.
-6. **Research building.** The green key is in the Armory and the red one in the Laboratory. The lift needs the red key to reach the Service Deck.
-7. **Archives.** Three keys lead to the Blue Vault, where the heart of the network grows. Destroy it and take the train again.
-8. **Prison.** The last stop. Elena is locked up in the Isolation Wing behind three barred gates in a row. Find the green key in the Cell Block, the red one in the Guard Quarters and the blue one at the Exercise Yard, then walk up to her. She follows you, also in the lift, and the dropship on the rooftop takes off only with both of you on board. There are no nodes here, only guards and androids.
+- **School** (`school.world.json`), for OpenGL, is one complete chapter. A missile brings down your dropship in the yard of a school. Press **Enter** to skip the scene, and again to begin. You have only a combat knife, and a submachine gun with 14 rounds lies near the wreck. Cross the yard, the classrooms, the gym and the dining hall, an old churchyard and its church, and climb down the hatch in the sacristy. There are no lifts: each corridor locks behind you, and you cannot go back. In the **sewers** under the city, find the ladder that leads out. If you die, you start again from the last door that closed behind you, or load your saved game.
+- **Classic** (`demo.world.json`), for the ray caster, is a facility of several floors joined by a lift, with keys, minimap and side panel.
 
-The robot leads you to the nodes of each building. A node explodes, so shoot it from a distance. After the headquarters, a node that notices you opens a **passage in time**, and the aliens come out of it one at a time. Destroy the node to close the passage: those still behind it never arrive, and count as stopped. When none is left, take the lift to the **Maglev Terminal** and board the train to the next building. You keep your weapons and your score, while keys, maps and nodes start again from zero. Each building has its own music.
-
-There are no lives to count and no recovery stations. If you die, you start the building again from its entrance (from the school to the sewers, from the last level), or load your saved game. Killing every enemy is not required. Enemies, nodes, explored levels and items all add to the final score.
+Killing every enemy is not required. Enemies, explored levels and items all add to the final score.
 
 ## nuRCADE in Action: Screenshots
 
@@ -302,8 +294,7 @@ ctest --test-dir out/build/linux-x64
 ./out/build/linux-x64/nuRCADEPlayer res/worlds/demo_embedded/demo.world.json
 ```
 
-The Linux build does not generate the coastal demo. Pass the path of the
-`school.world.json` produced by a Windows build, and keep `hospital.world.json`, `hangar.world.json`, `office.world.json`, `annex.world.json`, `research.world.json`, `archives.world.json`, `prison.world.json` and `props` beside it. On WSL, start the player with
+For the OpenGL demo, pass `res/worlds/demo_embedded/school.world.json`. On WSL, start the player with
 `GALLIUM_DRIVER=d3d12` to use the graphics card instead of software rendering.
 
 In a lift, choose the floor with a click, **1-9** or the arrows and **Enter**, or press
@@ -315,14 +306,16 @@ game run before it. Best scores and the saved game are kept in `~/.local/share/n
 
 ### Language
 
-The game is in English and Italian. Choose with **View → Language**; the texts change at once and the
-player remembers the choice. The first time it follows the language of the system.
-`--language=en` or `--language=it` chooses for one session only. The voices follow the language too. The signs in the levels and the editor are in English.
+The player, the demo and the editor are in English. A game can bring an Italian translation in its `languages`
+folder, beside the world files and beside `game.json`:
 
-The texts of the engine are in `src/engine/ItalianTexts.cpp`. A world keeps its own in
-`languages/it.json`, beside the world file: a JSON object from each English text to its translation.
-A text without a translation stays in English, and is read by the English voice. Recorded words can
-have a translation too: `languages/it/effects/line.wav` replaces `effects/line.ogg`.
+- `it.json` has the texts of the world: a JSON object from each English text to its translation.
+- `it-player.json` has those of the player, such as `"Find the {} key": "Trova la chiave {}"`. Each `{}` takes a part of the text.
+- `it/` has recorded words: `languages/it/effects/line.wav` replaces `effects/line.ogg`.
+
+With a translation, **View → Language** changes the texts at once and the player remembers the choice. The first time
+it follows the language of the system. `--language=en` or `--language=it` chooses for one session only. A text without a
+translation stays in English, and is read by the English voice. `-DNURCADE_ITALIAN_VOICES=ON` in CMake adds Italian voices.
 
 ### OpenGL renderer
 
@@ -417,19 +410,6 @@ Save the ramp world as version 3 and play it with `--renderer=opengl`. **File �
 Export world as version 2** lists each ramp it removes. The exported cell keeps
 its floor texture and low-edge height as a flat floor.
 
-To try a ramp in the Armory & Infirmary courtyard, run the following from the
-repository root in PowerShell 7. The output directory must be new.
-
-```powershell
-$world = .\tests\New-DemoCourtyardRamp.ps1 -OutputDirectory .\out\courtyard-ramp
-.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe $world
-```
-
-Head north from the starting point and turn west through the first wooden
-opening. The ramp has a landing and can be crossed in either direction.
-Cross the ramp, then follow the outer wall north into the plaza with the stone
-column.
-
 ### Decorative columns
 
 In the editor, select a map cell and choose **Columns → Add at selected cell**.
@@ -458,10 +438,7 @@ converts the mesh and base color to nuRCADE assets. Save beside the original
 world to keep the relative texture paths. The 3D Map View and OpenGL display the
 model. A version 2 export lists and omits the model placements and geometry.
 
-Add **-IncludeAvocado** to the courtyard demo command above to see the imported
-Khronos Avocado in the north plaza near the column. Add **-SolidObjects** to
-enable movement collision for the courtyard objects. Placed objects default to
-decorative, and the version 2 export reports any solid objects it removes.
+Placed objects default to decorative, and the version 2 export reports any solid objects it removes.
 
 ### 3D models for sprites
 
@@ -492,48 +469,21 @@ falloff from up to 16 nearby lights per view. Each of them
 casts soft shadows from opaque, static geometry. The shadow maps are built
 when the level is loaded. The editor shows the light in the 3D Map View.
 
-### Furnished demo levels
+### Demo worlds
 
-With PowerShell 7 (`pwsh`) on `PATH`, building the player generates the coastal
-demo in the build tree and includes it in the installer. Launch the OpenGL
-player without a map to start inside the dropship. The pilot circles the building
-and explains the mission; then the ship lands on the roof. Enter
-skips the intro. `--renderer=software` starts the classic demo, which remains
-available as `res/worlds/demo_embedded/demo.world.json`.
+Launch the OpenGL player without a map to start `school.world.json`. `--renderer=software` starts the classic demo,
+`demo.world.json`. Both are in `res/worlds/demo_embedded` with their images, sounds and models, open in the editor and are
+part of the installer. [Asset credits](res/worlds/demo_embedded/ASSET_ATTRIBUTIONS.md)
 
-The HUD shows the game's time of day. It starts at 19:30, at dusk, and advances one game
-minute every five seconds of play. On the rooftop, F4 jumps to the next of
-08:00, 12:00, 18:00 and 19:30. The clock continues from that time.
+The HUD shows the game's time of day. It advances one game minute every five seconds of play. F4 jumps to the next of
+08:00, 12:00, 18:00 and 19:30.
 
-Run the following in PowerShell 7 from the repository root to generate the
-furnished version 3 demo and play it in OpenGL. The output directory must be new.
-
-```powershell
-$world = .\tests\New-DemoEnvironmentProps.ps1 -OutputDirectory .\out\courtyard-props
-.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe --renderer=opengl $world
-```
-
-Armory & Infirmary has two lit lamps in the north courtyard and supply carts
-in the interior. The west and east rooms in Laboratory's south wing each have
-a ramp with a landing and a cool work light. Additional lights mark the north
-rooms. The courtyard ramp is still available.
-
-The elevator of the furnished demo also serves **Service Deck (8)** and **Coastal Rooftop (9)**. In
-the story, these floors are divided between the research building, the archives and the prison, which has the rooftop. All cabins use matching metal-lined walls and a single north-facing
-sliding door. The rooftop cabin has a concrete housing set into the deck.
-The terrace has two ramps, four lit lamps and a collidable glass parapet. Its `panorama360` layer option uses a 2:1 equirectangular image.
-OpenGL samples it in the viewing direction as the player turns and looks up
-or down. The terrace is the top of a tower in a coastal city. The nearest streets are 3D towers, the panorama continues the same street grid to the horizon, and the lights come on at dusk.
+The `panorama360` option of a layer uses a 2:1 equirectangular image. OpenGL samples it in the viewing direction as the
+player turns and looks up or down.
 
 #### Stories across worlds
 
-The player build generates `school.world.json`, `hospital.world.json`, `hangar.world.json`,
-`office.world.json`, `annex.world.json`,
-`research.world.json`, `archives.world.json` and `prison.world.json`, in the order of
-the story. The plans are in `story-office.json`, `story.json`, `story-prison.json`, `story-school.json`, `story-hospital.json` and `story-hangar.json`, all in
-`tests/fixtures/environment-props`, and `tests/Add-DemoStory.ps1` builds them. The floors
-of the headquarters, the annex, the prison, the school, the hospital and the hangar are drawn with symbols. The other two share the furnished floors above. Any world can use the same rules with
-an optional `mission` object next to `gameGoal`:
+Any world can have an optional `mission` object next to `gameGoal`, and lead to the next one:
 
 | Field | Meaning |
 |---|---|
@@ -550,12 +500,12 @@ an optional `mission` object next to `gameGoal`:
 | `restartOnDeath` | Any number of attempts, from the entrance or the latest passage |
 | `losesWeapons` | The weapons of the previous world stay behind |
 
-`gameGoal` is one cell, or a strip of cells when it has `rows`. The whole carriage of the maglev is
-a goal, so the train leaves as soon as the player is on board.
+`gameGoal` is one cell, or a strip of cells when it has `rows`. The whole carriage of a train can be
+a goal, so that it leaves as soon as the player is on board.
 
 A layer transition with `automaticSeconds` and no `trigger` moves the player by
-itself after that time, to the same position on the other level. The maglev
-tunnel uses it.
+itself after that time, to the same position on the other level. A ride
+through a tunnel can use it.
 
 A layer transition with a `passage` is a corridor without a way back. Both levels
 draw the same corridor: `row`, `column`, `rows` and `columns` are its cells between
@@ -595,49 +545,14 @@ object of the world:
 An enemy may have a `launcher`, plasma that it shoots from its shoulders besides its own attack: `damage`, `intervalSeconds`,
 `speedCells`, `rangeCells`, `color` and the `muzzles`, each `[aside, up, ahead]` as fractions of its size.
 
-The medical cart demonstrates optional OpenGL PBR with point-light highlights,
-a tangent-space normal map and the glTF roughness (green) and metallic (blue)
+Models can use OpenGL PBR with highlights, a tangent-space normal map and the glTF roughness (green) and metallic (blue)
 channels. The model's optional material stores texture IDs and scalar factors
 with the world. Model assets without that material retain their original
-shading. The current example uses direct lighting.
-
-The demo places textured Poly Haven models across the facility, including
-microscope benches in Laboratory, book carts in Library, compressors in
-Industrial Complex, and drawers and transit crates in the secure areas.
-The meeting table in Legal Office sits below the player's eye line, with
-nine chairs arranged around it. Props have movement collision enabled.
-[Asset credits](tests/fixtures/environment-props/README.md)
-
-### Compare the demo elevator
-
-The cabin panel uses the same numbered floor list throughout a world.
-It marks the current floor and shows which floors are reachable from this
-cabin. Choose a floor by clicking, pressing its number, or using the arrows
-and Enter.
-
-From the repository root, use PowerShell 7 to create a checkpoint at the
-Armory & Infirmary elevator. The checkpoint uses the demo's assets and
-transitions, with the player positioned inside the cabin.
-
-```powershell
-$checkpoint = Join-Path ([IO.Path]::GetTempPath()) ("nurcade-elevator-" + [guid]::NewGuid())
-$world = .\tests\New-DemoElevatorCheckpoint.ps1 -OutputDirectory $checkpoint
-$player = '.\out\build\vs2026-x64\Release\nuRCADEPlayer.exe'
-& $player --renderer=software --dev --immortal --no-music --no-effects $world
-& $player --renderer=opengl --dev --immortal --no-music --no-effects $world
-```
-
-Run the player once per renderer at the same window size. Wait for the door to
-open and capture the destination panel with **Laboratory** selected and
-`LAYER level_1` in the HUD. Tap Enter once. After the door reopens and the
-camera settles, capture the Laboratory view with `LAYER level_0`. Both runs
-should show position `2.50, 14.50` and heading `270°` in both captures.
-To check persistence with a populated inventory, grant the same keys and
-weapons before each trip using the development **Game** menu.
+shading.
 
 ### Optional neural text-to-speech
 
-nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. In English one model reads for everybody. In Italian a woman reads for the guide and the prisoner, and a man for the others. nuRCADE changes its pitch and speed, and makes the pilot sound like a machine. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
+nuRCADE uses `sherpa-onnx` neural TTS for spoken event messages. One model reads for everybody. nuRCADE changes its pitch and speed, and makes the pilot sound like a machine. Sound effects and background music still use the Windows audio stack. On x64, CMake downloads the official shared SDK and the deep male Piper `en_GB-alan-medium-int8` voice when no local installation is found, then places the DLLs and model beside the player. Downloads are cached inside the build directory. A local installation can still be provided through the `sherpa-onnx` pkg-config package or `SHERPA_ONNX_ROOT`.
 
 The bundled build needs no environment variables. These optional overrides select another compatible model:
 

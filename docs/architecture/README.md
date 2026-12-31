@@ -348,9 +348,9 @@ The school has no lifts. A `Passage` of `Lifts` is a corridor that two levels sh
 **Language.** Everything inside the game is in English, such as messages and saved games.
 [`translated()`](../../src/engine/Language.h) replaces a text only when it is shown, so the language can change at any
 moment. `HudCanvas` calls it for everything it draws; native menus and dialogs call it on their own. It looks for the whole
-text, then for its sentences, then for patterns such as `Find the {} key`. The engine texts are in
-[`ItalianTexts.cpp`](../../src/engine/ItalianTexts.cpp), those of a world in its `languages/it.json`. The tests fail when
-a text of the story has no translation. `translatedSpeech()` does the same for a text to read aloud, but gives up when a
+text, then for its sentences, then for patterns such as `Find the {} key`. The engine itself has
+no translation. A game brings one: `languages/it-player.json` for the texts of the player, `languages/it.json` for its own.
+Without them `language()` is always English, and the menus do not offer a choice. `translatedSpeech()` does the same for a text to read aloud, but gives up when a
 part has no translation, so that a voice never reads the wrong language. `translatedSound()` finds recorded words.
 
 **Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.

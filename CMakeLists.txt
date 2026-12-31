@@ -14,6 +14,7 @@ endif()
 include(CTest)
 include(FetchContent)
 
+option(NURCADE_ITALIAN_VOICES "Download the Italian voices, for a game with an Italian translation" OFF)
 option(NURCADE_ENABLE_NEURAL_TTS
     "Use sherpa-onnx neural TTS when the library and a runtime model are available"
     ON)
@@ -70,7 +71,6 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/MenuBar.cpp
     src/engine/Mission.cpp
     src/engine/Portals.cpp
-    src/engine/ItalianTexts.cpp
     src/engine/Language.cpp
     src/engine/MissionPanel.cpp
     src/engine/PauseMenu.cpp
@@ -134,7 +134,6 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Recording.h
     src/engine/MenuBar.h
     src/engine/Mission.h
-    src/engine/ItalianTexts.h
     src/engine/Language.h
     src/engine/MissionPanel.h
     src/engine/PauseMenu.h
@@ -230,7 +229,6 @@ set(NURCADE_DEMO_HEADERS
 file(GLOB_RECURSE NURCADE_RESOURCE_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/*"
     "${CMAKE_CURRENT_SOURCE_DIR}/res/examples/*")
-list(FILTER NURCADE_RESOURCE_FILES EXCLUDE REGEX "/worlds/demo_embedded/(coastal[.]world[.]json|props)(/|$)")
 
 add_library(nuRCADEEngine STATIC
     ${NURCADE_ENGINE_SOURCES}
@@ -362,10 +360,14 @@ if(NURCADE_ENABLE_NEURAL_TTS)
                 DESTINATION "${NURCADE_TTS_MODEL_EXTRACT_DIR}")
         endif()
 
-        # The Italian voices share the pronunciation data of the English one.
-        foreach(NURCADE_VOICE IN ITEMS
+        # They share the pronunciation data of the English one.
+        set(NURCADE_ITALIAN_VOICE_LIST "")
+        if(NURCADE_ITALIAN_VOICES)
+            set(NURCADE_ITALIAN_VOICE_LIST
                 "it_IT-paola-medium 2b975ed305391c056944a4dde67ee754dd824099503a860295bb4c1d724662d8"
                 "it_IT-riccardo-x_low afc2ea457fd45420dbdd87db4b3927b4fc97b00511964d474bb43e03092d37c1")
+        endif()
+        foreach(NURCADE_VOICE IN LISTS NURCADE_ITALIAN_VOICE_LIST)
             string(REPLACE " " ";" NURCADE_VOICE "${NURCADE_VOICE}")
             list(GET NURCADE_VOICE 0 NURCADE_VOICE_NAME)
             list(GET NURCADE_VOICE 1 NURCADE_VOICE_HASH)
@@ -539,43 +541,22 @@ add_custom_target(nuRCADEPackageResources
     DEPENDS ${NURCADE_RESOURCE_FILES})
 set_target_properties(nuRCADEPackageResources PROPERTIES FOLDER "Packaging")
 
-find_program(NURCADE_PWSH pwsh)
-if(NURCADE_PWSH)
-    set(NURCADE_COASTAL_DIR "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded")
-    # The buildings of the story, in order.
-    set(NURCADE_STORY_WORLDS office annex research archives prison school hospital hangar)
-    list(TRANSFORM NURCADE_STORY_WORLDS REPLACE "(.+)" "${NURCADE_COASTAL_DIR}/\\1.world.json")
-    file(GLOB NURCADE_COASTAL_FIXTURES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.json"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.jpg"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/environment-props/*.png")
+# The player looks for the demo next to its own folder. Other worlds in there stay.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(NURCADE_DEMO_FILES ${NURCADE_RESOURCE_FILES})
+    list(FILTER NURCADE_DEMO_FILES INCLUDE REGEX "/worlds/demo_embedded/")
     add_custom_command(
-        OUTPUT ${NURCADE_STORY_WORLDS} "${NURCADE_COASTAL_DIR}/demo.world.json"
-        COMMAND "${NURCADE_PWSH}" -NoProfile -File
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/Update-CoastalDemoWorld.ps1"
-            -OutputDirectory "${NURCADE_COASTAL_DIR}"
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/demo.world.json"
-            tests/Update-CoastalDemoWorld.ps1
-            tests/New-DemoEnvironmentProps.ps1
-            tests/New-DemoCourtyardRamp.ps1
-            tests/Add-DemoUpperFloors.ps1
-            tests/Add-DemoFloorPlan.ps1
-            tests/Add-DemoStory.ps1
-            ${NURCADE_COASTAL_FIXTURES}
-        COMMENT "Generating the coastal demo world and rooftop intro"
-        VERBATIM)
-    # The translations change more often than the worlds, which take minutes to generate.
-    add_custom_target(nuRCADECoastalDemo
+        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/demo.stamp"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded/languages"
-            "${NURCADE_COASTAL_DIR}/languages"
-        DEPENDS ${NURCADE_STORY_WORLDS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/res/worlds/demo_embedded"
+            "${CMAKE_CURRENT_BINARY_DIR}/res/worlds/demo_embedded"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_CURRENT_BINARY_DIR}/demo.stamp"
+        DEPENDS ${NURCADE_DEMO_FILES}
+        COMMENT "Copying the demo worlds"
         VERBATIM)
-    add_dependencies(nuRCADEPlayer nuRCADECoastalDemo)
-    set_target_properties(nuRCADECoastalDemo PROPERTIES FOLDER "Packaging")
-else()
-    message(STATUS "PowerShell 7 (pwsh) was not found; the build will use the classic demo world")
+    add_custom_target(nuRCADEDemo DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/demo.stamp")
+    add_dependencies(nuRCADEPlayer nuRCADEDemo)
+    set_target_properties(nuRCADEDemo PROPERTIES FOLDER "Packaging")
 endif()
 
 ###############################################################################
@@ -730,18 +711,7 @@ install(DIRECTORY res/
         PATTERN "*.wma"
         PATTERN "*.mid"
         PATTERN "*.midi"
-        PATTERN "*.txt"
-        REGEX " - backup[.]json$" EXCLUDE
-        REGEX "/worlds/demo_embedded/((coastal|office|annex|research|archives|prison|school|hospital|hangar)[.]world[.]json|props)(/|$)" EXCLUDE)
-
-if(NURCADE_PWSH)
-    install(FILES ${NURCADE_STORY_WORLDS}
-        DESTINATION res/worlds/demo_embedded
-        COMPONENT engine)
-    install(DIRECTORY "${NURCADE_COASTAL_DIR}/props/"
-        DESTINATION res/worlds/demo_embedded/props
-        COMPONENT engine)
-endif()
+        PATTERN "*.txt")
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/COPYING"
     DESTINATION .

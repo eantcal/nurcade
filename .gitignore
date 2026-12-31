@@ -20,16 +20,6 @@
 /.vs/WinRayCast/v17/.suo
 /.vs/WinRayCast/v17/ipch/AutoPCH
 /out/
-/res/worlds/demo_embedded/coastal.world.json
-/res/worlds/demo_embedded/office.world.json
-/res/worlds/demo_embedded/annex.world.json
-/res/worlds/demo_embedded/research.world.json
-/res/worlds/demo_embedded/archives.world.json
-/res/worlds/demo_embedded/prison.world.json
-/res/worlds/demo_embedded/school.world.json
-/res/worlds/demo_embedded/hospital.world.json
-/res/worlds/demo_embedded/hangar.world.json
-/res/worlds/demo_embedded/props/
 bin/
 obj/
 .claude

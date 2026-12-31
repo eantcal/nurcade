@@ -9,8 +9,7 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
 
 - The [dropship sound credits](effects/dropship/CREDITS.md) cover landing and hatch audio.
 - The [footstep credits](effects/footsteps/CREDITS.md) cover the surface sounds used throughout the demo.
-- The [Cyborg guard sound credits](effects/enemies/cyborg/CREDITS.md) cover its steps and servos.
-- The [Tusked brute](effects/enemies/brute/CREDITS.md), [Missile brute](effects/enemies/gunner/CREDITS.md), and [Berserk soldier](effects/enemies/soldier/CREDITS.md) sound credits cover their spoken lines, grunts, steps, and the brutes' attacks. The lines use a synthetic voice based on the CSTR VCTK Corpus (CC BY 4.0). The [Italian lines](languages/it/effects/enemies/CREDITS.md) use one based on The M-AILABS Speech Dataset.
+- The [Berserk soldier credits](effects/enemies/soldier/CREDITS.md) cover its spoken lines, grunts and steps. The lines use a synthetic voice based on the CSTR VCTK Corpus (CC BY 4.0).
 - `effects/pickups/bling1.ogg` - key pickup sound. Source:
   https://freesound.org/s/80921/. Copyright: JustinBW @ FreeSound (2009).
   License: Creative Commons Attribution 3.0 Unported (CC-BY-3.0),
@@ -40,13 +39,38 @@ The Ogg Vorbis files listed below were converted from the original MP3 files. No
   http://soundbible.com/1952-Punch-Or-Whack.html. Copyright: Vladimir @
   SoundBible (2011). License: Creative Commons 0 (CC0),
   https://creativecommons.org/publicdomain/zero/1.0/.
-- `audio/tension_specimens.ogg`, `audio/tension_machines.ogg`, `audio/tension_vaults.ogg` and `audio/tension_prison.ogg` were composed and synthesised for nuRCADE.
+- `audio/tension_prison.ogg` was composed and synthesised for nuRCADE.
 - The cries in `effects/enemies/rifleman` and `effects/enemies/argine07` (`hurt-*.wav` and `death-*.wav`) were made for nuRCADE from vowels of the Piper `it_IT-riccardo-x_low` voice, with a new pitch, length and level. Falls and equipment were synthesized. The voice was trained on [The M-AILABS Speech Dataset](https://github.com/imdatceleste/m-ailabs-dataset), Copyright (c) 2017-2019 by the original creators @ M-AILABS, which permits any use, including commercial use.
 - `effects/breaking/glass-break.wav` and `effects/breaking/glass-crack.wav` were generated for nuRCADE.
 - `effects/door_hinged.ogg` was generated for nuRCADE.
-- The images and sounds of `weapons/plasma_gun` were generated for nuRCADE. The arms come from the submachine gun.
+- The sounds of `weapons/plasma_gun` were generated for nuRCADE.
 - The images and the sound of `weapons/sniper_rifle` and the images of `sprites/items/item_weapon_sniper_rifle` were generated for nuRCADE. The arms come from the submachine gun.
 - `effects/wading.wav` and the sounds in `effects/enemies/sentinel` were generated for nuRCADE.
-- `audio/maglev_ride.ogg` and the `alien_node` and `time_rift` sprites, with the sound of the passage, were generated for nuRCADE.
 - The images of `sprites/items/item_flashlight` and `effects/pickups/flashlight.wav` were generated for nuRCADE.
 - The images of `weapons/combat_knife` and `weapons/combat_knife/sounds/swing.ogg` were generated for nuRCADE.
+
+## Models and surfaces of the school
+
+| Demo model | Source |
+|---|---|
+| Street lamp | Josh Dean, [Street Lamp 01](https://polyhaven.com/a/street_lamp_01) |
+| Metal office desk | Ulan Cabanilla, [Metal Office Desk](https://polyhaven.com/a/metal_office_desk) |
+| Cyborg guard | Irondust, [Sci-fi soldier (CC0)](https://opengameart.org/content/sci-fi-soldier) |
+| Ammo box | [Ammo Box](https://polyhaven.com/a/ammo_box) |
+| Map computer | Arrangemonk, [Classic Laptop](https://polyhaven.com/a/classic_laptop) |
+| Fire extinguisher | UM JOORIN, [Korean Fire Extinguisher 01](https://polyhaven.com/a/korean_fire_extinguisher_01) |
+
+The Poly Haven models and scans are [CC0](https://polyhaven.com/license). The dead guard and the pilot come from the cyborg guard.
+
+| Material | Source | Used for | Files |
+|---|---|---|---|
+| `factory_brick` | Rob Tuytel, [Factory Brick](https://polyhaven.com/a/factory_brick) | Building shell | Original 1K JPEG |
+| `concrete_wall_001` | Dimitrios Savva and Rico Cilliers, [Concrete Wall 001](https://polyhaven.com/a/concrete_wall_001) | Other partitions | 8-bit PNG |
+| `worn_tile_floor` | Dimitrios Savva, [Worn Tile Floor](https://polyhaven.com/a/worn_tile_floor) | Floor | Original 1K JPEG |
+
+The dropship is [tevy's Sci-Fi Dropship](https://tevy.dev/models/scifi-dropship), version 1, LOD2, under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), with a new finish, cockpit and wreck.
+
+Everything else in `props` and in the models of `school.world.json` was made for nuRCADE: the school, the church, the
+sewers, their furniture, the cars, the plants, the city around them, the soldiers, Argine 07, Dr. Marsh, the robots, the alien matter and
+the sprites rendered from them. The school is called ITI Marconi. Two blackboards carry a flux through a cone in the handwriting of the author.

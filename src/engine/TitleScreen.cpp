@@ -79,8 +79,10 @@ std::vector<TitleScreen::Item> TitleScreen::items(const Options& options) const
         break;
     case Page::Options: {
         const auto state = [](bool on) { return on ? "On" : "Off"; };
-        // In its own language, so that everybody finds theirs.
-        items.push_back({ "Language", {}, Action::Language, {}, language() == Language::Italian ? "Italiano" : "English" });
+        if (hasTranslation()) {
+            // In its own language, so that everybody finds theirs.
+            items.push_back({ "Language", {}, Action::Language, {}, language() == Language::Italian ? "Italiano" : "English" });
+        }
         items.push_back({ "Fullscreen", {}, Action::Fullscreen, {}, state(options.fullscreen) });
         items.push_back({ "Background music", {}, Action::Music, {}, state(options.music) });
         items.push_back({ "Sound effects", {}, Action::Effects, {}, state(options.effects) });

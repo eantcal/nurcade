@@ -13,6 +13,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
@@ -127,10 +129,18 @@ TEST(MissionSummaryHudTests, CountsAndPointsStandInColumns)
 
 TEST_F(HudTests, ShowsTheLanguageOfThePlayer)
 {
+    const auto folder = std::filesystem::temp_directory_path() / "nurcade-hud-language";
+    std::filesystem::create_directories(folder / "languages");
+    std::ofstream(folder / "languages" / "it-player.json") << R"({ "Find the {} key": "Trova la chiave {}", "blue": "blu",
+        "TIME {}": "ORA {}", "LIVES {}": "VITE {}", "Take the lift to {}.": "Prendi l'ascensore per: {}.",
+        "Watch for guards.": "Attento alle guardie." })";
+    loadWorldTexts(folder);
     setLanguage(Language::Italian);
     draw();
     const auto lines = wrapText(canvas, "Take the lift to Church. Watch for guards.", 1000, HudFont::Small);
     setLanguage(Language::English);
+    loadWorldTexts({});
+    std::filesystem::remove_all(folder);
     for (const auto* text : { "Trova la chiave blu", "ORA 08:30", "VITE 3" }) {
         EXPECT_TRUE(canvas.shows(text)) << text;
     }

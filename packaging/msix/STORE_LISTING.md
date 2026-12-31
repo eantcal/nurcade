@@ -56,7 +56,7 @@ nuRCADE
 Limit 1000 characters. The first 270 are shown at once.
 
 ```text
-A first-person shooter in the spirit of the 90s, with the engine and the editor to build your own. Escape from a crash at dusk, fight through five buildings, close the Breach and bring your partner home.
+A first-person shooter in the spirit of the 90s, with the engine and the editor to build your own. Escape from a crash at dusk, cross a school and an old church, and find the way out through the sewers.
 ```
 
 ### Description
@@ -66,15 +66,13 @@ Limit 10,000 characters.
 ```text
 nuRCADE is a first-person shooter, the engine that runs it, and an editor to build your own worlds. All of it is free and open source.
 
-THE BREACH
-A missile brings down your dropship at dusk, in the yard of a school. With a knife and a talking robot as your guide, reach the company on the coast that is about to open a passage to an alien world.
-- An escape through a school, an old church, the sewers and a hospital full of strange patients, then a drive to an airfield and a stolen dropship.
-- Five buildings linked by a maglev train: headquarters, annex, research building, archives and prison.
-- Keys, lifts, secure doors, dark storage floors and a flashlight.
-- Soldiers, infected soldiers, androids, flying sentinels and aliens that come through passages in time.
-- A knife, firearms, a sniper rifle with a scope and an alien plasma gun taken from its owner.
-- Your partner, a scientist, to free from a cell and lead to safety.
-- Save at almost any point. No lives to count.
+THE DEMO
+A missile brings down your dropship at dusk, in the yard of a school. You have a knife and a talking robot as your guide, and every door locks behind you.
+- One complete chapter: the school, an old churchyard and its church, and the sewers under the city.
+- Soldiers, androids and flying sentinels.
+- A knife, a submachine gun, a sniper rifle with a scope and a flashlight.
+- A second world for the classic ray caster, with keys and lifts.
+- Save at almost any point.
 
 TWO RENDERERS
 - OpenGL: sunlight, shadows, 3D models and widescreen at the full resolution of your display.
@@ -86,7 +84,7 @@ MAKE YOUR OWN
 - Start the game from the editor with one click.
 - Export a playable copy to share.
 
-nuRCADE needs a keyboard, a mouse for the editor and a graphics card with OpenGL 3.3. The game and its voices are in English and Italian. It collects no data.
+nuRCADE needs a keyboard, a mouse for the editor and a graphics card with OpenGL 3.3. It collects no data.
 ```
 
 ### Product features
@@ -94,7 +92,7 @@ nuRCADE needs a keyboard, a mouse for the editor and a graphics card with OpenGL
 Up to 20 items of 200 characters.
 
 ```text
-A complete first-person story in five buildings
+A complete first-person chapter to play
 OpenGL renderer with sunlight, shadows and 3D models
 Classic ray caster with the look of the 90s
 Talking robot guide with a holographic map
@@ -129,72 +127,8 @@ Copyright (c) Antonino Calderone. Released under the MIT License.
 PNG, at least 1366 x 768, and four or more. The `screenshots` folder has smaller images for the README, so
 take new ones with F2 in fullscreen:
 
-1. The dropship on the rooftop at dusk.
+1. The wreck of the dropship in the yard at dusk.
 2. A fight in a corridor, with the robot beside you.
-3. The maglev terminal.
-4. Elena behind the bars of the cell.
+3. The church.
+4. The sewers with the flashlight on.
 5. The editor with a floor plan and its 3D view.
-
-## Store listing (Italiano)
-
-Optional: the package only declares English, because the editor is in English. Add Italian to the listing by
-hand to use these texts.
-
-### Short description
-
-```text
-Uno sparatutto in prima persona nello spirito degli anni '90, con il motore e l'editor per crearne uno tuo. Scampa a uno schianto al tramonto, attraversa cinque edifici, chiudi la Breccia e porta in salvo la tua compagna.
-```
-
-### Description
-
-```text
-nuRCADE è uno sparatutto in prima persona, il motore che lo fa girare e un editor per costruire i tuoi mondi. È tutto gratuito e open source.
-
-THE BREACH
-Al tramonto un missile abbatte la tua astronave nel cortile di una scuola. Con un coltello e un robot parlante come guida, raggiungi l'azienda sulla costa che sta per aprire un passaggio verso un mondo alieno.
-- Una fuga attraverso una scuola, una vecchia chiesa, le fogne e un ospedale pieno di strani pazienti, poi un viaggio in auto fino a un aeroporto e una navetta da rubare.
-- Cinque edifici collegati da un treno a levitazione: sede centrale, annesso, centro di ricerca, archivi e prigione.
-- Chiavi, ascensori, porte di sicurezza, magazzini al buio e una torcia.
-- Soldati, soldati infetti, androidi, sentinelle volanti e alieni che escono da passaggi nel tempo.
-- Un coltello, armi da fuoco, un fucile di precisione con cannocchiale e un fucile al plasma alieno da togliere al suo proprietario.
-- La tua compagna, una scienziata, da liberare dalla cella e portare in salvo.
-- Salvataggio quasi in ogni momento. Nessuna vita da contare.
-
-DUE MODI DI DISEGNARE
-- OpenGL: luce del sole, ombre, modelli 3D e formato panoramico alla piena risoluzione dello schermo.
-- Ray caster classico: l'aspetto dei primi anni '90, una striscia di muro alla volta.
-
-CREA IL TUO GIOCO
-- Disegna le mappe su una griglia, piano per piano, e guardale in 3D.
-- Sistema muri, porte, ascensori, luci, nemici, armi e modelli 3D.
-- Avvia il gioco dall'editor con un clic.
-- Esporta una copia giocabile da condividere.
-
-nuRCADE richiede una tastiera, un mouse per l'editor e una scheda grafica con OpenGL 3.3. Il gioco e le voci sono in italiano e in inglese. Non raccoglie dati.
-```
-
-### Product features
-
-```text
-Una storia completa in prima persona, in cinque edifici
-Grafica OpenGL con luce del sole, ombre e modelli 3D
-Ray caster classico con l'aspetto degli anni '90
-Robot guida parlante con mappa olografica
-Editor di mondi con anteprima 3D incluso
-Salva e riprendi quasi in ogni momento
-Schermate e registrazioni GIF con un tasto
-Gratuito e open source, senza pubblicità né raccolta di dati
-```
-
-### Keywords
-
-```text
-FPS
-sparatutto retro
-raycasting
-prima persona
-editor di livelli
-motore di gioco
-open source
-```

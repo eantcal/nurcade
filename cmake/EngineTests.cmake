@@ -45,10 +45,6 @@ add_executable(nuRCADETests
     tests/WorldMeshBuilderTests.cpp
     tests/BenchmarkScene.h)
 
-if(TARGET nuRCADECoastalDemo)
-    add_dependencies(nuRCADETests nuRCADECoastalDemo)
-    target_compile_definitions(nuRCADETests PRIVATE NURCADE_STORY_DIR="${NURCADE_COASTAL_DIR}")
-endif()
 target_include_directories(nuRCADETests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/render"
