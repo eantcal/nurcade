@@ -73,6 +73,11 @@ struct SpriteActor {
     double noiseAlertSecondsRemaining = 0.0;
     double noiseAlertRadiusCells = 0.0;
     ActorMind mind; // Without one, the actor simply walks toward the player in sight.
+    // Somebody who can be hurt, but is no enemy.
+    bool harmless() const noexcept
+    {
+        return !chasePlayer && attackDamage <= 0.0 && missileDamage <= 0.0 && launcher.damage <= 0.0;
+    }
     bool dead = false;
     bool deathAnimationStarted = false;
     std::optional<BodyFall> fall; // Over a parapet, or away from a wall.

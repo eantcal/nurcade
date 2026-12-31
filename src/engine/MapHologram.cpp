@@ -123,7 +123,7 @@ void drawActorsAndSupplies(Painter& paint, const MinimapView& view, auto&& place
 {
     for (const auto& actor : view.combat.actors) {
         const auto* sprite = view.sprites.get(actor.spriteIndex);
-        if (!actor.dead && (actor.maxHealth <= 0 || actor.health > 0) && sprite && sprite->visible) {
+        if (!actor.dead && !actor.harmless() && (actor.maxHealth <= 0 || actor.health > 0) && sprite && sprite->visible) {
             paint.disc(place(sprite->x, sprite->y), 5, hudRgb(255, 96, 48), 1);
         }
     }

@@ -326,7 +326,7 @@ void drawMinimap(HudCanvas& canvas, int left, int top, int size, const MinimapVi
     if (view.kit.mapShowsActors) {
         for (const auto& actor : view.combat.actors) {
             const auto* sprite = view.sprites.get(actor.spriteIndex);
-            if (!actor.dead && (actor.maxHealth <= 0.0 || actor.health > 0.0) && sprite && sprite->visible) {
+            if (!actor.dead && !actor.harmless() && (actor.maxHealth <= 0.0 || actor.health > 0.0) && sprite && sprite->visible) {
                 dot(place(sprite->x, sprite->y), 3, hudRgb(255, 118, 36), hudRgb(40, 8, 0));
             }
         }

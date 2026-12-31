@@ -1334,9 +1334,10 @@ namespace {
 		}
 	}
 
+	// Windows also reports the keys that the user types in other programs.
 	bool pollKey(int virtualKey) noexcept
 	{
-		return (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+		return GetFocus() == g_hWnd && (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 	}
 
 	double maxDouble(double lhs, double rhs) noexcept

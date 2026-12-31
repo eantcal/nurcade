@@ -421,6 +421,20 @@ TEST(ActorSystemTests, TheHospitalOpensFloorByFloor)
     EXPECT_EQ(world.at("mission").at("firstWorld"), "school.world.json");
     expectTidyLevels(world);
 
+    for (const auto& layer : world.at("layers")) {
+        for (const auto& patient : layer.at("spriteInstances")) {
+            if (patient.at("spriteSet") != "patient_sitting") {
+                continue;
+            }
+            const auto& models = layer.at("models");
+            EXPECT_TRUE(std::any_of(models.begin(), models.end(), [&](const nlohmann::json& model) {
+                return model.at("asset") == "Waiting chairs"
+                    && std::abs(model.at("xCell").get<double>() - patient.at("xCell").get<double>()) < 0.2
+                    && std::abs(model.at("yCell").get<double>() - patient.at("yCell").get<double>()) < 0.1;
+            })) << patient.at("name") << " sits on nothing.";
+        }
+    }
+
     // The car waits behind the gate of the last key.
     WorldMap map;
     ASSERT_TRUE(WorldJsonLoader{}.loadFromDocument(world, map, "level_emergency").success);

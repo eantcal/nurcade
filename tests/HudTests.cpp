@@ -206,6 +206,10 @@ TEST_F(HudTests, TheMapShowsEnemiesOnlyWithTheRadar)
     kit.mapShowsActors = true;
     draw();
     EXPECT_EQ(canvas.ellipses, 2);
+    combat.actors.front().chasePlayer = false; // Not an enemy.
+    draw();
+    EXPECT_EQ(canvas.ellipses, 1);
+    combat.actors.front().chasePlayer = true;
     combat.actors.front().dead = true;
     draw();
     EXPECT_EQ(canvas.ellipses, 1);
