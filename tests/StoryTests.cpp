@@ -668,6 +668,7 @@ TEST_F(GuideTests, MovesAndTurnsGradually)
     double travelled = 0.0;
     int stops = 0;
     bool moving = false;
+    double thrust = 0.0;
     for (int tick = 0; tick < 240; ++tick) {
         const auto [x, y] = player.getPosition();
         const bool walks = tick < 90; // Then the player stops.
@@ -681,6 +682,7 @@ TEST_F(GuideTests, MovesAndTurnsGradually)
         const auto pace = std::hypot(next.first, next.second) / kCell;
         stops += moving && pace < 0.02;
         moving = pace > (moving ? 0.02 : 0.3);
+        thrust = std::max(thrust, robot->thrust);
         travelled += pace * step;
         speed = next;
         before = now;
@@ -688,6 +690,9 @@ TEST_F(GuideTests, MovesAndTurnsGradually)
     }
     EXPECT_GT(travelled, 2.0);
     EXPECT_LE(stops, 2);
+    EXPECT_GT(thrust, 0.8);
+    EXPECT_LE(thrust, 1.0);
+    EXPECT_LT(robot->thrust, 0.05) << "The jets rest when it does.";
 }
 
 TEST_F(GuideTests, LeadsToAlienNodesBeforeTheGoal)

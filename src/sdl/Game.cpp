@@ -143,6 +143,7 @@ void Game::start(const std::string& layer, bool intro)
     m_guide.stopPlaying();
     m_completed = false;
     m_purged = false;
+    m_endingHeard = false;
     m_missionStatus = false;
     m_missionSeconds = 0.0;
     load(layer, {});
@@ -546,7 +547,7 @@ void Game::completeMission()
     }
     const auto& camera = *m_scene.camera;
     // The player may walk about while the last enemies fall.
-    const auto state = m_purged ? GoalState::Reached : m_mission.goalState(m_scene.layer, camera.getRow(m_scene.map->getCellDy()),
+    const auto state = m_purged || m_endingHeard ? GoalState::Reached : m_mission.goalState(m_scene.layer, camera.getRow(m_scene.map->getCellDy()),
         camera.getCol(m_scene.map->getCellDx()), m_kit, m_combat);
     const auto& plan = m_mission.plan();
     if (state != GoalState::Reached) {
@@ -563,7 +564,13 @@ void Game::completeMission()
         playSound(plan.purgeSound);
         say(plan.purgeMessage);
     }
-    if (m_combat.purging()) {
+    if (plan.endingSeconds > 0.0 && !m_endingHeard) {
+        m_endingHeard = true;
+        m_combat.startTruce(plan.endingSeconds);
+        playSound(plan.endingSound);
+        say(plan.endingMessage);
+    }
+    if (m_combat.purging() || m_combat.truce()) {
         return;
     }
     m_completed = true;

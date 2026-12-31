@@ -493,6 +493,7 @@ Any world can have an optional `mission` object next to `gameGoal`, and lead to 
 | `captive` | Somebody to rescue, with a `name` and the `thanks` they say. The goal stays locked until the player reaches the sprite named `mission_captive`. A sprite named `mission_companion` on every other level shows the same person following the player |
 | `captive.voice` | `captive`, a woman, or `captive_man`, a man |
 | `purge` | Reaching the goal kills every enemy of the level, in a wave that starts from the player, before the final count. `message` is what the guide says, and `sound` a file relative to the world |
+| `ending` | Reaching the goal plays `sound`, a file relative to the world, and the guide says `message`. The enemies stand still for `seconds`, 6 by default, and then comes the final count |
 | `exitName`, `exitObjective` | The goal on the status panel, and what to do there |
 | `completionTitle` | Title of the final count |
 | `nextWorld`, `nextWorldPrompt` | World file to open after the count, in the same folder, and the text after "ENTER:" |

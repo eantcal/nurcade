@@ -401,6 +401,7 @@ void Guide::update(const GuideScene& scene, double seconds)
         guide.travelling = false;
         robot->facingRadians = std::atan2(player.second - robot->y, player.first - robot->x);
     }
+    robot->thrust = 0;
     guide.yield.observe(player, seconds);
     const WorldMap::Point2d here{ robot->x, robot->y };
     const auto cell = scene.map.getCellDx();
@@ -709,6 +710,7 @@ void Guide::update(const GuideScene& scene, double seconds)
 
     const auto speed = std::hypot(guide.velocity.first, guide.velocity.second);
     guide.travelling = speed > (guide.travelling ? 0.3 : 0.8) * cell;
+    robot->thrust = std::min(1.0, speed / (1.5 * cell));
     robot->setAnimationOrFallback(guide.travelling ? "walk" : "idle", "idle");
     const auto facing = guide.travelling && !guide.aside
         ? std::atan2(guide.velocity.second, guide.velocity.first)

@@ -75,6 +75,7 @@ constexpr GLenum kTexture6 = 0x84C6;
 constexpr GLenum kTexture7 = 0x84C7;
 constexpr GLenum kTexture8 = 0x84C8;
 constexpr GLenum kTexture9 = 0x84C9;
+constexpr GLenum kTexture10 = 0x84CA;
 constexpr GLenum kTexture2DArray = 0x8C1A;
 constexpr GLenum kTextureCompareMode = 0x884C;
 constexpr GLint kCompareRefToTexture = 0x884E;
@@ -86,6 +87,8 @@ constexpr double kInstrumentReach = 7.0; // In cells.
 constexpr int kShadowSize = 384;
 constexpr float kShadowMargin = 6.0f / kShadowSize; // Every face sees a little beyond its edges, for the soft filter.
 constexpr int kSolarShadowSize = 2048;
+constexpr std::size_t kMaxFloatingShadows = 6; // Of floating machines, one for each light that reaches them.
+constexpr int kFloatingShadowSize = 256;
 
 template<class Result, class... Args>
 using GlProc = Result (APIENTRY*)(Args...);
@@ -205,6 +208,13 @@ struct GpuPointLight {
     std::size_t emitter = 0; // The model that holds the lamp.
 };
 
+// What a floating machine hides from one light. It is drawn again for every picture, because it never rests.
+struct FloatingShadow {
+    GLint light = -1; // Among the lights of the picture. The sun is -1.
+    std::array<GLfloat, 16> toClip{};
+    std::array<GLfloat, 4> shape{}; // Distance and radius of the machine, size of the light, and scale of the map.
+};
+
 struct WorldDraw {
     WorldMeshSurface surface;
     float centerX;
@@ -284,6 +294,9 @@ struct DrawResources {
     ShaderProgram solarShadowProgram;
     GLuint solarShadowFramebuffer = 0;
     GLuint solarShadowDepth = 0;
+    ShaderProgram floatingShadowProgram;
+    GLuint floatingShadowFramebuffer = 0;
+    GLuint floatingShadowMaps = 0;
     ShaderProgram compositeProgram;
     GLuint worldFramebuffer = 0;
     GLuint worldColor = 0;
@@ -432,6 +445,9 @@ struct DrawResources {
         solarShadowProgram.release(gl);
         gl.deleteFramebuffers(1, &solarShadowFramebuffer);
         glDeleteTextures(1, &solarShadowDepth);
+        floatingShadowProgram.release(gl);
+        gl.deleteFramebuffers(1, &floatingShadowFramebuffer);
+        glDeleteTextures(1, &floatingShadowMaps);
     }
 };
 
@@ -615,6 +631,7 @@ void main() {
     cameraOffset = worldPosition.xz - cameraXZ;
 })";
     const auto fragmentSource = "#version 330 core\n#define MAX_POINT_LIGHTS " + std::to_string(kMaxPointLights) +
+        "\n#define MAX_FLOATING_SHADOWS " + std::to_string(kMaxFloatingShadows) +
         R"(
 in vec2 texcoord;
 in vec2 cameraOffset;
@@ -669,6 +686,11 @@ uniform float flashlight; // Zero when it is off.
 uniform vec4 flashlightPositionRange;
 uniform vec3 flashlightDirection;
 uniform sampler2DShadow solarShadowDepth;
+uniform int floatingShadowCount;
+uniform int floatingShadowLight[MAX_FLOATING_SHADOWS]; // The sun is -1.
+uniform mat4 floatingShadowToClip[MAX_FLOATING_SHADOWS];
+uniform vec4 floatingShadowShape[MAX_FLOATING_SHADOWS]; // Distance and radius of the machine, size of the light, scale.
+uniform sampler2DArrayShadow floatingShadowMaps;
 uniform mat4 solarToClip;
 out vec4 color;
 )" + solar::panoramaShader + R"(
@@ -763,6 +785,33 @@ float lampVisibility(int map, vec3 fromLamp, vec3 normal, float range) {
         middle += texture(pointShadowMaps, vec4(uv + offset * reach, layer, depth));
     }
     return (corners + 2.0 * middle + 4.0 * texture(pointShadowMaps, vec4(uv, layer, depth))) / 16.0;
+}
+
+// The share of a light that floating machines let through. The farther they are from the surface, the softer their shadow.
+float floatingVisibility(int light) {
+    float visible = 1.0;
+    for (int i = 0; i < floatingShadowCount; ++i) {
+        if (floatingShadowLight[i] != light) continue;
+        vec4 clip = floatingShadowToClip[i] * vec4(worldPosition, 1.0);
+        if (clip.w <= 0.0) continue;
+        vec3 at = clip.xyz / clip.w;
+        vec4 shape = floatingShadowShape[i];
+        if (max(abs(at.x), abs(at.y)) >= 1.0 || at.z < -1.0) continue;
+        float beyond = max(0.0, light < 0 ? at.z * shape.y : clip.w - shape.x);
+        float soft = shape.z * beyond * shape.w * (light < 0 ? 1.0 : 1.0 / (clip.w * shape.x));
+        soft = clamp(soft, 1.5 / float(textureSize(floatingShadowMaps, 0).x), 0.16);
+        vec2 uv = at.xy * 0.5 + 0.5;
+        float depth = min(at.z * 0.5 + 0.5 - 0.01, 1.0);
+        float lit = 0.0;
+        for (int tap = 0; tap < 16; ++tap) {
+            float turn = float(tap) * 2.39996;
+            vec2 offset = vec2(cos(turn), sin(turn)) * sqrt((float(tap) + 0.5) / 16.0) * soft;
+            lit += texture(floatingShadowMaps, vec4(uv + offset, float(i), depth));
+        }
+        vec2 inside = smoothstep(vec2(1.0), vec2(0.92), abs(at.xy));
+        visible *= mix(1.0, lit / 16.0, inside.x * inside.y);
+    }
+    return visible;
 }
 
 vec2 surfaceUv; // Scanned surfaces can repeat inside a cell.
@@ -934,7 +983,7 @@ vec3 materialLight(vec3 base, out float cavity) {
     if (solarActive) {
         float incidence = max(0.0, dot(normal, sunDirection));
         if (incidence > 0.0 && sunDirect.r > 0.0) {
-            vec3 sunlight = sunDirect * incidence * solarVisibility(incidence, dx, dy);
+            vec3 sunlight = sunDirect * incidence * solarVisibility(incidence, dx, dy) * floatingVisibility(-1);
             if (pbr) sunlight *= pi * pbrResponse(base, normal, sunDirection, view, parameters.x, parameters.y, incidence);
             result += sunlight;
         }
@@ -953,6 +1002,7 @@ vec3 materialLight(vec3 base, out float cavity) {
             if (pointLightShadow[i] >= 0 && incidence > 0.0) {
                 incidence *= lampVisibility(pointLightShadow[i], -delta, flatNormal, source.w);
             }
+            if (incidence > 0.0) incidence *= floatingVisibility(i);
             // Nonzero 8-bit texels already saturate at this multiplier.
             vec3 contribution = (tint.rgb * incidence * attenuation * attenuation) * tint.w;
             if (pbr && incidence > 0.0) {
@@ -1430,6 +1480,64 @@ void main() {}
     linkProgram(resources.gl, resources.solarShadowProgram, vertexSource, fragmentSource);
 }
 
+void linkFloatingShadowProgram(DrawResources& resources)
+{
+    const auto vertexSource = "#version 330 core\n#define MAX_BONES " + std::to_string(SpriteModelRig::kMaxBones) + R"(
+layout(location = 0) in vec3 position;
+layout(location = 4) in vec4 boneIndices;
+layout(location = 5) in vec4 boneWeights;
+uniform mat4x3 bones[MAX_BONES];
+uniform mat4 lightToClip;
+uniform mat4 modelTransform;
+void main() {
+    mat4x3 bone = bones[int(boneIndices.x)] * boneWeights.x + bones[int(boneIndices.y)] * boneWeights.y
+        + bones[int(boneIndices.z)] * boneWeights.z + bones[int(boneIndices.w)] * boneWeights.w;
+    gl_Position = lightToClip * modelTransform * vec4(bone * vec4(position, 1.0), 1.0);
+})";
+    linkProgram(resources.gl, resources.floatingShadowProgram, vertexSource.c_str(), "#version 330 core\nvoid main() {}\n");
+}
+
+// How a light sees a ball. The light is a place, or a direction toward the sun.
+FloatingShadow floatingShadowFrom(const std::array<float, 3>& light, bool sun, const std::array<float, 3>& center, float radius)
+{
+    using Axis = std::array<float, 3>;
+    const auto dot = [](const Axis& a, const Axis& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto unit = [&](Axis a) {
+        const auto length = std::sqrt(dot(a, a));
+        return Axis{ a[0] / length, a[1] / length, a[2] / length };
+    };
+    const auto cross = [](const Axis& a, const Axis& b) {
+        return Axis{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+    };
+    constexpr float margin = 1.5f; // Room for the soft edge.
+    const Axis toward = sun ? Axis{ -light[0], -light[1], -light[2] }
+                            : Axis{ center[0] - light[0], center[1] - light[1], center[2] - light[2] };
+    const auto distance = sun ? 0.0f : std::sqrt(dot(toward, toward));
+    const auto f = unit(toward);
+    const auto r = unit(cross(f, std::abs(f[1]) > 0.9f ? Axis{ 1, 0, 0 } : Axis{ 0, 1, 0 }));
+    const auto u = cross(r, f);
+    const auto& origin = sun ? center : light;
+    FloatingShadow result;
+    auto& m = result.toClip;
+    const auto zoom = sun ? 1.0f / (radius * margin) : std::sqrt(distance * distance - radius * radius) / (radius * margin);
+    const auto nearPlane = distance - radius, farPlane = distance + radius;
+    // The middle of the ball is at depth zero for the sun, and between the planes for a lamp.
+    const auto depthScale = sun ? 1.0f / radius : (farPlane + nearPlane) / (farPlane - nearPlane);
+    const auto depthOffset = sun ? 0.0f : -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        m[axis * 4] = r[axis] * zoom;
+        m[axis * 4 + 1] = u[axis] * zoom;
+        m[axis * 4 + 2] = f[axis] * depthScale;
+        m[axis * 4 + 3] = sun ? 0.0f : f[axis];
+    }
+    m[12] = -dot(r, origin) * zoom;
+    m[13] = -dot(u, origin) * zoom;
+    m[14] = -dot(f, origin) * depthScale + depthOffset;
+    m[15] = sun ? 1.0f : -dot(f, origin);
+    result.shape = { distance, radius, 0.0f, 0.5f * zoom };
+    return result;
+}
+
 // Corners and contacts get less of the light that comes from everywhere.
 void linkOcclusionProgram(DrawResources& resources)
 {
@@ -1840,6 +1948,8 @@ struct OpenGLRenderer::Impl {
     float zoom = 1.0f; // Of a telescopic sight.
     GLsizei shadowLamps = 0;
     std::vector<GpuPointLight> pointLights;
+    std::vector<GpuPointLight> frameLights; // Those that this picture shows.
+    std::vector<FloatingShadow> floatingShadows;
     const double wallProjectionScale;
     SolarUniforms worldSolarUniforms;
     SolarUniforms compositeSolarUniforms;
@@ -1905,6 +2015,13 @@ struct OpenGLRenderer::Impl {
     GLint occludedLocation = -1;
     GLint bounceLocation = -1;
     std::array<GLint, 3> occlusionLocations{}; // Depth range, lens and reach.
+    GLint floatingShadowCountLocation = -1;
+    GLint floatingShadowLightLocation = -1;
+    GLint floatingShadowToClipLocation = -1;
+    GLint floatingShadowShapeLocation = -1;
+    GLint casterToClipLocation = -1;
+    GLint casterModelLocation = -1;
+    GLint casterBonesLocation = -1;
     GLint flashlightLocation = -1;
     GLint flashlightPositionRangeLocation = -1;
     GLint flashlightDirectionLocation = -1;
@@ -1972,6 +2089,11 @@ struct OpenGLRenderer::Impl {
         pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
         pointLightShadowLocation = gl.getUniformLocation(worldProgram, "pointLightShadow[0]");
         bounceLocation = gl.getUniformLocation(worldProgram, "bounce");
+        floatingShadowCountLocation = gl.getUniformLocation(worldProgram, "floatingShadowCount");
+        floatingShadowLightLocation = gl.getUniformLocation(worldProgram, "floatingShadowLight[0]");
+        floatingShadowToClipLocation = gl.getUniformLocation(worldProgram, "floatingShadowToClip[0]");
+        floatingShadowShapeLocation = gl.getUniformLocation(worldProgram, "floatingShadowShape[0]");
+        const auto floatingShadowMapLocation = gl.getUniformLocation(worldProgram, "floatingShadowMaps");
         flashlightLocation = gl.getUniformLocation(worldProgram, "flashlight");
         flashlightPositionRangeLocation = gl.getUniformLocation(worldProgram, "flashlightPositionRange");
         flashlightDirectionLocation = gl.getUniformLocation(worldProgram, "flashlightDirection");
@@ -1989,7 +2111,9 @@ struct OpenGLRenderer::Impl {
             || inverseDepthShadingLocation < 0 || minWallDistanceLocation < 0 || projectionScaleLocation < 0
             || pointLightCountLocation < 0 || pointLightPositionRangeLocation < 0 || pointLightColorIntensityLocation < 0
             || flashlightLocation < 0 || flashlightPositionRangeLocation < 0 || flashlightDirectionLocation < 0
-            || pointLightShadowLocation < 0 || shadowMapLocation < 0) {
+            || pointLightShadowLocation < 0 || shadowMapLocation < 0
+            || floatingShadowCountLocation < 0 || floatingShadowLightLocation < 0 || floatingShadowToClipLocation < 0
+            || floatingShadowShapeLocation < 0 || floatingShadowMapLocation < 0) {
             throw std::runtime_error("Could not find the OpenGL world shader uniforms.");
         }
         gl.useProgram(worldProgram);
@@ -2004,6 +2128,7 @@ struct OpenGLRenderer::Impl {
         const std::array<GLfloat, 4> legacyMaterial{ -1.0f, 1.0f, 0.0f, 0.0f };
         gl.uniform4fv(modelMaterialLocation, 1, legacyMaterial.data());
         gl.uniform1i(shadowMapLocation, 3);
+        gl.uniform1i(floatingShadowMapLocation, 10);
         gl.uniform1f(gl.getUniformLocation(worldProgram, "pointShadowScale"), 1.0f / (1.0f + 2.0f * kShadowMargin));
         gl.uniform1f(projectionScaleLocation, static_cast<float>(wallProjectionScale));
 
@@ -2734,6 +2859,140 @@ struct OpenGLRenderer::Impl {
         return 1.0f + (flames.front().steady ? 0.06f : 0.20f) * wave;
     }
 
+    static bool floats(const Sprite& sprite) noexcept
+    {
+        return sprite.visible && sprite.scale * sprite.growth > 0.0 && sprite.model && sprite.model->mesh
+            && sprite.model->hover && sprite.model->rig && sprite.activeAnimation != "death";
+    }
+
+    // The jet below a floating machine that moves.
+    static void addThrusterLight(const WorldMap& map, const Sprite& sprite, std::vector<GpuPointLight>& lights)
+    {
+        const auto place = placeModel(map, sprite);
+        const auto thrust = static_cast<float>(std::min(sprite.thrust, 1.0));
+        const auto wave = 1.0f + 0.07f * std::sin(static_cast<float>(std::fmod(sprite.modelClockSeconds, 60.0)) * 41.0f);
+        lights.push_back({ { place[12] + 0.04f * place[4], place[13] + 0.04f * place[5], place[14] + 0.04f * place[6],
+            map.getCellDx() * (0.9f + 0.6f * thrust) }, { 0.30f, 0.72f, 1.0f, 1.5f * thrust * wave } });
+    }
+
+    // The nearest machines take the shadows, each for the lamps that reach it best.
+    void updateFloatingShadows(const RenderSceneView& scene, const solar::Sun* sun)
+    {
+        floatingShadows.clear();
+        const auto [cameraX, cameraZ] = scene.camera.getPosition();
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        std::vector<std::pair<double, const Sprite*>> casters;
+        for (const auto& sprite : scene.sprites) {
+            const auto away = std::hypot(sprite.x - cameraX, sprite.y - cameraZ);
+            if (floats(sprite) && away < 14.0 * cell) casters.push_back({ away, &sprite });
+        }
+        std::sort(casters.begin(), casters.end());
+        for (const auto& [away, sprite] : casters) {
+            const auto placement = placeModel(scene.map, *sprite);
+            const auto size = static_cast<float>(sprite->scale * sprite->growth) * sprite->model->scale;
+            const std::array center{ placement[12] + 0.5f * placement[4], placement[13] + 0.5f * placement[5],
+                placement[14] + 0.5f * placement[6] };
+            const auto radius = 0.75f * size;
+            std::vector<FloatingShadow> found;
+            if (sun && sun->direct[0] > 0.0f) {
+                auto shadow = floatingShadowFrom({ static_cast<float>(sun->direction[0]), static_cast<float>(sun->direction[1]),
+                    static_cast<float>(sun->direction[2]) }, true, center, radius);
+                shadow.shape[2] = 0.02f; // Wider than the real sun, like the edges of its other shadows.
+                found.push_back(shadow);
+            }
+            std::vector<std::pair<float, std::size_t>> lamps;
+            for (std::size_t i = 0; i < frameLights.size(); ++i) {
+                const auto& [x, y, z, range] = frameLights[i].positionRange;
+                const auto distance = std::hypot(x - center[0], y - center[1], z - center[2]);
+                const auto left = 1.0f - distance * distance / (range * range);
+                const auto strength = left > 0.0f ? frameLights[i].colorIntensity[3] * left * left : 0.0f;
+                if (distance > 1.4f * radius && strength > 0.02f) lamps.push_back({ -strength, i });
+            }
+            std::sort(lamps.begin(), lamps.end());
+            for (const auto& [strength, i] : lamps) {
+                if (found.size() == 4) break;
+                const auto& at = frameLights[i].positionRange;
+                auto shadow = floatingShadowFrom({ at[0], at[1], at[2] }, false, center, radius);
+                shadow.light = static_cast<GLint>(i);
+                shadow.shape[2] = 0.07f * cell;
+                found.push_back(shadow);
+            }
+            const auto bones = found.empty() ? std::vector<SpriteModelRig::Bone>{} : sprite->modelPose();
+            for (const auto& shadow : found) {
+                if (floatingShadows.size() == kMaxFloatingShadows) return;
+                drawFloatingShadow(shadow, *sprite, placement, bones);
+            }
+        }
+    }
+
+    void drawFloatingShadow(const FloatingShadow& shadow, const Sprite& sprite, const std::array<float, 16>& placement,
+        const std::vector<SpriteModelRig::Bone>& bones)
+    {
+        const auto surface = riggedMeshes.find(sprite.model->mesh.get());
+        if (surface == riggedMeshes.end()) return;
+        if (!resources.floatingShadowMaps) {
+            linkFloatingShadowProgram(resources);
+            const auto program = resources.floatingShadowProgram.name;
+            casterToClipLocation = gl.getUniformLocation(program, "lightToClip");
+            casterModelLocation = gl.getUniformLocation(program, "modelTransform");
+            casterBonesLocation = gl.getUniformLocation(program, "bones[0]");
+            gl.genFramebuffers(1, &resources.floatingShadowFramebuffer);
+            glGenTextures(1, &resources.floatingShadowMaps);
+            gl.activeTexture(kTexture10);
+            glBindTexture(kTexture2DArray, resources.floatingShadowMaps);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_WRAP_S, kClampToEdge);
+            glTexParameteri(kTexture2DArray, GL_TEXTURE_WRAP_T, kClampToEdge);
+            glTexParameteri(kTexture2DArray, kTextureCompareMode, kCompareRefToTexture);
+            gl.texImage3D(kTexture2DArray, 0, kDepthComponent24, kFloatingShadowSize, kFloatingShadowSize,
+                static_cast<GLsizei>(kMaxFloatingShadows), 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            gl.activeTexture(kTexture0);
+        }
+        gl.bindFramebuffer(kFramebuffer, resources.floatingShadowFramebuffer);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        gl.framebufferTextureLayer(kFramebuffer, kDepthAttachment, resources.floatingShadowMaps, 0,
+            static_cast<GLint>(floatingShadows.size()));
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL shadow map of a floating machine.");
+        }
+        glViewport(0, 0, kFloatingShadowSize, kFloatingShadowSize);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_CULL_FACE);
+        gl.useProgram(resources.floatingShadowProgram.name);
+        gl.uniformMatrix4fv(casterToClipLocation, 1, GL_FALSE, shadow.toClip.data());
+        gl.uniformMatrix4fv(casterModelLocation, 1, GL_FALSE, placement.data());
+        gl.uniformMatrix4x3fv(casterBonesLocation, static_cast<GLsizei>(bones.size()), GL_FALSE, bones.front().data());
+        gl.bindVertexArray(resources.riggedVertexArray);
+        drawSurface(surface->second);
+        gl.bindVertexArray(resources.vertexArray);
+        glEnable(GL_CULL_FACE);
+        floatingShadows.push_back(shadow);
+    }
+
+    void setFloatingShadows()
+    {
+        const auto count = static_cast<GLsizei>(floatingShadows.size());
+        gl.uniform1i(floatingShadowCountLocation, count);
+        if (count == 0) return;
+        std::array<GLint, kMaxFloatingShadows> owners{};
+        std::array<GLfloat, kMaxFloatingShadows * 16> matrices{};
+        std::array<GLfloat, kMaxFloatingShadows * 4> shapes{};
+        for (std::size_t i = 0; i < floatingShadows.size(); ++i) {
+            const auto& shadow = floatingShadows[i];
+            owners[i] = shadow.light;
+            std::copy(shadow.toClip.begin(), shadow.toClip.end(), matrices.begin() + static_cast<std::ptrdiff_t>(i * 16));
+            std::copy(shadow.shape.begin(), shadow.shape.end(), shapes.begin() + static_cast<std::ptrdiff_t>(i * 4));
+        }
+        gl.uniform1iv(floatingShadowLightLocation, count, owners.data());
+        gl.uniformMatrix4fv(floatingShadowToClipLocation, count, GL_FALSE, matrices.data());
+        gl.uniform4fv(floatingShadowShapeLocation, count, shapes.data());
+        gl.activeTexture(kTexture10);
+        glBindTexture(kTexture2DArray, resources.floatingShadowMaps);
+        gl.activeTexture(kTexture0);
+    }
+
     void setLighting(const RenderSceneView& scene, OpenGLLighting lighting)
     {
         const auto [x, z] = scene.camera.getPosition();
@@ -2757,7 +3016,15 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(darkAreaCountLocation, static_cast<GLint>(areas.size()));
         gl.uniform1f(inverseDepthShadingLocation, inverseDepthShading(lighting));
         gl.uniform1f(minWallDistanceLocation, static_cast<float>(wallMinimum));
-        auto lights = pointLights;
+        setPointLights();
+        setFloatingShadows();
+    }
+
+    void collectLights(const RenderSceneView& scene)
+    {
+        const auto [x, z] = scene.camera.getPosition();
+        auto& lights = frameLights;
+        lights = pointLights;
         for (auto& light : lights) {
             light.colorIntensity[3] *= flicker(scene, light.emitter);
         }
@@ -2778,27 +3045,35 @@ struct OpenGLRenderer::Impl {
                 && !scene.map.blocksLineOfSight({ static_cast<double>(x), static_cast<double>(z) }, { sprite.x, sprite.y })) {
                 addMuzzleLights(scene.map, sprite, lights);
             }
+            if (floats(sprite) && sprite.thrust > 0.01) {
+                addThrusterLight(scene.map, sprite, lights);
+            }
         }
         if (scene.plasma) {
             addPlasmaLights(scene.map, *scene.plasma, lights);
         }
-        const auto count = std::min(lights.size(), kMaxPointLights);
-        gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
-        if (count == 0) {
-            return;
-        }
-        if (lights.size() > count) {
+        if (lights.size() > kMaxPointLights) {
             const auto distanceToInfluence = [x, z](const GpuPointLight& light) {
                 const auto& [lightX, lightY, lightZ, range] = light.positionRange;
                 return std::hypot(lightX - x, lightZ - z) - range;
             };
-            std::partial_sort(lights.begin(), lights.begin() + count, lights.end(),
+            std::partial_sort(lights.begin(), lights.begin() + kMaxPointLights, lights.end(),
                 [&distanceToInfluence](const GpuPointLight& a, const GpuPointLight& b) {
                     return distanceToInfluence(a) < distanceToInfluence(b);
                 });
+            lights.resize(kMaxPointLights);
         }
-        const auto end = lights.begin() + count;
-        if (std::any_of(lights.begin(), end, [](const GpuPointLight& light) { return light.shadow >= 0; })) {
+    }
+
+    void setPointLights()
+    {
+        const auto& lights = frameLights;
+        const auto count = lights.size();
+        gl.uniform1i(pointLightCountLocation, static_cast<GLint>(count));
+        if (count == 0) {
+            return;
+        }
+        if (std::any_of(lights.begin(), lights.end(), [](const GpuPointLight& light) { return light.shadow >= 0; })) {
             gl.activeTexture(kTexture3);
             glBindTexture(kTexture2DArray, resources.shadowMaps);
             gl.activeTexture(kTexture0);
@@ -2977,7 +3252,10 @@ struct OpenGLRenderer::Impl {
                     gl.uniform1f(injuryLocation, static_cast<float>(model.rig->machine ? -sprite.injury : sprite.injury));
                     gl.uniformMatrix4x3fv(bonesLocation, static_cast<GLsizei>(bones.size()), GL_FALSE, bones.front().data());
                     gl.bindVertexArray(resources.riggedVertexArray);
+                    // Its own shadow map is too coarse for the machine itself.
+                    if (model.hover) gl.uniform1i(floatingShadowCountLocation, 0);
                     drawSurface(surface->second);
+                    if (model.hover) gl.uniform1i(floatingShadowCountLocation, static_cast<GLint>(floatingShadows.size()));
                     gl.bindVertexArray(resources.vertexArray);
                     gl.uniform1i(riggedLocation, false);
                 }
@@ -3032,7 +3310,9 @@ struct OpenGLRenderer::Impl {
             const auto size = static_cast<float>(sprite->scale) * sprite->model->scale;
             const auto& patches = shadowPatches.at(sprite->model->mesh.get());
             const auto groundAt = [&](float x, float z) {
-                return static_cast<float>((sprite->followsGround ? scene.map.groundHeightAt(x, z) : 0.0) + sprite->verticalOffset);
+                // A machine that floats stands on nothing. Its shadow is on the floor itself.
+                return static_cast<float>((sprite->followsGround ? scene.map.groundHeightAt(x, z) : 0.0)
+                    + (sprite->model->hover ? 0.0 : sprite->verticalOffset));
             };
             const auto place = [&](const ShadowPatches::Patch& patch) {
                 const auto local = SpriteModelRig::transform(bones[patch.bone], patch.center);
@@ -3082,8 +3362,9 @@ struct OpenGLRenderer::Impl {
             const auto middle = 0.5f * (xx + zz);
             const auto gap = std::sqrt(0.25f * (xx - zz) * (xx - zz) + xz * xz);
             const auto angle = 0.5f * std::atan2(2.0f * xz, xx - zz);
-            const auto longAxis = 2.3f * std::sqrt(std::max(middle + gap, 0.0f)) + 0.05f * size;
-            const auto shortAxis = 2.3f * std::sqrt(std::max(middle - gap, 0.0f)) + 0.05f * size;
+            const auto spread = sprite->model->hover ? 0.4f * std::max(height / total - 0.5f, 0.0f) * size : 0.0f;
+            const auto longAxis = 2.3f * std::sqrt(std::max(middle + gap, 0.0f)) + 0.05f * size + spread;
+            const auto shortAxis = 2.3f * std::sqrt(std::max(middle - gap, 0.0f)) + 0.05f * size + spread;
             draw(transform[12] + meanX, transform[14] + meanZ, { std::cos(angle) * longAxis, std::sin(angle) * longAxis },
                 { -std::sin(angle) * shortAxis, std::cos(angle) * shortAxis },
                 std::clamp(0.72f - 0.3f * height / total, 0.2f, 0.6f));
@@ -3589,6 +3870,8 @@ struct OpenGLRenderer::Impl {
             gl.activeTexture(kTexture0);
         }
         const auto* activeSun = sun ? &*sun : nullptr;
+        collectLights(scene);
+        updateFloatingShadows(scene, activeSun);
         smoothSurfaces = mode == OpenGLProjection::Panoramic;
         resources.bindWorldTarget(width, height, smoothSurfaces ? antialiasing : 1);
         gl.bindVertexArray(resources.vertexArray);

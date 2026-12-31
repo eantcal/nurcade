@@ -54,6 +54,10 @@ struct MissionPlan {
     bool purge = false; // The goal kills every enemy of its level before the mission ends.
     std::string purgeMessage;
     std::string purgeSound; // Relative to the world.
+    // Something is heard at the goal, and the enemies stand still for that time before the mission ends.
+    double endingSeconds = 0.0;
+    std::string endingMessage;
+    std::string endingSound; // Relative to the world.
     bool restartOnDeath = false; // Any number of attempts, from the entrance or the latest passage. No recovery stations.
     bool losesWeapons = false; // Those of the previous world stay behind.
 };

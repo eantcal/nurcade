@@ -199,6 +199,22 @@ TEST_F(MissionTests, CountsOnlyTheEnemiesOfTheDifficulty)
     EXPECT_EQ(mission.stats(combat).totalEnemies, 3);
 }
 
+TEST_F(MissionTests, AMissionCanEndWithAMessage)
+{
+    auto world = nlohmann::json::parse(R"({ "mission": { "ending": { "message": "We are coming.", "sound": "call.wav" } }, "layers": [] })");
+    mission.load("world", world);
+    EXPECT_DOUBLE_EQ(mission.plan().endingSeconds, 6.0);
+    EXPECT_EQ(mission.plan().endingMessage, "We are coming.");
+    EXPECT_EQ(mission.plan().endingSound, "call.wav");
+    EXPECT_FALSE(mission.plan().purge);
+    world["mission"]["ending"]["seconds"] = 9;
+    mission.load("world", world);
+    EXPECT_DOUBLE_EQ(mission.plan().endingSeconds, 9.0);
+    world["mission"].erase("ending");
+    mission.load("world", world);
+    EXPECT_DOUBLE_EQ(mission.plan().endingSeconds, 0.0);
+}
+
 TEST_F(MissionTests, ARecordingCanBeNeededAndHideTheNodesUntilThen)
 {
     auto world = nlohmann::json::parse(R"({

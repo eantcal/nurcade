@@ -117,6 +117,11 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world, Di
             m_plan.purgeMessage = readJsonString(*purge, "message", {});
             m_plan.purgeSound = readJsonString(*purge, "sound", {});
         }
+        if (const auto ending = mission->find("ending"); ending != mission->end() && ending->is_object()) {
+            m_plan.endingSeconds = std::clamp(readJsonDouble(*ending, "seconds", 6.0), 0.0, 60.0);
+            m_plan.endingMessage = readJsonString(*ending, "message", {});
+            m_plan.endingSound = readJsonString(*ending, "sound", {});
+        }
         m_plan.restartOnDeath = readJsonBool(*mission, "restartOnDeath", false);
         m_plan.losesWeapons = readJsonBool(*mission, "losesWeapons", false);
         if (const auto lines = mission->find("briefing"); lines != mission->end() && lines->is_array()) {

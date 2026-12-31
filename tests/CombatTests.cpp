@@ -941,6 +941,19 @@ TEST_F(CombatTests, ThePurgeReachesEveryEnemyAndEndsTheFight)
     EXPECT_DOUBLE_EQ(life.stats.health, 100.0) << "Nobody shoots any more.";
 }
 
+TEST_F(CombatTests, NobodyFightsDuringATruce)
+{
+    spawn(gunner("gunner", 3.5));
+    combat.startTruce(5.0);
+    ASSERT_TRUE(combat.truce());
+    for (double t = 0; t < 4.5; t += kStep) update();
+    EXPECT_TRUE(combat.truce());
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0);
+    EXPECT_DOUBLE_EQ(combat.actors.front().health, 30.0) << "Nobody dies either.";
+    for (double t = 0; t < 1.0; t += kStep) update();
+    EXPECT_FALSE(combat.truce());
+}
+
 namespace {
 
 // A body one cell long that lies ahead of where it stood.

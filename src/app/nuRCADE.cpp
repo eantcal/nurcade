@@ -254,6 +254,7 @@ const SavedGame* g_resuming = nullptr; // Set while LoadProjectIntoEngine brings
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
 bool g_purged = false; // The enemies of the last level are falling.
+bool g_endingHeard = false; // What the mission plays at its goal has begun.
 double g_missionElapsedSeconds = 0.0;
 MissionSummary g_missionSummary;
 CampaignProgress g_campaign; // From the previous worlds of the story.
@@ -1722,7 +1723,7 @@ namespace {
 
 		const auto& plan = g_mission.plan();
 		// The player may walk about while the last enemies fall.
-		const auto state = g_purged ? GoalState::Reached : g_mission.goalState(g_activeLayerId,
+		const auto state = g_purged || g_endingHeard ? GoalState::Reached : g_mission.goalState(g_activeLayerId,
 			g_player->getRow(theWorldMap->getCellDy()),
 			g_player->getCol(theWorldMap->getCellDx()), g_playerKit, g_combat);
 		if (state != GoalState::Reached) {
@@ -1740,7 +1741,13 @@ namespace {
 			if (!plan.purgeSound.empty()) playWorldSoundEffect(plan.purgeSound.c_str());
 			pushEventMessage(plan.purgeMessage);
 		}
-		if (g_combat.purging()) {
+		if (plan.endingSeconds > 0.0 && !g_endingHeard) {
+			g_endingHeard = true;
+			g_combat.startTruce(plan.endingSeconds);
+			if (!plan.endingSound.empty()) playWorldSoundEffect(plan.endingSound.c_str());
+			pushEventMessage(plan.endingMessage);
+		}
+		if (g_combat.purging() || g_combat.truce()) {
 			return;
 		}
 
@@ -2589,6 +2596,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 		g_guide.stopPlaying();
 		g_hologramTools.forgetPictures();
 		g_purged = false;
+		g_endingHeard = false;
 		g_playerKit.forgetMap();
 		g_hudImages.forgetKeys();
 	}

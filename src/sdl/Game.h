@@ -159,6 +159,7 @@ private:
     bool m_goalLocked = false; // The player has been told.
     bool m_completed = false;
     bool m_purged = false; // The enemies of the last level are falling.
+    bool m_endingHeard = false; // What the mission plays at its goal has begun.
     double m_missionSeconds = 0.0;
     SavePoints m_savePoints;
     GameCheckpoint m_checkpoint;

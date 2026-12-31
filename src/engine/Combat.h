@@ -166,6 +166,9 @@ public:
     // A wave spreads from the player over the whole level and kills every enemy. Nobody attacks meanwhile.
     void startPurge(const ActorScene& scene);
     bool purging() const noexcept { return m_purge.has_value(); }
+    // Nobody moves or shoots for a while.
+    void startTruce(double seconds) noexcept { m_truceSeconds = seconds; }
+    bool truce() const noexcept { return m_truceSeconds > 0.0; }
 
     void applyActorState(SpriteActor& actor, Sprite& sprite, const RuntimeActorState& state) const;
     void syncActorStates(const SpriteCollection& sprites);
@@ -209,6 +212,7 @@ private:
     };
     void updatePurge(const ActorScene& scene, double deltaSeconds);
     std::optional<Purge> m_purge;
+    double m_truceSeconds = 0.0;
     static constexpr double kPurgeCellsPerSecond = 6.5;
     static constexpr double kPurgeRestSeconds = 2.5; // After the wave has left the level.
     void launchPlayerPlasma(const ActorScene& scene, const ViewWeapon& weapon);

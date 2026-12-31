@@ -174,6 +174,7 @@ It also flips the image. OpenGL reads the bottom row first, and the presenters e
 | 7 | Sky mask | Sky mask |
 | 8 | Sun shadow map | |
 | 9 | Emission | |
+| 10 | Shadows of floating machines | |
 
 In panoramic mode, opaque surfaces use mipmaps and anisotropic filtering of up to 8×. Cutouts and sprites keep hard texels, because their transparency depends on exact colors.
 
@@ -198,7 +199,7 @@ One shader draws every surface of the world. Uniforms select the features that a
 | Updated | When the game minute changes, or every frame while a placed model moves | When the level loads, or when a placed model starts or stops moving |
 | Edges | Softened over 9 filtered samples | Softened over 9 filtered samples |
 
-Doors, walls with holes, sprites and sprite models cast no shadow. Rigged models darken the floor under the body and feet with soft patches instead. Their muzzle flashes add a short-lived light, without shadows.
+Doors, walls with holes, sprites and sprite models cast no shadow. Rigged models darken the floor under the body and feet with soft patches instead. Machines that float, those with `hover` and a rig, do cast a real shadow: each frame draws them into small depth maps of 256 × 256, one for the sun and for each of the three nearest lamps, up to six in all. Their jets also give a blue light, stronger the faster they go. Their muzzle flashes add a short-lived light, without shadows.
 
 ### Corners and contacts
 
@@ -334,6 +335,7 @@ A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`]
 - The goal stays locked while a node is left. Nodes are breakable props of one sprite set, counted from the world file and the ledger like everything else.
 - A sprite with a needed `recording` locks the goal too, until the player has heard it. The recording can hand out a key and reveal the nodes.
 - With a `purge`, reaching the goal starts `Combat::startPurge`, and the count follows when the wave has crossed the level.
+- With an `ending`, reaching the goal starts `Combat::startTruce` for the time of its message, and then the count follows.
 - With `restartOnDeath` there are no lives and no recovery stations. The only checkpoint is the one at the entrance, so a death resets the whole building.
 - After the count, `nextWorld` replaces the ending. The player loads that file and hands over a [`CampaignProgress`](../../src/engine/Campaign.h): score, time, weapons and the flashlight. Keys, maps and the ledger belong to the world and start empty. Only the last world writes to the best scores.
 

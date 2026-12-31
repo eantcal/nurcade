@@ -302,6 +302,7 @@ std::string keyIdFromSpriteIdentity(const std::string& name, const std::string& 
 void Combat::clear()
 {
     m_purge.reset();
+    m_truceSeconds = 0.0;
     for (auto& actor : actors) {
         actor.soundStop.request_stop();
         actor.shotStop.request_stop();
@@ -496,6 +497,11 @@ void Combat::update(const ActorScene& scene, double deltaSeconds)
     }
     if (m_purge) {
         updatePurge(scene, deltaSeconds);
+        return;
+    }
+    if (truce()) {
+        m_truceSeconds -= deltaSeconds;
+        plasma.bolts.clear();
         return;
     }
     if (actors.empty()) {

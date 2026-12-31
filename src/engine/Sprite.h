@@ -150,6 +150,7 @@ struct Sprite {
     SpriteMotion motion;
     std::optional<double> lookRadians; // Where the head turns. Otherwise it faces forward.
     double idleOffsetSeconds = 0.0; // Keeps identical models from breathing in step.
+    double thrust = 0.0; // How hard the jets of a floating machine push, up to one. OpenGL shows their light.
     double injury = 0.0; // Lost share of the health. OpenGL shows it as wounds.
     std::string previousAnimation; // Rigged models blend out of it. Empty when there is nothing to blend.
     double previousAnimationTimeSeconds = 0.0;
