@@ -66,6 +66,7 @@ public:
         Point at{};
         double age = 0.0;
         double size = 1.0;
+        double seconds = kPuffSeconds; // How long it lasts.
     };
 
     // A piece of a broken window. It falls, and lies on the floor for a while.
@@ -118,3 +119,4 @@ private:
 
 // Rise of the middle of the picture for each unit ahead of the player.
 double viewClimb(const Player& player, const WorldMap& map) noexcept;
+double viewSlope(double climb, const WorldMap& map) noexcept; // The other way round.

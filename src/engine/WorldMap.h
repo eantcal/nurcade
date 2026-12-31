@@ -135,6 +135,9 @@ struct WorldModel {
 	// The leaf of a hinged door turns around its origin, by this angle, with the door of its cell.
 	// The angle is for a push from the south or the east. From the other side the leaf turns the other way.
 	double swingDegrees = 0.0;
+	// Something light, like a carton. It gives way under whoever walks over it and leaves this in its place.
+	std::shared_ptr<const WorldModelMesh> crushed;
+	std::string crushSound; // Relative to the world. May be empty.
 };
 
 class WorldMap
@@ -337,6 +340,25 @@ public:
 	// The water at a point where someone stands in it, not on something above it.
 	const nu::rcade::Liquid* liquidAt(double x, double y) const noexcept;
 	const std::vector<WorldModel>& getModels() const noexcept { return m_models; }
+
+	// A model that gives way underfoot. What remains of it is a model too, and waits deep under the floor.
+	struct Crushable {
+		static constexpr double kFoldSeconds = 0.20; // Until the remains take its place.
+		static constexpr double kSettleSeconds = 0.30; // Until they lie still.
+		static constexpr double kBuriedCells = 8.0;
+
+		std::size_t model;
+		std::size_t remains;
+		Point2d minimum; // Its bounds around the origin of the model, before the turn.
+		Point2d maximum;
+		std::optional<double> seconds; // Since somebody stepped on it.
+	};
+
+	const std::vector<Crushable>& crushables() const noexcept { return m_crushables; }
+	bool isCrushed(std::size_t model) const noexcept;
+	bool standsOn(const Crushable& object, Point2d point, double radius) const noexcept;
+	void crush(std::size_t crushable, double secondsAgo = 0.0) noexcept;
+	void advanceCrushed(double seconds) noexcept;
 	using SpriteModels = std::map<std::string, std::shared_ptr<const SpriteModel>>;
 	void setSpriteModels(SpriteModels models) { m_spriteModels = std::move(models); }
 	const SpriteModels& getSpriteModels() const noexcept { return m_spriteModels; }
@@ -675,6 +697,7 @@ private:
 	bool m_hasRampTerrain = false;
 	std::vector<WorldColumn> m_columns;
 	std::vector<WorldModel> m_models;
+	std::vector<Crushable> m_crushables;
 	SpriteModels m_spriteModels;
 	std::vector<ModelCollisionBounds> m_solidModelBounds;
 	std::vector<ModelWalkwayPlacement> m_modelWalkways;

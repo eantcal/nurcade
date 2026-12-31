@@ -1,6 +1,7 @@
 #include "RaycastEngine.h"
 #include "SpriteCollection.h"
 #include "SpriteProjection.h"
+#include "ViewTilt.h"
 #include "ViewWeapon.h"
 
 #include <gtest/gtest.h>
@@ -488,6 +489,27 @@ TEST(RaycastEngineSpriteTests, PlayerSlopeIsClampedToAvoidExtremeTilt)
     EXPECT_EQ(26, player.getSlope());
 
     player.setSlope(-1000);
+    EXPECT_EQ(-26, player.getSlope());
+}
+
+TEST(RaycastEngineSpriteTests, LooksFarUpAndDownWhereTheCameraTurns)
+{
+    WorldMap map;
+    Player player(0, 0, 60, 80, 80);
+    const auto degrees = [&] { return std::atan(viewClimb(player, map)) * 180.0 / std::numbers::pi; };
+    ViewTilt tilt;
+    ViewTilt::setReach(player, map, ViewTilt::kTurnedDegrees);
+    tilt.advance(player, map, 1, 1.0 / 60.0);
+    EXPECT_NEAR(degrees(), 0.3, 0.05); // A touch is enough to aim.
+    for (int i = 0; i < 90; ++i) {
+        tilt.advance(player, map, 1, 1.0 / 60.0);
+    }
+    EXPECT_NEAR(degrees(), ViewTilt::kTurnedDegrees, 0.1);
+    for (int i = 0; i < 180; ++i) {
+        tilt.advance(player, map, -1, 1.0 / 60.0);
+    }
+    EXPECT_NEAR(degrees(), -ViewTilt::kTurnedDegrees, 0.1);
+    player.setSlopeLimit(player.classicSlopeLimit());
     EXPECT_EQ(-26, player.getSlope());
 }
 

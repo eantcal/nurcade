@@ -84,6 +84,7 @@ struct SpriteLedger {
     std::set<std::string> visitedLayers;
     std::set<std::string> openPortals; // Sources of the passages opened so far.
     std::set<std::string> brokenGlass; // Level, row and column of every broken window.
+    std::set<std::string> crushed; // Level and number of every object that somebody has stepped on.
     bool captiveFreed = false; // The person to rescue follows the player.
 };
 
@@ -201,6 +202,7 @@ private:
     void steerMissile(const ActorScene& scene, Plasma::Bolt& missile, double deltaSeconds);
     void updateWading(const ActorScene& scene, double deltaSeconds);
     void updatePlasma(const ActorScene& scene, double deltaSeconds);
+    void crushUnderfoot(const ActorScene& scene, double deltaSeconds);
     void updateMeleeAttacks(const ActorScene& scene);
     void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
 

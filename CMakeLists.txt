@@ -125,6 +125,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Instruments.h
     src/engine/LandingIntro.h
     src/engine/Lifts.h
+    src/engine/ViewTilt.h
     src/engine/MapHologram.h
     src/engine/MenuBar.h
     src/engine/Mission.h

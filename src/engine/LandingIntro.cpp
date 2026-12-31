@@ -20,11 +20,9 @@ constexpr double kRampStart = kDescentSeconds + 0.25;
 constexpr double kRampSeconds = 1.65;
 constexpr double kDurationWithRamp = kRampStart + kRampSeconds + 0.65;
 constexpr double kDurationWithoutRamp = 6.5;
-constexpr double kStepForwardSeconds = 5.0; // The passenger walks to the windscreen.
 constexpr double kBrakingStart = 0.85; // Fraction of the flight.
 constexpr double kMetresPerCell = 3.0;
 constexpr double kPathStep = 0.1; // Cells between two points of the finished curve.
-constexpr double kMissileSeconds = 2.6; // The passenger sees it coming.
 constexpr double kDarkSeconds = 1.8; // After the crash.
 constexpr double kWakingSeconds = 3.0;
 constexpr double kFadeSeconds = 1.4; // At the end of the aftermath.
@@ -133,7 +131,7 @@ void LandingIntro::Approach::move()
 {
     origin = at(elapsed);
     heading = std::atan2(target[2] - origin[2], target[0] - origin[0]);
-    step = eased(elapsed / kStepForwardSeconds);
+    step = eased(elapsed / walk);
     pitch = dive * step;
     if (!crash && !car) {
         return;
@@ -304,7 +302,8 @@ std::optional<LandingIntro::Approach> LandingIntro::readApproach(
     result.seconds = readJsonDouble(*config, "seconds", 0.0);
     result.dive = readJsonDouble(*config, "pitchDegrees", 0.0) * std::numbers::pi / 180.0;
     result.lookDown = readJsonDouble(*config, "lookDown", 0.0);
-    if (!start || !end || !(result.seconds > 0.0) || !(std::abs(result.dive) < 0.8)) {
+    result.walk = readJsonDouble(*config, "walkSeconds", result.walk);
+    if (!start || !end || !(result.seconds > 0.0) || !(result.walk > 0.0) || !(std::abs(result.dive) < 0.8)) {
         return std::nullopt;
     }
     result.eyeStart = scaled(*start);
@@ -335,6 +334,10 @@ void LandingIntro::readCrash(const nlohmann::json& world, const WorldMap& map)
         return std::nullopt;
     };
     crash.missile = find(readJsonString(*config, "missile", {}));
+    crash.warning = std::clamp(readJsonDouble(*config, "missileSeconds", crash.warning), 0.5, crash.hit);
+    if (const auto from = config->find("missileFrom"); from != config->end()) {
+        crash.from = readVector(*from, { "forwardCells", "heightCells", "rightCells" }).value_or(crash.from);
+    }
     m_approach->crash = crash;
     m_ground = map.groundHeightAt(m_origin[0], m_origin[2]);
 
@@ -557,8 +560,10 @@ bool LandingIntro::advance(double seconds, const PlaySound& play)
             play("effects/explosions/cannon1.ogg", 100, m_audioStop.get_token());
             play("effects/dropship/alarm.ogg", 60, m_audioStop.get_token());
         }
+        advanceEffects(seconds);
         if (!flying()) {
             silence();
+            m_effects.clear();
             if (crashes()) {
                 play("effects/dropship/crash.ogg", 100, m_audioStop.get_token());
             }
@@ -741,18 +746,73 @@ void LandingIntro::setDown(SpriteCollection& sprites) const
     }
 }
 
-// It comes from ahead, on the right, and meets the ship at the moment of the hit.
+LandingIntro::Vector LandingIntro::missileAt(double left) const
+{
+    const auto& crash = *m_approach->crash;
+    const auto cell = m_metre * kMetresPerCell;
+    const auto away = left / crash.warning;
+    return m_approach->place(cell * (1.9 + crash.from[0] * away), cell * (0.75 + crash.from[1] * away * away),
+        cell * (0.6 + crash.from[2] * away * away));
+}
+
+void LandingIntro::advanceEffects(double seconds)
+{
+    auto& flight = *m_approach;
+    if (!flight.crash || !flight.crash->missile || !(seconds > 0.0)) {
+        return;
+    }
+    flight.move();
+    const auto age = [seconds](auto& list) {
+        for (auto& entry : list) {
+            entry.age += seconds;
+        }
+    };
+    age(m_effects.smoke);
+    age(m_effects.bursts);
+    std::erase_if(m_effects.smoke, [](const auto& puff) { return puff.age >= puff.seconds; });
+    std::erase_if(m_effects.bursts, [](const auto& burst) { return burst.age >= burst.seconds(); });
+
+    auto& crash = *flight.crash;
+    const auto left = crash.hit - flight.elapsed;
+    if (left > crash.warning) {
+        return;
+    }
+    const auto cell = m_metre * kMetresPerCell;
+    if (left > 0.0) {
+        // Close together, or the trail would fall apart into balls.
+        const auto tail = missileAt(left + 0.05);
+        const auto before = missileAt(left + 0.05 + seconds);
+        constexpr int puffs = 3;
+        const auto size = 2.4 + 3.6 * left / crash.warning; // Wide while it is far, to be seen.
+        for (int i = 0; i < puffs; ++i) {
+            Plasma::Point at{};
+            for (std::size_t axis = 0; axis < at.size(); ++axis) {
+                at[axis] = std::lerp(tail[axis], before[axis], static_cast<double>(i) / puffs);
+            }
+            m_effects.smoke.push_back({ at, seconds * i / puffs, size, 3.4 });
+        }
+        return;
+    }
+    if (flight.previous < crash.hit) {
+        m_effects.smoke.clear();
+        const auto [x, height, z] = flight.place(2.6 * cell, 0.75 * cell, 0.7 * cell);
+        m_effects.burst({ x, height, z }, 1.6 * cell);
+    }
+    // The hull burns on the right of the windscreen, and the smoke stays behind.
+    for (crash.smoke -= seconds; crash.smoke <= 0.0; crash.smoke += 0.035) {
+        const auto sway = 0.10 * std::sin(flight.elapsed * 31.0);
+        const auto [x, height, z] = flight.place((2.75 + sway) * cell, (0.55 + sway) * cell, (0.62 - sway) * cell);
+        m_effects.smoke.push_back({ { x, height, z }, 0.0, 1.5, 0.7 });
+    }
+}
+
+// It comes from ahead and meets the ship at the moment of the hit.
 ModelPose LandingIntro::missilePose(const WorldMap& map) const
 {
     const auto& flight = *m_approach;
-    const auto cell = m_metre * kMetresPerCell;
-    const auto at = [&](double left) {
-        const auto away = left / kMissileSeconds;
-        return flight.place(cell * (1.9 + 34.0 * away), cell * (0.75 + 2.5 * away * away), cell * (0.6 + 11.0 * away * away));
-    };
     const auto left = flight.crash->hit - flight.elapsed;
-    const auto here = at(left);
-    const auto next = at(left - 0.05);
+    const auto here = missileAt(left);
+    const auto next = missileAt(left - 0.05);
     Vector ahead{ next[0] - here[0], next[1] - here[1], next[2] - here[2] };
     const auto length = std::hypot(ahead[0], ahead[1], ahead[2]);
     for (auto& value : ahead) {
@@ -857,7 +917,7 @@ std::span<const ModelPose> LandingIntro::flightPose(const WorldMap& map)
     addShipPoses();
 
     if (const auto& crash = m_approach->crash; crash && crash->missile
-        && m_approach->elapsed >= crash->hit - kMissileSeconds && m_approach->elapsed < crash->hit) {
+        && m_approach->elapsed >= crash->hit - crash->warning && m_approach->elapsed < crash->hit) {
         m_poses.push_back(missilePose(map));
     }
 

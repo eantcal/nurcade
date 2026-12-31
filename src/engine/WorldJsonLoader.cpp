@@ -1663,6 +1663,19 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			models.push_back({ mesh, x * cellWidth, y * cellDepth, yaw, height,
 				readBool(instance, "collision", false), light, elevation, readBool(instance, "backdrop", false),
 				std::clamp(readDouble(instance, "swingDegrees", 0.0), -180.0, 180.0) });
+			if (const auto crush = instance.find("crush"); crush != instance.end() && !crush->is_null()) {
+				auto& model = models.back();
+				const auto remains = crush->is_object() ? readString(*crush, "asset", {}) : std::string();
+				if (remains.empty() || model.collision || model.swingDegrees != 0.0) {
+					result.errors.push_back("Model '" + name + "' needs the asset of its remains, no collision and no swing to be crushed.");
+					return result;
+				}
+				model.crushed = loadModel(remains);
+				if (!model.crushed) {
+					return result;
+				}
+				model.crushSound = readString(*crush, "sound", {});
+			}
 		}
 	}
 

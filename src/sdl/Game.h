@@ -20,6 +20,7 @@
 #include "PlayerLife.h"
 #include "SavedGame.h"
 #include "SceneAssets.h"
+#include "ViewTilt.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -160,6 +161,7 @@ private:
     GameCheckpoint m_checkpoint;
     HudImages m_images;
     TurnRamp m_turn;
+    ViewTilt m_tilt;
     Footsteps m_footsteps;
     EventLog m_events;
     std::pair<int, int> m_lastDoor{ -1, -1 };

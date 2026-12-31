@@ -104,6 +104,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "PlayerBrand.h"
 #include "PlayerCapture.h"
 #include "WinTextureLoader.h"
+#include "ViewTilt.h"
 #include "ViewWeapon.h"
 #include "WorldJsonLoader.h"
 
@@ -3935,7 +3936,6 @@ void MovePlayer(double deltaSeconds)
 	int speedFact = SPEED_FACTOR;
 	const auto* heldWeapon = g_arsenal.active();
 	const double aimZoom = heldWeapon ? heldWeapon->zoom() : 1.0;
-	const int slopeStep = (std::max)(1, static_cast<int>(KEYBSTEP / aimZoom));
 
 	if (shift_pressed) {
 		speedFact = RUNNING_SPEED_FACTOR;
@@ -4031,14 +4031,14 @@ void MovePlayer(double deltaSeconds)
 	}
 	updateFootsteps(previousPosition, shift_pressed && move_up_down);
 
-	if (pollKey(VK_PRIOR)) {
-		g_player->setSlope(
-			g_player->getSlope() + slopeStep);
+	if (g_openGLRenderer) {
+		ViewTilt::setReach(*g_player, *theWorldMap, g_fullscreen ? ViewTilt::kTurnedDegrees : ViewTilt::kShiftedDegrees);
 	}
-	else if (pollKey(VK_NEXT)) {
-		g_player->setSlope(
-			g_player->getSlope() - slopeStep);
+	else {
+		g_player->setSlopeLimit(g_player->classicSlopeLimit());
 	}
+	static ViewTilt tilt;
+	tilt.advance(*g_player, *theWorldMap, pollKey(VK_PRIOR) ? 1 : pollKey(VK_NEXT) ? -1 : 0, deltaSeconds, aimZoom);
 
 	if (pollKey(VK_END)) {
 		g_player->setCenterProj(double(0.90));
@@ -4182,7 +4182,7 @@ void Render3DEnvironment() {
 			poses,
 			g_landingIntro ? nullptr : g_guide.hologram(),
 			!g_landingIntro && g_playerKit.flashlightOn,
-			&g_combat.plasma,
+			g_landingIntro ? &g_landingIntro->effects() : &g_combat.plasma,
 			&g_instruments,
 			g_landingIntro ? g_landingIntro->roll() : 0.0
 		};

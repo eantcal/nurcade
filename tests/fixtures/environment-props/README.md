@@ -107,7 +107,8 @@ The logos on them belong to their owners and are not covered by the license of t
 
 `intro` holds the fields of the world for the crash. A ship that is used only there waits below the ground, with a negative
 elevation. `crash` in `landingIntroApproach` ends the flight: the `missile` arrives at `hitSeconds`, and then the ship
-leans by `rollDegrees` and dips by `pitchDegrees` until it reaches the end of the `path`. `landingIntroAftermath` is the scene on the ground.
+leans by `rollDegrees` and dips by `pitchDegrees` until it reaches the end of the `path`. The missile is in sight for `missileSeconds`
+and comes from `missileFrom` (`forwardCells`, `heightCells` and `rightCells`, seen from the ship). It leaves a trail of smoke. `landingIntroAftermath` is the scene on the ground.
 It has a `camera`, the `lines`, and the `speaker`, which is the nearest sprite with a `wounded` clip. It dies at `deathSeconds`, and its `idle` clip is the
 body. Nobody sees the `wreckage` during the flight. `dropship-wreck` is the dropship described below, bent and covered with soot.
 Add new levels at the end of `stages`, and move the `passage` of the last one. A `passage`
@@ -278,7 +279,7 @@ hinge and the `approach`. The latter becomes the world field
 holds the points, in cells, through which the ship flies along a smooth curve at
 constant speed until it brakes at the end. It may leave the map. The nose always
 points at the landing place and dips by `pitchDegrees` while the eye moves from `eyeStart` to `eyeEnd`, both measured
-from the origin of the ship; `lookDown` lowers the view by a fraction of the
+from the origin of the ship, in `walkSeconds` (5 without it); `lookDown` lowers the view by a fraction of the
 picture height. `lines` holds the conversation: when each line starts and ends,
 in seconds, who speaks and the text. `voice` says who speaks: `guide`,
 `pilot`, `player` or `captive`. The Windows player reads those lines aloud, each in its own voice, if the guide has a voice in the Audio menu. The hull's `walkway` defines support and collision in the mesh's

@@ -261,6 +261,8 @@ A nice property of the model is that *looking up or down* does not require a tru
 
 ![Centre-of-projection / horizon shift](figures/04-projection-center.svg)
 
+The OpenGL renderer has no such limit. In full screen it turns the camera, up to 65 degrees either way, because a picture that only moves stretches more and more.
+
 The article's Figure 5 captures the same idea: the same scene, the same camera position, just a different `slope`. Conceptually, the centre of projection is the row where rays at horizontal angle 0 land; moving it up or down redistributes the wall/floor/ceiling areas without touching the cast or texture logic.
 
 ## V. Texture mapping and shading

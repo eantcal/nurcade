@@ -89,6 +89,7 @@ Player::Player(
 	m_xProjRes(xProjRes),
 	m_yProjRes(yProjRes),
 	m_slope(slope),
+	m_maxSlope(yProjRes / 3),
 	m_projCenter(projCenter)
 {
 	auto sign = [](double x) {

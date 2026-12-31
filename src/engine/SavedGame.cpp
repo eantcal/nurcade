@@ -18,7 +18,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PlayerKit,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RuntimeActorState,
     x, y, facingRadians, health, dead, visible, deathAnimationStarted)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpriteLedger,
-    consumed, exploded, propHealth, actors, visitedLayers, openPortals, brokenGlass, captiveFreed)
+    consumed, exploded, propHealth, actors, visitedLayers, openPortals, brokenGlass, crushed, captiveFreed)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Arsenal::State::Entry, file, unlocked, ammoInMagazine, reserveAmmo)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Arsenal::State, entries, activeFile)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CampaignProgress, score, seconds, weapons, flashlight, flashlightOn)

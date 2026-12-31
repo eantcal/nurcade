@@ -803,9 +803,64 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw), top + model.elevation,
 			modelBaseHeight(model) + bottom, top - bottom });
 	}
+	m_crushables.clear();
+	const auto placed = models.size();
+	for (std::size_t index = 0; index < placed; ++index) {
+		if (!models[index].crushed || models[index].mesh->vertices.empty()) {
+			continue;
+		}
+		const auto& model = models[index];
+		constexpr auto far = std::numeric_limits<double>::max();
+		Crushable object{ index, models.size(), { far, far }, { -far, -far }, std::nullopt };
+		for (const auto& vertex : model.mesh->vertices) {
+			const auto x = vertex.position[0] * model.height;
+			const auto y = vertex.position[2] * model.height;
+			object.minimum = { std::min(object.minimum.first, x), std::min(object.minimum.second, y) };
+			object.maximum = { std::max(object.maximum.first, x), std::max(object.maximum.second, y) };
+		}
+		auto remains = model;
+		remains.mesh = std::exchange(remains.crushed, nullptr);
+		remains.collision = false;
+		remains.elevation -= Crushable::kBuriedCells * getCellDy();
+		models.push_back(std::move(remains));
+		m_crushables.push_back(object);
+	}
 	m_models = std::move(models);
 	m_solidModelBounds = std::move(solidBounds);
 	m_modelWalkways = std::move(walkways);
+}
+
+bool WorldMap::isCrushed(std::size_t model) const noexcept
+{
+	return std::any_of(m_crushables.begin(), m_crushables.end(),
+		[model](const Crushable& object) { return object.model == model && object.seconds; });
+}
+
+bool WorldMap::standsOn(const Crushable& object, Point2d point, double radius) const noexcept
+{
+	const auto& model = m_models[object.model];
+	const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
+	const auto cs = std::cos(yaw), sn = std::sin(yaw);
+	const auto dx = point.first - model.x, dy = point.second - model.y;
+	const auto x = dx * cs + dy * sn, y = dy * cs - dx * sn;
+	return std::hypot(x - std::clamp(x, object.minimum.first, object.maximum.first),
+		y - std::clamp(y, object.minimum.second, object.maximum.second)) <= radius;
+}
+
+void WorldMap::crush(std::size_t crushable, double secondsAgo) noexcept
+{
+	if (crushable < m_crushables.size() && !m_crushables[crushable].seconds) {
+		m_crushables[crushable].seconds = secondsAgo;
+	}
+}
+
+void WorldMap::advanceCrushed(double seconds) noexcept
+{
+	for (auto& object : m_crushables) {
+		if (object.seconds) {
+			*object.seconds = std::min(*object.seconds + seconds, Crushable::kFoldSeconds + Crushable::kSettleSeconds);
+		}
+	}
 }
 
 bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, double minimumTop, const PathHeights* heights) const noexcept

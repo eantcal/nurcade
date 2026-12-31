@@ -237,6 +237,11 @@ double viewClimb(const Player& player, const WorldMap& map) noexcept
     return player.getSlope() * static_cast<double>(map.getCellDy()) / (2.0 * kViewScale);
 }
 
+double viewSlope(double climb, const WorldMap& map) noexcept
+{
+    return climb * 2.0 * kViewScale / map.getCellDy();
+}
+
 void Plasma::clear()
 {
     bolts.clear();
@@ -259,7 +264,7 @@ void Plasma::advance(const WorldMap& map, double deltaSeconds)
     for (auto& puff : smoke) {
         puff.age += deltaSeconds;
     }
-    std::erase_if(smoke, [](const Puff& puff) { return puff.age >= kPuffSeconds; });
+    std::erase_if(smoke, [](const Puff& puff) { return puff.age >= puff.seconds; });
     std::erase_if(marks, [&map](const Mark& mark) {
         return (mark.door && map.doorOpenAmountAt(mark.door->first, mark.door->second) > 0.0)
             || (mark.stain == Stain::Crack && !map.glassAt(flat(mark.at), mark.at[1]));
@@ -373,7 +378,8 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
     std::optional<ModelHit> nearest;
     const WorldModel* target = nullptr;
     for (const auto& model : map.getModels()) {
-        if (model.backdrop || !model.mesh || model.height <= 0.0) {
+        if (model.backdrop || !model.mesh || model.height <= 0.0
+            || map.isCrushed(static_cast<std::size_t>(&model - map.getModels().data()))) {
             continue;
         }
         const auto [entry, unknown] = m_reach.try_emplace(model.mesh.get(), 0.0);

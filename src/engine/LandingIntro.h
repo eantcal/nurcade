@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Instruments.h"
+#include "Plasma.h"
 #include "Player.h"
 #include "RenderSceneView.h"
 #include "Voice.h"
@@ -77,6 +78,9 @@ public:
     // Moves the camera and the models to the current moment. The result is valid until the next call.
     std::span<const ModelPose> pose(const WorldMap& map);
 
+    // The trail of the missile, its explosion and the smoke of the ship that it hits.
+    const Plasma& effects() const noexcept { return m_effects; }
+
     // The sprites that stand inside the model travel with it. Call it after pose().
     void carry(SpriteCollection& sprites, const WorldMap& map);
     void setDown(SpriteCollection& sprites) const; // Puts them back in their places.
@@ -108,6 +112,9 @@ private:
         double dive = 0.0; // How far the nose falls after the hit, in radians.
         double roll = 0.0; // How far the ship leans after the hit, in radians.
         std::optional<std::size_t> missile; // The model that comes toward the ship. It points at +Z.
+        double warning = 2.6; // Seconds between its launch and the hit.
+        Vector from{ 34.0, 2.5, 11.0 }; // Where it comes from: forward, height and right in cells, seen from the ship.
+        double smoke = 0.0; // Until the next puff.
     };
 
     // After the crash. The player lies on the ground, and somebody speaks to them for the last time.
@@ -149,6 +156,7 @@ private:
         Vector eyeStart; // Forward, height and right, from the origin of the model.
         Vector eyeEnd;
         double seconds = 0.0;
+        double walk = 5.0; // Seconds until the passenger stands at the end of their way.
         double dive = 0.0; // How far the nose turns down in the end, in radians.
         double lookDown = 0.0; // Fraction of the height of the picture.
         double elapsed = 0.0;
@@ -183,6 +191,8 @@ private:
     void addShipPoses(); // The hull, what is fixed to it and the closed ramp, where the approach has them.
     bool advanceCrash(double seconds, const PlaySound& play); // After the flight.
     ModelPose missilePose(const WorldMap& map) const;
+    Vector missileAt(double left) const; // Seconds before the hit.
+    void advanceEffects(double seconds);
     void animateSpeaker(SpriteCollection& sprites);
     const std::vector<Line>* lines() const noexcept; // Of the current phase, or null.
     // From the place of the model at rest to the one in flight.
@@ -216,5 +226,6 @@ private:
     double m_previous = -1.0; // m_elapsed before the latest advance().
     bool m_dropshipAudio = false;
     std::stop_source m_audioStop;
+    Plasma m_effects;
     std::vector<ModelPose> m_poses;
 };

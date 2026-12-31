@@ -320,6 +320,45 @@ void Combat::enterLevel(WorldMap& map, const std::string& layer)
             map.breakGlass(static_cast<int>(row), static_cast<int>(column));
         }
     }
+    for (std::size_t index = 0; index < map.crushables().size(); ++index) {
+        if (ledger.crushed.contains(layer + ":" + std::to_string(index))) {
+            map.crush(index, WorldMap::Crushable::kFoldSeconds + WorldMap::Crushable::kSettleSeconds);
+        }
+    }
+}
+
+void Combat::crushUnderfoot(const ActorScene& scene, double deltaSeconds)
+{
+    if (m_map != &scene.map || m_map->crushables().empty()) {
+        return;
+    }
+    m_map->advanceCrushed(deltaSeconds);
+    const auto cell = averageCellSize(scene.map);
+    for (std::size_t index = 0; index < m_map->crushables().size(); ++index) {
+        const auto& object = m_map->crushables()[index];
+        if (object.seconds) {
+            continue;
+        }
+        const auto& model = m_map->getModels()[object.model];
+        const auto treads = [&](const SpriteActor& actor) {
+            const auto* sprite = scene.sprites.get(actor.spriteIndex);
+            return sprite && sprite->visible && std::abs(sprite->verticalOffset) < cell * 0.05
+                && m_map->standsOn(object, { sprite->x, sprite->y }, sprite->collisionRadius * 0.6);
+        };
+        if (!m_map->standsOn(object, scene.player.getPosition(), cell * 0.1)
+            && std::none_of(actors.begin(), actors.end(), treads)) {
+            continue;
+        }
+        m_map->crush(index);
+        ledger.crushed.insert(m_layer + ":" + std::to_string(index));
+        Sprite place;
+        place.x = model.x;
+        place.y = model.y;
+        if (const auto volume = static_cast<int>(std::lround(90.0 * m_sounds.gain(scene, place)));
+            volume > 0 && !model.crushSound.empty()) {
+            m_sounds.play(model.crushSound, volume);
+        }
+    }
 }
 
 std::optional<std::size_t> Combat::spawn(
@@ -864,6 +903,7 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
         return;
     }
     plasma.advance(scene.map, deltaSeconds);
+    crushUnderfoot(scene, deltaSeconds);
     const auto cell = averageCellSize(scene.map);
     struct Blast {
         Plasma::Point at;

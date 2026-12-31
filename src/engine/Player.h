@@ -32,6 +32,7 @@ private:
 	int m_xProjRes;
 	int m_yProjRes;
 	int m_slope;
+	int m_maxSlope;
 	int m_floorShadingPar;
 	int m_deg90;
 	int m_deg180;
@@ -173,16 +174,17 @@ public:
 	}
 
 	void setSlope(int slope) noexcept {
-		const int maxSlope = m_yProjRes / 3;
-		if (slope > maxSlope) {
-			m_slope = maxSlope;
-		}
-		else if (slope < -maxSlope) {
-			m_slope = -maxSlope;
-		}
-		else {
-			m_slope = slope;
-		}
+		m_slope = slope > m_maxSlope ? m_maxSlope : slope < -m_maxSlope ? -m_maxSlope : slope;
+	}
+
+	void setSlopeLimit(int limit) noexcept {
+		m_maxSlope = limit;
+		setSlope(m_slope);
+	}
+
+	// For a renderer that only moves the picture up and down.
+	int classicSlopeLimit() const noexcept {
+		return m_yProjRes / 3;
 	}
 
 	// For a scene: beyond what the player can reach with the keys.

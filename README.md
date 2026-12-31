@@ -67,7 +67,7 @@ What started as a single-frame rendering demo has grown into a first-person play
 | `↑` / `↓` | Move forward / backward |
 | `←` / `→` | Turn left / right (accelerating) |
 | `Shift` (held) | Run; `Shift`+`←`/`→` strafes instead of turning |
-| `PgUp` / `PgDn` | Look up / down (horizon slope) |
+| `PgUp` / `PgDn` | Look up / down: far with OpenGL, a little with the classic renderer |
 | `Home` / `End` | Shift the projection center (look far up / down) |
 | `1`–`9` | Select weapon by slot |
 | `0` | Draw the knife |
@@ -565,6 +565,9 @@ A model with `backdrop` is scenery around the map, so its middle may be outside 
 A door may have leaves that turn on hinges instead of an animated image. The door has one frame, an image with an
 opening, and each leaf is a model placed at its hinge with `swingDegrees`, the angle for a push from the south or
 the east. From the other side the leaf turns the other way. The classic renderer does not draw models, so it shows only the opening.
+
+A light model, such as a carton, may have `crush`: whoever walks over it flattens it. `asset` is the model that remains, and
+the optional `sound` is a file relative to the world. The model must not have `collision`. It stays flat in a saved game.
 
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)

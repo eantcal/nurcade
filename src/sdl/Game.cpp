@@ -276,7 +276,7 @@ RenderSceneView Game::view()
         const auto poses = m_intro->pose(*m_scene.map);
         m_intro->carry(m_scene.sprites, *m_scene.map);
         m_intro->measure(m_instruments);
-        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, nullptr, &m_instruments,
+        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, &m_intro->effects(), &m_instruments,
             m_intro->roll() };
     }
     m_lifts.measure(m_scene.layer, m_instruments);
@@ -469,9 +469,8 @@ void Game::movePlayer(const bool* keys, double seconds)
     if (forward != 0) {
         walk(forward * kStepDistance * (running ? kRunningFactor : kWalkingFactor));
     }
-    if (look != 0) {
-        camera.setSlope(camera.getSlope() + look * std::max(1, static_cast<int>(kStepDistance / zoom)));
-    }
+    ViewTilt::setReach(camera, *m_scene.map, ViewTilt::kTurnedDegrees);
+    m_tilt.advance(camera, *m_scene.map, look, seconds, zoom);
     if (keys[SDL_SCANCODE_END]) {
         camera.setCenterProj(0.9);
     }

@@ -800,3 +800,61 @@ TEST_F(CombatTests, ThingsLieOnTheFloorOfTheirCell)
     EXPECT_TRUE(put(3.5, 0.0).solidBody);
     EXPECT_FALSE(put(3.5, -8.0).solidBody) << "Under the level, waiting for its scene.";
 }
+
+TEST_F(CombatTests, ACartonGivesWayUnderfoot)
+{
+    const std::string box = R"({"texture": "01", "vertices": [[-0.2, 0, -0.1, 0, 1, 0, 0, 0], [0.2, 0.3, -0.1, 0, 1, 0, 1, 0],
+        [0.2, 0.3, 0.1, 0, 1, 0, 1, 1], [-0.2, 0, 0.1, 0, 1, 0, 0, 1]], "indices": [0, 1, 2, 0, 2, 3]})";
+    const auto world = [&](const std::string& instance) {
+        return R"({"format": "nurcade.world", "version": 3,
+            "grid": {"columns": 6, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+            "textures": {"01": {"file": "ground.png"}}, "blocks": {"00": {"floor": {"texture": "01", "height": 0}}},
+            "cells": [["00", "00", "00", "00", "00", "00"]], "modelAssets": {"Carton": )" + box + R"(, "Flat": )" + box + R"(},
+            "models": [{"asset": "Carton", "xCell": 2.5, "yCell": 0.5, "yawDegrees": 90)" + instance + "}]}";
+    };
+    const std::string crush = R"(, "crush": {"asset": "Flat", "sound": "crush.wav"})";
+    const auto load = [&](WorldMap& level) {
+        ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world(crush), level).success);
+        combat.enterLevel(level, "level");
+    };
+    WorldMap level;
+    load(level);
+    ASSERT_EQ(level.crushables().size(), 1u);
+    ASSERT_EQ(level.getModels().size(), 2u);
+    EXPECT_LT(level.modelBaseHeight(level.getModels()[1]), -kCell); // The remains wait below.
+
+    const auto stand = [&](WorldMap& where, double column) {
+        player.setPos({ column * kCell, 0.5 * kCell });
+        combat.update({ player, where, sprites }, kStep);
+    };
+    // It is turned, so that its narrow side faces the player.
+    stand(level, 2.5 - 0.1 - 0.12);
+    EXPECT_FALSE(level.isCrushed(0));
+    EXPECT_TRUE(played.empty());
+    EXPECT_FALSE(level.blocksMovement({ 1.5 * kCell, 0.5 * kCell }, { 3.5 * kCell, 0.5 * kCell }, kCell / 8));
+    stand(level, 2.35);
+    EXPECT_TRUE(level.isCrushed(0));
+    stand(level, 2.5);
+    EXPECT_EQ(played, std::vector<std::string>{ "crush.wav" }) << "Only once.";
+
+    // It stays flat for who comes back.
+    WorldMap again;
+    load(again);
+    EXPECT_TRUE(again.isCrushed(0));
+    EXPECT_DOUBLE_EQ(*again.crushables()[0].seconds, WorldMap::Crushable::kFoldSeconds + WorldMap::Crushable::kSettleSeconds);
+
+    // An enemy that walks over it does the same.
+    combat.ledger.crushed.clear();
+    WorldMap third;
+    load(third);
+    auto walker = enemy("walker", 2.5);
+    walker.yCell = 0.5;
+    walker.chasePlayer = false;
+    ASSERT_TRUE(combat.spawn(walker, looks, third, sprites, kCell, "world", "level"));
+    stand(third, 5.5);
+    EXPECT_TRUE(third.isCrushed(0));
+
+    WorldMap refused;
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world(crush + R"(, "collision": true)"), refused).success);
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world(R"(, "crush": {"asset": "Nothing"})"), refused).success);
+}

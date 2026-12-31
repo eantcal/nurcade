@@ -42,6 +42,9 @@ void easeViewHeight(Player& player, const WorldMap& map, const SpriteCollection&
         return sprite && sprite->visible
             && std::hypot(sprite->x - x, sprite->y - y) < standingRadius(info) * cell;
     });
+    const bool onRemains = std::any_of(map.crushables().begin(), map.crushables().end(), [&](const auto& object) {
+        return object.seconds && map.standsOn(object, { x, y }, 0.0);
+    });
     const auto current = player.getCenterProj();
-    player.setCenterProj(current + ((raised ? 0.64 : 0.5) - current) * 0.28);
+    player.setCenterProj(current + ((raised ? 0.64 : onRemains ? 0.53 : 0.5) - current) * 0.28);
 }

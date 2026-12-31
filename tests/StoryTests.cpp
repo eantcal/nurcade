@@ -460,8 +460,11 @@ TEST_F(LandingIntroTests, AMissileEndsTheFlightWithACrash)
     EXPECT_DOUBLE_EQ(sprites.get(1)->x, 7 * kCell);
     EXPECT_FALSE(sprites.get(1)->visible);
 
+    EXPECT_TRUE(intro->effects().smoke.empty());
     EXPECT_TRUE(posed(fly(2.5), 1)); // The missile comes closer.
+    EXPECT_GT(intro->effects().smoke.size(), 20u); // It leaves a trail.
     EXPECT_FALSE(posed(fly(0.6), 1));
+    EXPECT_EQ(intro->effects().bursts.size(), 1u);
     EXPECT_GT(intro->veil().opacity, 0.5);
     EXPECT_GT(intro->veil().color[0], 200);
     fly(1.4);
@@ -471,6 +474,7 @@ TEST_F(LandingIntroTests, AMissileEndsTheFlightWithACrash)
     // The player comes to, near the doctor.
     EXPECT_FALSE(posed(fly(1.0), 2));
     EXPECT_FALSE(intro->flying());
+    EXPECT_TRUE(intro->effects().smoke.empty());
     EXPECT_DOUBLE_EQ(intro->veil().opacity, 1.0);
     EXPECT_EQ(intro->veil().color[0], 0);
     EXPECT_DOUBLE_EQ(intro->camera().getY(), 9 * kCell);

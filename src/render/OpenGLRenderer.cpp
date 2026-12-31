@@ -450,6 +450,9 @@ struct CameraProjection {
     float rayAngleStep;
     float roll; // Radians.
     float aspect; // Width over height.
+    float climb; // Of the middle of the picture, for each unit ahead.
+    float pitchCosine = 1.0f; // Of the turned camera. The horizon stays in the middle then.
+    float pitchSine = 0.0f;
 };
 
 CameraProjection cameraProjection(const RenderSceneView& view, double wallProjectionScale,
@@ -466,7 +469,7 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
     const auto focalX = zoom / std::tan(outerRay * angleUnit);
     // At a fixed viewport height each world unit retains its horizontal pixel size.
     const auto scaleX = projection == OpenGLProjection::Panoramic ? static_cast<double>(height) / width : 1.0;
-    return {
+    CameraProjection result{
         static_cast<float>(focalX * scaleX),
         static_cast<float>(2.0 * zoom * wallProjectionScale / view.map.getCellDy() / projectionHeight),
         static_cast<float>(zoom) * (1.0f - 2.0f * horizonRow / projectionHeight),
@@ -474,7 +477,16 @@ CameraProjection cameraProjection(const RenderSceneView& view, double wallProjec
         static_cast<float>(angleUnit * projectionWidth / width / zoom),
         projection == OpenGLProjection::Panoramic ? static_cast<float>(view.cameraRoll) : 0.0f,
         static_cast<float>(width) / static_cast<float>(height),
+        0.0f,
     };
+    result.climb = -result.horizon / result.focalY;
+    if (projection == OpenGLProjection::Panoramic) {
+        // A shifted picture stretches the more it moves. Turning the camera does not.
+        result.pitchCosine = 1.0f / std::hypot(1.0f, result.climb);
+        result.pitchSine = result.climb * result.pitchCosine;
+        result.horizon = 0.0f;
+    }
+    return result;
 }
 
 constexpr float kNearPlane = 2.0f; // About a centimetre. Closer would cost depth precision far away.
@@ -495,19 +507,23 @@ std::array<GLfloat, 16> worldToClip(
     const auto horizon = projection.horizon;
     const auto [x, z] = camera.getPosition();
     const auto y = view.map.getCellDy() * camera.getCenterProj() + view.map.groundHeightAt(x, z);
-    const auto along = static_cast<float>(forwardX * x + forwardZ * z);
+    const auto level = static_cast<float>(forwardX * x + forwardZ * z);
+    const auto c = projection.pitchCosine;
+    const auto s = projection.pitchSine;
+    const auto along = c * level + s * static_cast<float>(y);
+    const auto above = c * static_cast<float>(y) - s * level;
     const auto across = static_cast<float>(-forwardZ * x + forwardX * z);
     constexpr auto nearPlane = kNearPlane;
     const auto farPlane = farPlaneOf(view.map, backdropReach);
     const auto depthScale = (farPlane + nearPlane) / (farPlane - nearPlane);
     const auto depthOffset = -2.0f * farPlane * nearPlane / (farPlane - nearPlane);
 
-    // Column-major matrix. The clip W is the distance along the camera heading.
+    // Column-major matrix. The clip W is the distance along the view.
     std::array<GLfloat, 16> result{{
-        -forwardZ * focalX, forwardX * horizon, forwardX * depthScale, forwardX,
-        0, focalY, 0, 0,
-        forwardX * focalX, forwardZ * horizon, forwardZ * depthScale, forwardZ,
-        -across * focalX, -static_cast<float>(y) * focalY - along * horizon, depthOffset - along * depthScale, -along,
+        -forwardZ * focalX, forwardX * (c * horizon - s * focalY), forwardX * c * depthScale, forwardX * c,
+        0, c * focalY + s * horizon, s * depthScale, s,
+        forwardX * focalX, forwardZ * (c * horizon - s * focalY), forwardZ * c * depthScale, forwardZ * c,
+        -across * focalX, -above * focalY - along * horizon, depthOffset - along * depthScale, -along,
     }};
     if (projection.roll != 0.0f) {
         // The picture turns around its middle.
@@ -628,6 +644,7 @@ uniform sampler2D reflectionPanorama;
 uniform float panoramaReflection;
 uniform vec4 modelMaterial;
 uniform float cameraHeight;
+uniform vec3 facing; // East and south. The last one is zero while the camera is level.
 uniform int alphaMode;
 uniform int overlayMode;
 uniform bool translucentPass;
@@ -961,7 +978,7 @@ vec3 materialLight(vec3 base, out float cavity) {
 }
 
 float distanceLight() {
-    float depth = 1.0 / gl_FragCoord.w;
+    float depth = facing.z == 0.0 ? 1.0 / gl_FragCoord.w : max(dot(cameraOffset, facing.xy), 1.0);
     float projectedHeight;
     if (shadingDistance == 0) {
         // Walls use the projected height rounded down to whole rows.
@@ -1491,6 +1508,7 @@ uniform int hasPanorama;
 uniform bool panorama360;
 uniform vec2 panoramaVerticalProjection;
 uniform vec3 cameraRoll; // Cosine, sine, and width over height.
+uniform vec2 cameraPitch; // Cosine and sine.
 uniform int rayOffset;
 uniform int projectionWidth;
 uniform int projectionHeight;
@@ -1539,11 +1557,14 @@ void main() {
         vec2 turned = vec2(screenX * cameraRoll.z, screenY);
         screenX = (cameraRoll.x * turned.x + cameraRoll.y * turned.y) / cameraRoll.z;
         screenY = cameraRoll.x * turned.y - cameraRoll.y * turned.x;
-        float angle = panoramic ? atan(screenX / focalX)
+        float height = (screenY - panoramaVerticalProjection.y) / panoramaVerticalProjection.x;
+        float ahead = cameraPitch.x - cameraPitch.y * height;
+        float angle = panoramic ? atan(screenX / focalX, ahead)
             : firstRayAngle + rayAngleStep * float(pixel.x);
         float heading = float(rayOffset) * radiansPerRay - (panoramic ? 0.0 : firstRayAngle);
-        float height = (screenY - panoramaVerticalProjection.y) / panoramaVerticalProjection.x;
-        float elevation = atan(height * cos(angle));
+        float elevation = panoramic
+            ? atan(cameraPitch.y + cameraPitch.x * height, length(vec2(screenX / focalX, ahead)))
+            : atan(height * cos(angle));
         vec2 uv = vec2((heading + angle) / 6.28318530718, 0.5 - elevation / 3.14159265359);
         background = sampleEnvironment(panorama, uv, true);
     } else if (world.a < 1.0 && hasPanorama != 0) {
@@ -1845,6 +1866,7 @@ struct OpenGLRenderer::Impl {
     GLint darkAreaLightLocation = -1;
     GLint cameraXZLocation = -1;
     GLint cameraHeightLocation = -1;
+    GLint facingLocation = -1;
     GLint modelMaterialLocation = -1;
     GLint panoramaReflectionLocation = -1;
     GLint emissiveLocation = -1;
@@ -1879,6 +1901,7 @@ struct OpenGLRenderer::Impl {
     GLint panorama360Location = -1;
     GLint panoramaVerticalLocation = -1;
     GLint cameraRollLocation = -1;
+    GLint cameraPitchLocation = -1;
     GLint focalXLocation = -1;
     GLint firstRayAngleLocation = -1;
     GLint rayAngleStepLocation = -1;
@@ -1909,6 +1932,7 @@ struct OpenGLRenderer::Impl {
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
         cameraXZLocation = gl.getUniformLocation(worldProgram, "cameraXZ");
         cameraHeightLocation = gl.getUniformLocation(worldProgram, "cameraHeight");
+        facingLocation = gl.getUniformLocation(worldProgram, "facing");
         modelMaterialLocation = gl.getUniformLocation(worldProgram, "modelMaterial");
         const auto metallicRoughnessMap = gl.getUniformLocation(worldProgram, "metallicRoughnessMap");
         const auto normalMap = gl.getUniformLocation(worldProgram, "normalMap");
@@ -1937,7 +1961,7 @@ struct OpenGLRenderer::Impl {
             || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0
             || liquidLocation < 0 || flowNorthLocation < 0 || flowSouthLocation < 0
             || darkAreaCountLocation < 0 || darkAreasLocation < 0 || darkAreaLightLocation < 0 || overlayLocation < 0
-            || cameraHeightLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
+            || cameraHeightLocation < 0 || facingLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
             || reflectionPanorama < 0 || panoramaReflectionLocation < 0
             || emissiveLocation < 0 || emissiveMap < 0 || riggedLocation < 0 || bonesLocation < 0
             || cameraXZLocation < 0 || shadingDistanceLocation < 0 || brightnessLocation < 0
@@ -1973,6 +1997,7 @@ struct OpenGLRenderer::Impl {
         panorama360Location = gl.getUniformLocation(program, "panorama360");
         panoramaVerticalLocation = gl.getUniformLocation(program, "panoramaVerticalProjection");
         cameraRollLocation = gl.getUniformLocation(program, "cameraRoll");
+        cameraPitchLocation = gl.getUniformLocation(program, "cameraPitch");
         focalXLocation = gl.getUniformLocation(program, "focalX");
         firstRayAngleLocation = gl.getUniformLocation(program, "firstRayAngle");
         rayAngleStepLocation = gl.getUniformLocation(program, "rayAngleStep");
@@ -1982,7 +2007,7 @@ struct OpenGLRenderer::Impl {
         weaponViewportLocation = gl.getUniformLocation(program, "weaponViewport");
         weaponHasAlphaLocation = gl.getUniformLocation(program, "weaponHasAlpha");
         if (rayOffsetLocation < 0 || projectionWidthLocation < 0 || projectionHeightLocation < 0
-            || panorama360Location < 0 || panoramaVerticalLocation < 0 || cameraRollLocation < 0
+            || panorama360Location < 0 || panoramaVerticalLocation < 0 || cameraRollLocation < 0 || cameraPitchLocation < 0
             || panoramicLocation < 0 || radiansPerRayLocation < 0 || hasPanoramaLocation < 0
             || focalXLocation < 0 || firstRayAngleLocation < 0 || rayAngleStepLocation < 0
             || panoramaLocation < 0 || weaponFrameLocation < 0 || weaponRectLocation < 0
@@ -2301,6 +2326,25 @@ struct OpenGLRenderer::Impl {
             const auto z = static_cast<float>(leaf.y);
             poses.push_back({ index, { c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x - c * x + s * z, 0, z - s * x - c * z, 1 } });
         }
+        // What somebody has stepped on folds up. Then its remains come from below the floor and settle.
+        for (const auto& object : scene.map.crushables()) {
+            if (!object.seconds) continue;
+            using Crushable = WorldMap::Crushable;
+            const auto buried = static_cast<float>(Crushable::kBuriedCells * scene.map.getCellDy());
+            const bool folded = *object.seconds >= Crushable::kFoldSeconds;
+            const auto fold = static_cast<float>((std::min)(1.0, *object.seconds / Crushable::kFoldSeconds));
+            const auto settled = static_cast<float>(std::clamp(
+                (*object.seconds - Crushable::kFoldSeconds) / Crushable::kSettleSeconds, 0.0, 1.0));
+            const auto place = [&](std::size_t index, float wide, float high, float lift) {
+                const auto& model = models[index];
+                const auto x = static_cast<float>(model.x), z = static_cast<float>(model.y);
+                const auto base = static_cast<float>(scene.map.modelBaseHeight(model));
+                poses.push_back({ index, { wide, 0, 0, 0, 0, high, 0, 0, 0, 0, wide, 0,
+                    x - wide * x, base - high * base + lift, z - wide * z, 1 } });
+            };
+            place(object.model, 1.0f + 0.12f * fold, 1.0f - 0.68f * fold * fold, folded ? -buried : 0.0f);
+            place(object.remains, 1.0f, 1.0f + 0.7f * (1.0f - settled) * (1.0f - settled), folded ? buried : 0.0f);
+        }
     }
 
     void updatePointShadow()
@@ -2517,6 +2561,7 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(panorama360Location, scene.map.panorama360());
         gl.uniform2f(panoramaVerticalLocation, projection.focalY, projection.horizon);
         gl.uniform3f(cameraRollLocation, std::cos(projection.roll), std::sin(projection.roll), projection.aspect);
+        gl.uniform2f(cameraPitchLocation, projection.pitchCosine, projection.pitchSine);
         const auto& camera = scene.camera;
         gl.uniform1i(rayOffsetLocation, camera.getAlpha() + (panoramic ? camera.degHalfVisual() : 0));
         gl.uniform1i(projectionWidthLocation, camera.getXProjRes());
@@ -2697,7 +2742,7 @@ struct OpenGLRenderer::Impl {
         const auto cell = static_cast<float>(scene.map.getCellDx());
         const auto [x, z] = scene.camera.getPosition();
         const auto eye = static_cast<float>(scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(x, z));
-        const auto climb = -projection.horizon / projection.focalY;
+        const auto climb = projection.climb;
         constexpr float aside = 0.10f, below = 0.12f, meeting = 2.5f; // In cells.
         const std::array<GLfloat, 4> position{ static_cast<float>(x) - forwardZ * aside * cell, eye - below * cell,
             static_cast<float>(z) + forwardX * aside * cell, 9.0f * cell };
@@ -3072,7 +3117,7 @@ struct OpenGLRenderer::Impl {
         draw(7.0f, seconds, at, side, up, { size * 0.5, size * 0.5, size * 0.3, size }, size);
     }
 
-    void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading)
+    void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading, const CameraProjection& projection)
     {
         const auto* plasma = scene.plasma;
         if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty() && plasma->smoke.empty()
@@ -3134,8 +3179,9 @@ struct OpenGLRenderer::Impl {
             glEnable(GL_CULL_FACE);
         }
 
+        const Plasma::Point up{ -heading.first * projection.pitchSine, projection.pitchCosine, -heading.second * projection.pitchSine };
         const auto light = [&](float kind, double age, const Plasma::Point& at, double radius) {
-            draw(kind, age, at, right, { 0.0, 1.0, 0.0 }, { radius, radius, radius, radius }, radius);
+            draw(kind, age, at, right, up, { radius, radius, radius, radius }, radius);
         };
         const auto cell = static_cast<double>(scene.map.getCellDx());
         const auto [cameraX, cameraZ] = scene.camera.getPosition();
@@ -3150,7 +3196,7 @@ struct OpenGLRenderer::Impl {
         }
         std::sort(puffs.begin(), puffs.end(), [&](const auto* a, const auto* b) { return distance(a->at) > distance(b->at); });
         for (const auto* puff : puffs) {
-            const auto age = puff->age / Plasma::kPuffSeconds;
+            const auto age = puff->age / puff->seconds;
             auto at = puff->at;
             at[1] += cell * 0.10 * age;
             light(8.0f, age, at, cell * (0.05 + 0.15 * std::sqrt(age)) * puff->size);
@@ -3474,6 +3520,7 @@ struct OpenGLRenderer::Impl {
         const auto projection = cameraProjection(scene, wallProjectionScale, width, height, mode);
         const auto matrix = worldToClip(scene, heading, projection, backdropReach);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
+        gl.uniform3f(facingLocation, forwardX, forwardZ, projection.pitchSine);
         setFlashlight(scene, heading, projection);
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ, shadingDistance, sphere] : worldDraws) {
@@ -3538,7 +3585,7 @@ struct OpenGLRenderer::Impl {
         drawBlended(blended);
         drawFalls(scene);
         drawFlames(scene, heading);
-        drawPlasma(scene, heading);
+        drawPlasma(scene, heading, projection);
         drawHologram(scene, heading);
         gl.bindSampler(0, 0);
         resources.resolveWorldTarget(occluded);
