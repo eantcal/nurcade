@@ -24,6 +24,7 @@ constexpr const char* kExplosionSound = "effects/explosions/cannon1.ogg";
 constexpr double kMissileTurnPerSecond = 0.55; // Radians.
 constexpr double kLauncherAside = 0.17; // Shares of the height of the shooter.
 constexpr double kLauncherHeight = 0.86;
+constexpr double kVolleyGapSeconds = 0.28;
 constexpr const char* kMeleeAttackSound = "effects/enemies/punch1.ogg";
 constexpr double kNoiseAlertSeconds = 6.0;
 constexpr double kNoiseRadiusMultiplier = 2.75;
@@ -175,6 +176,8 @@ RuntimeSpriteInfo describe(const SceneLoader::SpriteInstance& instance, bool isA
     info.pickupHealth = (std::max)(0.0, instance.pickupHealth);
     info.unlocksMap = instance.unlocksMap;
     info.savePoint = instance.savePoint;
+    info.recording = instance.recording;
+    info.fixed = instance.fixed;
     info.explosive = instance.explosive;
 
     const bool responds = !instance.damageResponseType.empty()
@@ -246,6 +249,9 @@ SpriteActor makeActor(const SceneLoader::SpriteInstance& instance, const Sprite&
     actor.missileIntervalSeconds = (std::max)(1.0, instance.missileIntervalSeconds);
     // The first plasma comes first, and two of them never launch together.
     actor.missileSecondsRemaining = 1.5 + static_cast<double>(spriteIndex % 4) * 0.7;
+    actor.launcher = instance.launcher;
+    actor.launcher.damage = (std::max)(0.0, actor.launcher.damage * rules.enemyDamage);
+    actor.launcherSecondsRemaining = 0.6 + static_cast<double>(spriteIndex % 4) * 0.4;
     actor.mind.enabled = actor.chasePlayer && actor.attackDamage > 0.0 && actor.collidesWithWorld;
     actor.mind.homeFacing = sprite.facingRadians;
     actor.mind.random = static_cast<std::uint32_t>(spriteIndex * 2654435761u + 12345u);
@@ -295,6 +301,7 @@ std::string keyIdFromSpriteIdentity(const std::string& name, const std::string& 
 
 void Combat::clear()
 {
+    m_purge.reset();
     for (auto& actor : actors) {
         actor.soundStop.request_stop();
         actor.shotStop.request_stop();
@@ -438,7 +445,7 @@ std::optional<std::size_t> Combat::spawn(
         sprite.growth = 0.0;
     }
     if (remembers(ledger.consumed, info.persistenceKey)) {
-        sprite.visible = info.carrier;
+        sprite.visible = info.carrier || info.fixed;
         sprite.weaponTaken = info.carrier;
         info.consumed = true;
         if (auto* destroyed = sprites.get(info.destroyedSpriteIndex);
@@ -481,17 +488,78 @@ void Combat::update(const ActorScene& scene, double deltaSeconds)
 {
     updateWading(scene, deltaSeconds);
     updatePlasma(scene, deltaSeconds);
+    for (auto& actor : actors) {
+        auto* body = actor.fall ? scene.sprites.get(actor.spriteIndex) : nullptr;
+        if (body && !actor.fall->advance(scene.map, *body, deltaSeconds)) {
+            actor.fall.reset();
+        }
+    }
+    if (m_purge) {
+        updatePurge(scene, deltaSeconds);
+        return;
+    }
     if (actors.empty()) {
         return;
     }
     m_sounds.updateAudibility(scene, actors);
     m_portals.update(scene, *this, deltaSeconds);
     updateRangedAttacks(scene, deltaSeconds);
+    updateLaunchers(scene, deltaSeconds);
     m_actorSystem.update(scene.player, scene.sprites, scene.map, actors, deltaSeconds);
     m_sounds.updateWalk(scene, actors);
     m_sounds.updateVoices(scene, actors, deltaSeconds);
     updateMeleeAttacks(scene);
     syncActorStates(scene.sprites);
+}
+
+void Combat::startPurge(const ActorScene& scene)
+{
+    if (!m_purge) {
+        m_purge = Purge{ scene.player.getPosition() };
+    }
+}
+
+void Combat::updatePurge(const ActorScene& scene, double deltaSeconds)
+{
+    constexpr Plasma::Point light{ 0.35, 0.85, 1.0 };
+    auto& purge = *m_purge;
+    purge.seconds += deltaSeconds;
+    const auto cell = averageCellSize(scene.map);
+    const auto radius = purge.seconds * kPurgeCellsPerSecond * cell;
+    const auto [x, y] = purge.center;
+    std::erase_if(plasma.bolts, [&](const auto& bolt) { return std::hypot(bolt.at[0] - x, bolt.at[2] - y) < radius; });
+    for (auto& actor : actors) {
+        auto* sprite = scene.sprites.get(actor.spriteIndex);
+        if (!sprite || actor.dead || actor.maxHealth <= 0.0 || std::hypot(sprite->x - x, sprite->y - y) > radius) {
+            continue;
+        }
+        const auto ground = scene.map.groundHeightAt(sprite->x, sprite->y);
+        plasma.burst({ sprite->x, ground + sprite->verticalOffset + sprite->scale * 0.5, sprite->y }, 0.0, light);
+        damageActor(scene, actor, *sprite, actor.maxHealth * 100.0, purge.center);
+    }
+    // The front of the wave.
+    if (purge.seconds >= purge.nextSparks) {
+        purge.nextSparks = purge.seconds + 0.12;
+        constexpr int count = 7;
+        for (int i = 0; i < count; ++i) {
+            const auto angle = 2.0 * kPi * (i + random(0.0, 1.0)) / count;
+            const auto px = x + radius * std::cos(angle), py = y + radius * std::sin(angle);
+            if (px > 0.0 && py > 0.0 && px < scene.map.getColCount() * cell && py < scene.map.getRowCount() * cell) {
+                plasma.burst({ px, scene.map.groundHeightAt(px, py) + 0.25 * cell, py }, 0.0, light);
+            }
+        }
+    }
+    syncActorStates(scene.sprites);
+    const auto across = std::hypot(double(scene.map.getColCount()), double(scene.map.getRowCount()));
+    if (purge.seconds > across / kPurgeCellsPerSecond * 0.75 + kPurgeRestSeconds) {
+        // Whoever stood too far away does not get up again.
+        for (auto& actor : actors) {
+            if (auto* sprite = scene.sprites.get(actor.spriteIndex); sprite && !actor.dead && actor.maxHealth > 0.0) {
+                damageActor(scene, actor, *sprite, actor.maxHealth * 100.0, purge.center);
+            }
+        }
+        m_purge.reset();
+    }
 }
 
 // Foul water wears the player down a point at a time.
@@ -766,8 +834,15 @@ Combat::Target Combat::aimedTarget(const ActorScene& scene, double range, bool p
             }
         }
         const auto error = std::abs(normalizeAngle(std::atan2(dy, dx) - aim));
-        if (error > (std::max)(minimumHalfAngle, std::atan2(hitRadius(*sprite, share), distance))
-            || scene.map.blocksAttack(scene.player.getPosition(), { sprite->x, sprite->y })) {
+        if (error > (std::max)(minimumHalfAngle, std::atan2(hitRadius(*sprite, share), distance))) {
+            return false;
+        }
+        // What the telescope shows above a low wall or beside a tree can be hit there.
+        const auto blocked = precise
+            ? !plasma.clearView(scene.map, { playerX, eye, playerY },
+                { playerX + std::cos(aim) * distance, eye + climb * distance, playerY + std::sin(aim) * distance })
+            : scene.map.blocksAttack(scene.player.getPosition(), { sprite->x, sprite->y });
+        if (blocked) {
             return false;
         }
         if (distance < bestDistance || (std::abs(distance - bestDistance) < 1.0 && error < bestError)) {
@@ -984,7 +1059,7 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
             continue;
         }
         if (!bolt.missile()) {
-            plasma.burst(at);
+            plasma.burst(at, 0.0, bolt.color);
         }
         Sprite place;
         place.x = at[0];
@@ -998,6 +1073,7 @@ void Combat::updatePlasma(const ActorScene& scene, double deltaSeconds)
                 hitGlass(scene, *impact, at, { bolt.velocity[0] / speed, bolt.velocity[1] / speed, bolt.velocity[2] / speed });
             }
             else if (!bolt.missile()) {
+                impact->mark->color = bolt.color;
                 plasma.burn(std::move(*impact->mark));
             }
         }
@@ -1098,9 +1174,11 @@ void Combat::storeActorState(const SpriteCollection& sprites, const SpriteActor&
     if (actor.persistenceKey.empty() || !sprite) {
         return;
     }
+    // A body that is still falling is saved where it lands.
+    const auto [x, y] = actor.fall ? actor.fall->to : std::pair{ sprite->x, sprite->y };
     ledger.actors[actor.persistenceKey] = {
-        sprite->x,
-        sprite->y,
+        x,
+        y,
         sprite->facingRadians,
         actor.health,
         actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0),
@@ -1194,6 +1272,7 @@ void Combat::killActor(const ActorScene& scene, SpriteActor& actor, Sprite& spri
     }
     else if (sprite.setAnimation("death")) {
         actor.deathAnimationStarted = true;
+        actor.fall = BodyFall::plan(scene.map, sprite);
         actor.soundStop = {};
         m_sounds.playEvent(scene, sprite, "death", actor.soundStop.get_token());
     }
@@ -1450,6 +1529,52 @@ void Combat::updateMeleeAttacks(const ActorScene& scene)
         m_sounds.playEffect(scene, actor, *sprite, kMeleeAttackSound, 75, ActorSounds::Kind::Local);
         m_sounds.playEvent(scene, *sprite, "attack", actor.soundStop.get_token());
         m_player.takeDamage(actor.attackDamage);
+    }
+}
+
+void Combat::updateLaunchers(const ActorScene& scene, double deltaSeconds)
+{
+    if (deltaSeconds <= 0.0) {
+        return;
+    }
+    const auto cell = averageCellSize(scene.map);
+    for (auto& actor : actors) {
+        const auto& launcher = actor.launcher;
+        if (launcher.damage <= 0.0 || launcher.muzzles.empty() || actor.dead || (actor.maxHealth > 0.0 && actor.health <= 0.0)) {
+            continue;
+        }
+        const auto* sprite = scene.sprites.get(actor.spriteIndex);
+        if (!sprite || !sprite->visible) {
+            continue;
+        }
+        actor.launcherSecondsRemaining = (std::max)(0.0, actor.launcherSecondsRemaining - deltaSeconds);
+        const double x = scene.player.getX();
+        const double y = scene.player.getY();
+        // Who is near enough to bite does not shoot.
+        if (actor.launcherSecondsRemaining > 0.0 || actor.swing != SpriteActor::Swing::Ready
+            || (actor.mind.enabled && !actor.mind.engaged)
+            || std::hypot(x - sprite->x, y - sprite->y) < (actor.stoppingDistanceCells + 0.5) * cell
+            || !seesPlayer(scene, actor, *sprite, launcher.rangeCells * cell)) {
+            continue;
+        }
+        const auto& [aside, up, ahead] = launcher.muzzles[actor.nextMuzzle % launcher.muzzles.size()];
+        const auto dx = std::cos(sprite->facingRadians);
+        const auto dy = std::sin(sprite->facingRadians);
+        Plasma::Point from{ sprite->x + (dx * ahead - dy * aside) * sprite->scale,
+            scene.map.groundHeightAt(sprite->x, sprite->y) + sprite->verticalOffset + sprite->scale * up,
+            sprite->y + (dy * ahead + dx * aside) * sprite->scale };
+        if (scene.map.blocksAttack({ sprite->x, sprite->y }, { from[0], from[2] })) {
+            from[0] = sprite->x;
+            from[2] = sprite->y;
+        }
+        const Plasma::Point toward{ x - from[0],
+            scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * scene.player.getCenterProj() * 0.8 - from[1], y - from[2] };
+        const auto speed = (std::max)(1.0, launcher.speedCells) * cell / (std::max)(1.0, std::hypot(toward[0], toward[1], toward[2]));
+        plasma.bolts.push_back({ .at = from, .velocity = { toward[0] * speed, toward[1] * speed, toward[2] * speed },
+            .damage = launcher.damage, .remaining = kPlasmaRangeCells * cell, .shooter = actor.spriteIndex, .color = launcher.color });
+        m_sounds.playEffect(scene, actor, *sprite, plasmaFireSound, 80, ActorSounds::Kind::Shot);
+        actor.nextMuzzle = (actor.nextMuzzle + 1) % launcher.muzzles.size();
+        actor.launcherSecondsRemaining = actor.nextMuzzle ? kVolleyGapSeconds : (std::max)(0.3, launcher.intervalSeconds);
     }
 }
 

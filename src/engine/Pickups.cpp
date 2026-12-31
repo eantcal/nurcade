@@ -20,7 +20,7 @@ namespace {
 constexpr const char* kKeySound = "effects/pickups/bling1.ogg";
 constexpr const char* kAmmoSound = "effects/pickups/beep4.ogg"; // Weapons sound the same.
 constexpr const char* kMedikitSound = "effects/pickups/beep5.ogg";
-constexpr const char* kComputerSound = "effects/pickups/beep6.ogg";
+constexpr const char* kComputerSound = "effects/pickups/beep6.ogg"; // Recordings sound the same.
 
 bool identifiedAs(const RuntimeSpriteInfo& info, const char* word)
 {
@@ -71,6 +71,10 @@ std::optional<PickupNotice> take(
 {
     const auto& log = map.messageLog();
     const auto item = prettifyEventName(info.spriteSet);
+    if (!info.recording.empty()) {
+        // What stands on the floor stays there.
+        return PickupNotice{ kComputerSound, {}, info.recording, info.fixed ? kInvalidSpriteIndex : info.spriteIndex };
+    }
     if (isKeyPickup(info)) {
         if (kit.addKey(info.keyId)) {
             map.setDoorKeyring(kit.keys);
@@ -176,12 +180,13 @@ std::vector<PickupNotice> collectPickups(
         if (!sprite || !sprite->visible || (info.carrier && !combat.offersWeapon(info))) {
             continue;
         }
-        const auto reach = std::max({ cell * 0.32, sprite->collisionRadius, sprite->scale * 0.34 });
+        // A terminal is used from in front of it.
+        const auto reach = std::max({ cell * (info.fixed ? 0.75 : 0.32), sprite->collisionRadius, sprite->scale * 0.34 });
         if (std::hypot(sprite->x - x, sprite->y - y) > reach) {
             continue;
         }
         if (auto notice = take(info, map, life, kit, arsenal)) {
-            sprite->visible = info.carrier;
+            sprite->visible = info.carrier || info.fixed;
             sprite->weaponTaken = info.carrier;
             info.consumed = true;
             combat.markConsumed(info);

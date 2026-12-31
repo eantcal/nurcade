@@ -76,7 +76,7 @@ TEST_F(LanguageTests, TranslatesTheMessagesOfTheEngine)
         std::pair{ "Guide: Follow me. I'll show you where the blue key is.",
             "Guida: Seguimi. Ti mostro dov'è la chiave blu." },
         std::pair{ "> Map online", "> Mappa attiva" },
-        std::pair{ "TIME                 02:10      +500", "TEMPO                02:10      +500" } }) {
+        std::pair{ "ENEMIES DEFEATED", "NEMICI SCONFITTI" } }) {
         EXPECT_EQ(translated(english), italian);
     }
 }

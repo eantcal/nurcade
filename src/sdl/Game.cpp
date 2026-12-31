@@ -100,6 +100,7 @@ Game::Game(SceneAssets& assets, SdlAudio& audio, const Settings& settings)
     , m_sounds([this](const std::string& file, int volumePercent, std::stop_token stop) {
         playSound(file, volumePercent, std::move(stop));
     })
+    , m_tools(assets.directory(), loadHudImage)
     , m_guide([this](const std::string& message) { say("Guide: " + message); })
     , m_companion([this](const std::string& message) { say(m_mission.plan().captiveName + ": " + message); })
     , m_campaign(settings.campaign)
@@ -139,7 +140,9 @@ void Game::start(const std::string& layer, bool intro)
     m_combat.ledger = {};
     m_kit = {};
     m_guide.forgetTips();
+    m_guide.stopPlaying();
     m_completed = false;
+    m_purged = false;
     m_missionStatus = false;
     m_missionSeconds = 0.0;
     load(layer, {});
@@ -236,6 +239,7 @@ void Game::restart()
 
 bool Game::restoreCheckpoint()
 {
+    m_guide.stopPlaying();
     const bool moves = m_checkpoint.layerId != m_scene.layer;
     if (moves) {
         m_combat.ledger = m_checkpoint.ledger;
@@ -267,7 +271,7 @@ GuideScene Game::guideScene()
 {
     return { *m_scene.camera, *m_scene.map, m_scene.sprites, m_combat, m_life, m_kit, m_arsenal,
         m_mission, m_lifts, m_scene.layer, !m_completed, m_sounds.speechSecondsRemaining > 0.0,
-        m_companion.talking() };
+        m_companion.talking(), &m_tools };
 }
 
 RenderSceneView Game::view()
@@ -541,7 +545,8 @@ void Game::completeMission()
         return;
     }
     const auto& camera = *m_scene.camera;
-    const auto state = m_mission.goalState(m_scene.layer, camera.getRow(m_scene.map->getCellDy()),
+    // The player may walk about while the last enemies fall.
+    const auto state = m_purged ? GoalState::Reached : m_mission.goalState(m_scene.layer, camera.getRow(m_scene.map->getCellDy()),
         camera.getCol(m_scene.map->getCellDx()), m_kit, m_combat);
     const auto& plan = m_mission.plan();
     if (state != GoalState::Reached) {
@@ -550,6 +555,15 @@ void Game::completeMission()
             say(lockedGoalMessage(plan, missionStats()));
         }
         m_goalLocked = locked;
+        return;
+    }
+    if (plan.purge && !m_purged) {
+        m_purged = true;
+        m_combat.startPurge(actorScene());
+        playSound(plan.purgeSound);
+        say(plan.purgeMessage);
+    }
+    if (m_combat.purging()) {
         return;
     }
     m_completed = true;
@@ -633,6 +647,12 @@ bool Game::advance(const bool* keys, double seconds)
     for (const auto& notice : collectPickups(camera, map, m_scene.sprites, m_combat, m_life, m_kit, m_arsenal)) {
         playSound(notice.sound ? notice.sound : "");
         say(notice.message);
+        if (const auto* recording = m_mission.recording(notice.recording)) {
+            if (m_kit.addKey(recording->keyId)) {
+                map.setDoorKeyring(m_kit.keys);
+            }
+            m_guide.play(*recording, notice.spriteIndex);
+        }
     }
     if (m_life.alive() && !m_completed) {
         m_guide.update(guideScene(), seconds);

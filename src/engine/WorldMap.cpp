@@ -779,8 +779,12 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 		}
 		const auto yaw = std::remainder(model.yawDegrees, 360.0) * std::numbers::pi / 180.0;
 		if (model.mesh->walkway) {
+			float highest = 0.0f;
+			for (const auto& vertex : model.mesh->vertices) {
+				highest = std::max(highest, vertex.position[1]);
+			}
 			walkways.push_back({ model.mesh, { model.x, model.y }, std::cos(yaw), std::sin(yaw),
-				model.height, modelBaseHeight(model) });
+				model.height, modelBaseHeight(model), modelBaseHeight(model) + model.height * highest });
 			continue;
 		}
 		const auto pointAt = [&model](std::uint32_t index) -> Point2d {
@@ -801,7 +805,8 @@ void WorldMap::setModels(std::vector<WorldModel> models)
 			bottom = std::min(bottom, height);
 		}
 		solidBounds.push_back({ { model.x, model.y }, minimum, maximum, std::cos(yaw), std::sin(yaw), top + model.elevation,
-			modelBaseHeight(model) + bottom, top - bottom });
+			modelBaseHeight(model) + bottom, top - bottom,
+			std::hypot(std::max(-minimum.first, maximum.first), std::max(-minimum.second, maximum.second)) });
 	}
 	m_crushables.clear();
 	const auto placed = models.size();
@@ -875,13 +880,23 @@ bool WorldMap::objectBlocksMovement(Point2d from, Point2d to, double radius, dou
 		const auto localFrom = model.toLocal(from);
 		const auto localTo = model.toLocal(to);
 		for (const auto& wall : model.mesh->walkway->walls) {
-			if (wallBlocksPath(localFrom, localTo, { wall.fromX, wall.fromZ }, { wall.toX, wall.toZ }, radius / model.scale)) {
+			const CellBounds bounds{ std::min(wall.fromX, wall.toX), std::max(wall.fromX, wall.toX),
+				std::min(wall.fromZ, wall.toZ), std::max(wall.fromZ, wall.toZ) };
+			if (wallBlocksPath(localFrom, localTo, { wall.fromX, wall.fromZ }, { wall.toX, wall.toZ }, radius / model.scale)
+				&& (!heights || meets(*heights, bounds, localFrom, localTo, radius / model.scale, model.baseHeight, model.topHeight))) {
 				return true;
 			}
 		}
 	}
 	for (const auto& model : m_solidModelBounds) {
 		if (model.top < minimumTop) {
+			continue;
+		}
+		// Most objects are nowhere near the path.
+		const auto margin = model.reach + radius;
+		if (std::max(from.first, to.first) < model.origin.first - margin || std::min(from.first, to.first) > model.origin.first + margin
+			|| std::max(from.second, to.second) < model.origin.second - margin
+			|| std::min(from.second, to.second) > model.origin.second + margin) {
 			continue;
 		}
 		const auto local = [&model](Point2d point) -> Point2d {
@@ -961,6 +976,16 @@ bool WorldMap::blocksShot(Point2d from, Point2d to, double fromHeight, double to
 		return raisedPathBlocked(from, to, heights, true) || objectBlocksMovement(from, to, 0.0, 0.0, &heights);
 	}
 	return blocksDirectPath(from, to, true, toHeight) || objectBlocksMovement(from, to, 0.0, getCellDy() * 0.5);
+}
+
+bool WorldMap::structureBlocksShot(Point2d from, Point2d to, double fromHeight, double toHeight) const noexcept
+{
+	const bool walls = m_hasRampTerrain ? raisedPathBlocked(from, to, { fromHeight, toHeight }, true)
+		: blocksDirectPath(from, to, true, toHeight);
+	return walls || std::any_of(m_columns.begin(), m_columns.end(), [&](const auto& column) {
+		const Point2d center{ column.x, column.y };
+		return column.collision && wallBlocksPath(from, to, center, center, column.radius);
+	});
 }
 
 std::optional<WorldMap::Pane> WorldMap::paneOf(int row, int column) const noexcept
@@ -1288,15 +1313,24 @@ MapCell::TextureKey WorldMap::transparentWallTextureAt(
 
 /* -------------------------------------------------------------------------- */
 
+std::pair<int, int> WorldMap::doorCellOf(const WorldModel& leaf) const noexcept
+{
+	return leaf.doorCell.value_or(std::pair{ static_cast<int>(std::floor(leaf.y / getCellDy())),
+		static_cast<int>(std::floor(leaf.x / getCellDx())) });
+}
+
+
+/* -------------------------------------------------------------------------- */
+
 double WorldMap::leafAngle(const WorldModel& leaf) const noexcept
 {
-	const auto row = static_cast<int>(std::floor(leaf.y / getCellDy()));
-	const auto column = static_cast<int>(std::floor(leaf.x / getCellDx()));
+	const auto [row, column] = doorCellOf(leaf);
 	const auto open = doorOpenAmountAt(row, column);
 	if (leaf.swingDegrees == 0.0 || open <= 0.0) {
 		return 0.0;
 	}
-	return leaf.swingDegrees * m_doorStates[row][column].push * open * open * (3.0 - 2.0 * open);
+	const auto push = leaf.swingsOneWay ? 1.0 : m_doorStates[row][column].push;
+	return leaf.swingDegrees * push * open * open * (3.0 - 2.0 * open);
 }
 
 

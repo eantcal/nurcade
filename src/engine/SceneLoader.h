@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "ActorLauncher.h"
 #include "Difficulty.h"
 
 #include <nlohmann/json_fwd.hpp>
@@ -53,9 +54,12 @@ public:
 		double missileBlastCells = 1.5;
 		Difficulty fromDifficulty = Difficulty::Tourist; // Easier games leave it out.
 		double missileIntervalSeconds = 6.0;
+		ActorLauncher launcher;
 		double pickupHealth = 0.0;
 		bool unlocksMap = false;
 		bool savePoint = false;
+		std::string recording; // What the guide shows once the player has it. One of the "recordings" of the world.
+		bool fixed = false; // Whoever reads the recording leaves it where it is.
 		std::string pickupWeapon;
 		std::string portal; // Name of the sprite that keeps this one's passage open.
 		bool explosive = false;

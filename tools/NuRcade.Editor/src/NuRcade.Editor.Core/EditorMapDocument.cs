@@ -40,6 +40,8 @@ public sealed class EditorMapDocument
     public List<WorldLayerTransition> LayerTransitions { get; } = [];
     public WorldGameGoal? GameGoal { get; set; }
     public JsonElement? Mission { get; set; }
+    /// <summary>What the player can listen to, preserved as authored.</summary>
+    public JsonElement? Recordings { get; set; }
     public string? ActiveLayerId { get; set; }
     public string? StartLayerId { get; set; }
     public string? LandingIntroModel { get; set; }
@@ -53,6 +55,10 @@ public sealed class EditorMapDocument
     public bool Panorama360 { get; set; }
     public string? SolarSkyMask { get; set; }
     public List<WorldDarkArea>? DarkAreas { get; set; }
+    /// <summary>Mist, preserved as authored.</summary>
+    public JsonElement? Haze { get; set; }
+    /// <summary>Heights count for sight and shots even without a ramp.</summary>
+    public bool? RaisedFloors { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();
     public WorldCombatStats PlayerStats { get; set; } = new();
     public WorldPlayerTurn PlayerTurn { get; set; } = new();

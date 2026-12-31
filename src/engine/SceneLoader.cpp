@@ -188,10 +188,30 @@ namespace {
 			sprite.missileSpeedCells = readDouble(entry, "missileSpeedCells", 6.0);
 			sprite.missileBlastCells = readDouble(entry, "missileBlastCells", 1.5);
 			sprite.missileIntervalSeconds = readDouble(entry, "missileIntervalSeconds", 6.0);
+			if (const auto launcher = entry.find("launcher"); launcher != entry.end() && launcher->is_object()) {
+				auto& own = sprite.launcher;
+				own.damage = readDouble(*launcher, "damage", own.damage);
+				own.speedCells = readDouble(*launcher, "speedCells", own.speedCells);
+				own.rangeCells = readDouble(*launcher, "rangeCells", own.rangeCells);
+				own.intervalSeconds = readDouble(*launcher, "intervalSeconds", own.intervalSeconds);
+				const auto three = [](const nlohmann::json& list) {
+					return list.is_array() && list.size() == 3
+						&& std::all_of(list.begin(), list.end(), [](const auto& number) { return number.is_number(); });
+				};
+				if (const auto color = launcher->find("color"); color != launcher->end() && three(*color)) {
+					own.color = color->get<std::array<double, 3>>();
+				}
+				if (const auto muzzles = launcher->find("muzzles");
+					muzzles != launcher->end() && muzzles->is_array() && !muzzles->empty() && std::all_of(muzzles->begin(), muzzles->end(), three)) {
+					own.muzzles = muzzles->get<std::vector<std::array<double, 3>>>();
+				}
+			}
 			sprite.fromDifficulty = difficultyFromCode(readString(entry, "fromDifficulty", {})).value_or(Difficulty::Tourist);
 			sprite.pickupHealth = readDouble(entry, "pickupHealth", 0.0);
 			sprite.unlocksMap = readBool(entry, "unlocksMap", false);
 			sprite.savePoint = readBool(entry, "savePoint", false);
+			sprite.recording = readString(entry, "recording", std::string());
+			sprite.fixed = readBool(entry, "fixed", false);
 			sprite.pickupWeapon = readString(entry, "pickupWeapon",
 				readString(entry, "pickupWeaponFile", std::string()));
 			sprite.portal = readString(entry, "portal", std::string());

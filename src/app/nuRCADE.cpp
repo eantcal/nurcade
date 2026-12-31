@@ -69,6 +69,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "Guide.h"
 #include "Hud.h"
 #include "GdiHudCanvas.h"
+#include "GdiHologramTools.h"
 #include "JsonFields.h"
 #include "LandingIntro.h"
 #include "Lifts.h"
@@ -227,6 +228,7 @@ static ActorSounds g_actorSounds{ [](const std::string& file, int volumePercent,
 	playWorldSoundEffect(file.c_str(), volumePercent, std::move(stop));
 } };
 static Combat g_combat{ g_playerLife, g_actorSounds };
+static ActorScene currentActorScene();
 bool g_resetSimulationClock = false;
 bool g_playerMovingThisFrame = false;
 
@@ -251,6 +253,7 @@ std::function<void()> g_afterCampaignMap;
 const SavedGame* g_resuming = nullptr; // Set while LoadProjectIntoEngine brings a saved game back.
 bool g_gameCompleted = false;
 bool g_gameCompletedMessageShown = false;
+bool g_purged = false; // The enemies of the last level are falling.
 double g_missionElapsedSeconds = 0.0;
 MissionSummary g_missionSummary;
 CampaignProgress g_campaign; // From the previous worlds of the story.
@@ -372,7 +375,7 @@ namespace {
 
 		if (source == SpeechSource::Test || (speaker.empty() ? g_eventSpeechEnabled : g_guideSpeechEnabled)) {
 			std::string error;
-			if (!g_textToSpeechPlayer.speak(text, source == SpeechSource::Captive ? Voice::Captive : Voice::Guide, &error)
+			if (!g_textToSpeechPlayer.speak(text, source == SpeechSource::Captive ? g_mission.plan().captiveVoice : Voice::Guide, &error)
 				&& !g_textToSpeechWarningShown) {
 				showMessage(
 					g_hWnd,
@@ -1549,6 +1552,10 @@ namespace {
 		return fileExists(file) ? loadTextureFromFile(file, 0, 0) : nullptr;
 	}
 
+	GdiHologramTools g_hologramTools{ [](const std::string& file) {
+		return loadHudImage(joinPath(currentWorldAssetBaseDir(), file));
+	} };
+
 	const Texture* keyHudTextureForId(const std::string& keyId)
 	{
 		return g_hudImages.key(keyId, currentWorldAssetBaseDir(), loadHudImage);
@@ -1655,6 +1662,7 @@ namespace {
 			}
 		}
 
+		g_guide.stopPlaying();
 		g_autoCheckpoint.restore(currentProgress(), g_guide.spriteIndex());
 		g_companion.rejoin();
 		g_playerLife.stats.health = clampDouble(
@@ -1697,7 +1705,8 @@ namespace {
 		}
 
 		const auto& plan = g_mission.plan();
-		const auto state = g_mission.goalState(g_activeLayerId,
+		// The player may walk about while the last enemies fall.
+		const auto state = g_purged ? GoalState::Reached : g_mission.goalState(g_activeLayerId,
 			g_player->getRow(theWorldMap->getCellDy()),
 			g_player->getCol(theWorldMap->getCellDx()), g_playerKit, g_combat);
 		if (state != GoalState::Reached) {
@@ -1706,6 +1715,16 @@ namespace {
 				pushEventMessage(lockedGoalMessage(plan, g_mission.stats(g_combat)));
 			}
 			g_goalLocked = locked;
+			return;
+		}
+
+		if (plan.purge && !g_purged) {
+			g_purged = true;
+			g_combat.startPurge(currentActorScene());
+			if (!plan.purgeSound.empty()) playWorldSoundEffect(plan.purgeSound.c_str());
+			pushEventMessage(plan.purgeMessage);
+		}
+		if (g_combat.purging()) {
 			return;
 		}
 
@@ -1769,6 +1788,12 @@ namespace {
 			g_combat, g_playerLife, g_playerKit, g_arsenal)) {
 			playWorldSoundEffect(notice.sound);
 			pushEventMessage(notice.message);
+			if (const auto* recording = g_mission.recording(notice.recording)) {
+				if (g_playerKit.addKey(recording->keyId)) {
+					theWorldMap->setDoorKeyring(g_playerKit.keys);
+				}
+				g_guide.play(*recording, notice.spriteIndex);
+			}
 		}
 	}
 
@@ -1927,7 +1952,7 @@ namespace {
 			g_mission, g_lifts, g_activeLayerId,
 			g_openGLRenderer && !g_gameCompleted, // Can project.
 			g_actorSounds.speechSecondsRemaining > 0, // Talking.
-			g_companion.talking() };
+			g_companion.talking(), &g_hologramTools };
 	}
 
 	// Worlds with lives show those instead.
@@ -2545,6 +2570,9 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	g_eventLog.clear();
 	if (!preservePlayerStats) {
 		g_guide.forgetTips();
+		g_guide.stopPlaying();
+		g_hologramTools.forgetPictures();
+		g_purged = false;
 		g_playerKit.forgetMap();
 		g_hudImages.forgetKeys();
 	}

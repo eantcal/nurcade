@@ -15,7 +15,8 @@ enum class Voice {
     Guide,
     Pilot, // A cyborg.
     Player,
-    Captive, // The person to rescue.
+    Captive, // The person to rescue, a woman.
+    CaptiveMan,
     Doctor // An old man.
 };
 

@@ -18,6 +18,8 @@ VoiceStyle voiceStyle(Voice voice, Language language) noexcept
         // In Italian a woman reads, also for the guide.
         return language == Language::Italian ? VoiceStyle{ .tempo = 0.97, .pitch = 1.07 }
                                              : VoiceStyle{ .tempo = 0.98, .pitch = 1.17 };
+    case Voice::CaptiveMan:
+        return { .tempo = 1.0, .pitch = 1.05 };
     case Voice::Doctor:
         return { .tempo = 0.90, .pitch = 0.94 };
     case Voice::Guide:
@@ -50,6 +52,9 @@ std::optional<Voice> voiceFromName(std::string_view name) noexcept
     }
     if (name == "captive") {
         return Voice::Captive;
+    }
+    if (name == "captive_man") {
+        return Voice::CaptiveMan;
     }
     if (name == "doctor") {
         return Voice::Doctor;

@@ -625,6 +625,7 @@ in vec3 restPosition;
 in float occlusion;
 uniform bool rigged;
 uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
+uniform vec3 plasmaGlow;
 uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Four for flames, then the time.
 // Five for falling water and six for the foam where it lands, then the time. Seven for a missile, a quarter more when it comes head on, eight for its smoke and nine for its explosion.
 uniform float liquid; // The time plus one. Zero for surfaces that do not flow.
@@ -633,6 +634,8 @@ uniform vec4 flowSouth;
 uniform int darkAreaCount;
 uniform vec4 darkAreas[8]; // West, north, east and south.
 uniform vec4 darkAreaLight[8]; // Only x.
+uniform vec4 haze; // Its color and the share of the picture that it covers. Zero without haze.
+uniform vec2 hazeReach; // Where it begins and where it is thick.
 uniform float contactShadow; // Opacity of a soft shadow on the floor. Zero for everything else.
 uniform float emissive;
 uniform sampler2D emissiveMap;
@@ -1108,12 +1111,12 @@ vec4 missileBlast(vec2 at) {
 
 // The colour is already multiplied by its opacity, so that light adds and soot covers.
 vec4 plasmaColor() {
-    const vec3 glow = vec3(0.16, 1.0, 0.42);
+    vec3 glow = plasmaGlow;
     float away = length(texcoord);
     if (plasma.x < 1.5) {
         float halo = pow(max(0.0, 1.0 - away), 2.2);
         float core = smoothstep(0.42, 0.10, away);
-        return vec4(glow * halo * 1.1 + vec3(0.75, 1.0, 0.85) * core, core * 0.6);
+        return vec4(glow * halo * 1.1 + mix(glow, vec3(1.0), 0.72) * core, core * 0.6);
     }
     if (plasma.x < 2.5) {
         float angle = atan(texcoord.y, texcoord.x);
@@ -1121,7 +1124,7 @@ vec4 plasmaColor() {
         float reach = ragged * (0.35 + 0.65 * sqrt(plasma.y));
         float fade = 1.0 - plasma.y;
         float ball = smoothstep(reach, reach * 0.25, away);
-        return vec4((glow * ball + vec3(0.8, 1.0, 0.9) * ball * ball * fade) * fade * fade * 1.4, 0.0);
+        return vec4((glow * ball + mix(glow, vec3(1.0), 0.78) * ball * ball * fade) * fade * fade * 1.4, 0.0);
     }
     float grain = valueNoise(vec3(texcoord * 4.0, plasma.z)) * 0.6 + valueNoise(vec3(texcoord * 13.0, plasma.z)) * 0.4;
     float shape = away + (grain - 0.5) * 0.45;
@@ -1349,6 +1352,11 @@ void main() {
         vec3 ambientColor = solarActive ? sunAmbient : vec3(1.0);
         texel.rgb = floor(clamp(texel.rgb * (light * ambientColor + localLight), 0.0, 1.0) * 255.0 + 0.0001) / 255.0;
     }
+    if (haze.a > 0.0) {
+        float away = length(vec3(cameraOffset.x, worldPosition.y - cameraHeight, cameraOffset.y));
+        float thick = max(0.0, away - hazeReach.x) / (hazeReach.y - hazeReach.x);
+        texel.rgb = mix(texel.rgb, haze.rgb, haze.a * (1.0 - exp(-2.5 * thick)));
+    }
     color = texel;
 })";
 
@@ -1509,6 +1517,7 @@ uniform bool panorama360;
 uniform vec2 panoramaVerticalProjection;
 uniform vec3 cameraRoll; // Cosine, sine, and width over height.
 uniform vec2 cameraPitch; // Cosine and sine.
+uniform vec4 skyHaze; // Thickest at the horizon.
 uniform int rayOffset;
 uniform int projectionWidth;
 uniform int projectionHeight;
@@ -1567,6 +1576,7 @@ void main() {
             : atan(height * cos(angle));
         vec2 uv = vec2((heading + angle) / 6.28318530718, 0.5 - elevation / 3.14159265359);
         background = sampleEnvironment(panorama, uv, true);
+        background = mix(background, skyHaze.rgb, skyHaze.a * exp(-5.0 * max(0.0, elevation)));
     } else if (world.a < 1.0 && hasPanorama != 0) {
         // The panorama follows Texture::fillBuffer in the final viewport.
         ivec2 skySize = textureSize(panorama, 0);
@@ -1824,6 +1834,10 @@ struct OpenGLRenderer::Impl {
     std::vector<std::size_t> movingModels;
     std::vector<WorldDraw> worldDraws;
     std::vector<const WorldDraw*> shadowCasters;
+    std::array<std::array<float, 4>, 4> viewPlanes{};
+    std::array<float, 3> eye{};
+    float zoomedPixels = 0.0f; // Size in the picture of one unit at a distance of one.
+    float zoom = 1.0f; // Of a telescopic sight.
     GLsizei shadowLamps = 0;
     std::vector<GpuPointLight> pointLights;
     const double wallProjectionScale;
@@ -1858,10 +1872,14 @@ struct OpenGLRenderer::Impl {
     GLint injuryLocation = -1;
     GLint contactShadowLocation = -1;
     GLint plasmaLocation = -1;
+    GLint plasmaGlowLocation = -1;
     GLint liquidLocation = -1;
     GLint flowNorthLocation = -1;
     GLint flowSouthLocation = -1;
     GLint darkAreaCountLocation = -1;
+    GLint hazeLocation = -1;
+    GLint hazeReachLocation = -1;
+    GLint skyHazeLocation = -1;
     GLint darkAreasLocation = -1;
     GLint darkAreaLightLocation = -1;
     GLint cameraXZLocation = -1;
@@ -1923,10 +1941,13 @@ struct OpenGLRenderer::Impl {
         injuryLocation = gl.getUniformLocation(worldProgram, "injury");
         contactShadowLocation = gl.getUniformLocation(worldProgram, "contactShadow");
         plasmaLocation = gl.getUniformLocation(worldProgram, "plasma");
+        plasmaGlowLocation = gl.getUniformLocation(worldProgram, "plasmaGlow");
         liquidLocation = gl.getUniformLocation(worldProgram, "liquid");
         flowNorthLocation = gl.getUniformLocation(worldProgram, "flowNorth");
         flowSouthLocation = gl.getUniformLocation(worldProgram, "flowSouth");
         darkAreaCountLocation = gl.getUniformLocation(worldProgram, "darkAreaCount");
+        hazeLocation = gl.getUniformLocation(worldProgram, "haze");
+        hazeReachLocation = gl.getUniformLocation(worldProgram, "hazeReach");
         darkAreasLocation = gl.getUniformLocation(worldProgram, "darkAreas");
         darkAreaLightLocation = gl.getUniformLocation(worldProgram, "darkAreaLight");
         const auto overlayLocation = gl.getUniformLocation(worldProgram, "overlayTexture");
@@ -1958,7 +1979,7 @@ struct OpenGLRenderer::Impl {
         const auto projectionScaleLocation = gl.getUniformLocation(worldProgram, "projectionScale");
         if (matrixLocation < 0 || alphaModeLocation < 0 || colorKeyLocation < 0
             || overlayModeLocation < 0 || translucentPassLocation < 0 || hologramLocation < 0
-            || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0
+            || injuryLocation < 0 || contactShadowLocation < 0 || plasmaLocation < 0 || plasmaGlowLocation < 0
             || liquidLocation < 0 || flowNorthLocation < 0 || flowSouthLocation < 0
             || darkAreaCountLocation < 0 || darkAreasLocation < 0 || darkAreaLightLocation < 0 || overlayLocation < 0
             || cameraHeightLocation < 0 || facingLocation < 0 || modelMaterialLocation < 0 || metallicRoughnessMap < 0 || normalMap < 0
@@ -1989,6 +2010,7 @@ struct OpenGLRenderer::Impl {
         linkCompositeProgram(resources);
         const auto program = resources.compositeProgram.name;
         rayOffsetLocation = gl.getUniformLocation(program, "rayOffset");
+        skyHazeLocation = gl.getUniformLocation(program, "skyHaze");
         projectionWidthLocation = gl.getUniformLocation(program, "projectionWidth");
         projectionHeightLocation = gl.getUniformLocation(program, "projectionHeight");
         panoramicLocation = gl.getUniformLocation(program, "panoramic");
@@ -2543,6 +2565,63 @@ struct OpenGLRenderer::Impl {
         gl.activeTexture(kTexture0);
     }
 
+    // The haze takes the color of the daylight.
+    static std::array<GLfloat, 4> hazeOf(const WorldMap& map, const solar::Sun* sun)
+    {
+        const auto& haze = map.haze();
+        if (haze.full <= 0.0f) {
+            return {};
+        }
+        std::array<GLfloat, 4> result{ haze.color[0], haze.color[1], haze.color[2], haze.strength };
+        for (std::size_t i = 0; sun && i < 3; ++i) {
+            result[i] = std::min(1.0f, result[i] * std::sqrt(std::clamp(sun->ambient[i] + 0.5f * sun->direct[i], 0.0f, 1.0f)));
+        }
+        return result;
+    }
+
+    // The planes at the left, right, top and bottom of the picture. Points inside have a positive distance from each.
+    void updateView(const std::array<GLfloat, 16>& clip, const RenderSceneView& scene, float focalY, int height)
+    {
+        for (std::size_t i = 0; i < viewPlanes.size(); ++i) {
+            const auto axis = i / 2;
+            const auto sign = i % 2 ? -1.0f : 1.0f;
+            auto& plane = viewPlanes[i];
+            for (std::size_t column = 0; column < 4; ++column) {
+                plane[column] = clip[4 * column + 3] + sign * clip[4 * column + axis];
+            }
+            const auto length = std::hypot(plane[0], plane[1], plane[2]);
+            for (auto& value : plane) {
+                value /= length;
+            }
+        }
+        const auto [x, z] = scene.camera.getPosition();
+        eye = { static_cast<float>(x), static_cast<float>(scene.map.getCellDy() * scene.camera.getCenterProj()
+            + scene.map.groundHeightAt(x, z)), static_cast<float>(z) };
+        zoomedPixels = 0.5f * std::abs(focalY) * static_cast<float>(height);
+        zoom = scene.viewWeapon ? static_cast<float>(scene.viewWeapon->zoom()) : 1.0f;
+    }
+
+    bool inView(const std::array<float, 4>& sphere) const noexcept
+    {
+        return std::all_of(viewPlanes.begin(), viewPlanes.end(), [&](const auto& plane) {
+            return plane[0] * sphere[0] + plane[1] * sphere[1] + plane[2] * sphere[2] + plane[3] > -sphere[3];
+        });
+    }
+
+    // Leaves out what is outside the picture, smaller than a pixel, or a detail too far away to matter.
+    bool worthDrawing(const WorldMap& map, const WorldMeshSurface& surface, const std::array<float, 4>& sphere) const
+    {
+        if (!inView(sphere)) {
+            return false;
+        }
+        if (!surface.modelIndex) {
+            return true;
+        }
+        const auto away = std::hypot(sphere[0] - eye[0], sphere[1] - eye[1], sphere[2] - eye[2]) - sphere[3];
+        const auto limit = static_cast<float>(map.getModels()[*surface.modelIndex].visibleDistance);
+        return (limit <= 0.0f || away < limit * zoom) && (away <= 0.0f || sphere[3] * zoomedPixels > away);
+    }
+
     void compositeFrame(const RenderSceneView& scene, const CameraProjection& projection,
         int width, int height, bool panoramic, const solar::Sun* sun)
     {
@@ -2558,6 +2637,8 @@ struct OpenGLRenderer::Impl {
 
         gl.uniform1i(occludedLocation, ambientOcclusion && panoramic);
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
+        const auto haze = hazeOf(scene.map, sun);
+        gl.uniform4fv(skyHazeLocation, 1, haze.data());
         gl.uniform1i(panorama360Location, scene.map.panorama360());
         gl.uniform2f(panoramaVerticalLocation, projection.focalY, projection.horizon);
         gl.uniform3f(cameraRollLocation, std::cos(projection.roll), std::sin(projection.roll), projection.aspect);
@@ -2611,8 +2692,12 @@ struct OpenGLRenderer::Impl {
             add(at, cells, intensity);
             lights.back().colorIntensity = { 1.0f, 0.56f, 0.20f, intensity };
         };
+        const auto glow = [&](const Plasma::Point& at, const Plasma::Point& color, float cells, float intensity) {
+            add(at, cells, intensity);
+            lights.back().colorIntensity = { static_cast<float>(color[0]) + 0.05f, static_cast<float>(color[1]), static_cast<float>(color[2]) + 0.04f, intensity };
+        };
         for (const auto& bolt : plasma.bolts) {
-            bolt.missile() ? fire(bolt.at, 2.2f, 1.3f) : add(bolt.at, 1.8f, 1.1f);
+            bolt.missile() ? fire(bolt.at, 2.2f, 1.3f) : glow(bolt.at, bolt.color, 1.8f, 1.1f);
         }
         for (const auto& burst : plasma.bursts) {
             if (burst.blast > 0.0) {
@@ -2620,7 +2705,7 @@ struct OpenGLRenderer::Impl {
                 fire(burst.at, 4.5f, 3.2f * left * left);
                 continue;
             }
-            add(burst.at, 2.4f, 1.8f * static_cast<float>(1.0 - burst.age / Plasma::kBurstSeconds));
+            glow(burst.at, burst.color, 2.4f, 1.8f * static_cast<float>(1.0 - burst.age / Plasma::kBurstSeconds));
         }
     }
 
@@ -2829,7 +2914,10 @@ struct OpenGLRenderer::Impl {
     {
         const auto& model = *sprite.model;
         const auto size = static_cast<float>(sprite.scale * sprite.growth) * model.scale;
-        const auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
+        auto yaw = static_cast<float>(sprite.modelFacingRadians.value_or(sprite.facingRadians)) + model.yawDegrees * std::numbers::pi_v<float> / 180.0f;
+        if (model.hover && model.hover->turnSeconds > 0.0f) {
+            yaw += static_cast<float>(std::fmod(sprite.modelClockSeconds / model.hover->turnSeconds, 1.0) * 2.0 * std::numbers::pi);
+        }
         const auto c = std::cos(yaw) * size;
         const auto s = std::sin(yaw) * size;
         const auto ground = sprite.followsGround ? map.groundHeightAt(sprite.x, sprite.y) : 0.0;
@@ -2862,6 +2950,10 @@ struct OpenGLRenderer::Impl {
             }
             const auto& model = *sprite.model;
             const auto placement = placeModel(scene.map, sprite);
+            const auto size = static_cast<float>(sprite.scale * sprite.growth) * model.scale;
+            if (!inView({ placement[12], placement[13] + 0.5f * size, placement[14], 3.0f * size })) {
+                continue;
+            }
             const auto draw = [&](const WorldModelMesh& mesh, const std::array<float, 16>& transform) {
                 const bool rigged = model.rig && &mesh == model.mesh.get();
                 const auto& surfaces = rigged ? riggedMeshes : spriteMeshes;
@@ -3143,6 +3235,10 @@ struct OpenGLRenderer::Impl {
                 corner(-reach[0], reach[3]), corner(reach[1], reach[3]) } });
         };
 
+        const auto tint = [&](const Plasma::Point& color) {
+            gl.uniform3f(plasmaGlowLocation, static_cast<float>(color[0]), static_cast<float>(color[1]), static_cast<float>(color[2]));
+        };
+
         // The burns lie on the surfaces themselves.
         const auto culling = glIsEnabled(GL_CULL_FACE);
         glDisable(GL_CULL_FACE); // Glass shows its damage on both sides.
@@ -3162,6 +3258,7 @@ struct OpenGLRenderer::Impl {
             }
             const auto kind = mark.stain == Plasma::Stain::Bullet ? 10.0f : mark.stain == Plasma::Stain::Soot ? 11.0f
                 : mark.stain == Plasma::Stain::Crack ? 12.0f : 3.0f;
+            tint(mark.color);
             draw(kind, mark.age, at, mark.side, mark.up, mark.reach, mark.radius);
         }
         const Plasma::Point right{ -heading.second, 0.0, heading.first };
@@ -3206,6 +3303,7 @@ struct OpenGLRenderer::Impl {
                 drawMissile(bolt, eye, cell, sceneSeconds(scene), draw);
                 continue;
             }
+            tint(bolt.color);
             const auto speed = std::hypot(bolt.velocity[0], bolt.velocity[1], bolt.velocity[2]);
             constexpr int tail = 5;
             for (int i = tail; i >= 0; --i) {
@@ -3219,6 +3317,7 @@ struct OpenGLRenderer::Impl {
         for (const auto& burst : plasma->bursts) {
             const auto age = burst.age / burst.seconds();
             if (burst.blast <= 0.0) {
+                tint(burst.color);
                 light(2.0f, age, burst.at, cell * 0.32);
                 continue;
             }
@@ -3500,6 +3599,9 @@ struct OpenGLRenderer::Impl {
         worldSolarUniforms.update(gl, activeSun);
         if (activeSun) gl.uniformMatrix4fv(solarToClipLocation, 1, GL_FALSE, solarToClip.data());
         setLighting(scene, lighting);
+        const auto haze = hazeOf(scene.map, activeSun);
+        gl.uniform4fv(hazeLocation, 1, haze.data());
+        gl.uniform2f(hazeReachLocation, scene.map.haze().start, scene.map.haze().full);
         const bool occluded = ambientOcclusion && mode == OpenGLProjection::Panoramic;
         gl.uniform1f(bounceLocation, occluded ? 0.10f : 0.0f);
         const bool reflectiveModels = scene.map.panorama360()
@@ -3520,12 +3622,17 @@ struct OpenGLRenderer::Impl {
         const auto projection = cameraProjection(scene, wallProjectionScale, width, height, mode);
         const auto matrix = worldToClip(scene, heading, projection, backdropReach);
         gl.uniformMatrix4fv(matrixLocation, 1, GL_FALSE, matrix.data());
+        updateView(matrix, scene, projection.focalY, height);
         gl.uniform3f(facingLocation, forwardX, forwardZ, projection.pitchSine);
         setFlashlight(scene, heading, projection);
         std::vector<BlendedDraw> blended;
         for (const auto& [quad, centerX, centerZ, shadingDistance, sphere] : worldDraws) {
             const auto [baseKey, overlayKey] = worldTextureLayer(scene.map, quad);
             if (!baseKey || MapCell::isTransparentTexture(baseKey)) {
+                continue;
+            }
+            const auto* pose = findPose(quad);
+            if (!pose && !worthDrawing(scene.map, quad, sphere)) {
                 continue;
             }
 
@@ -3557,7 +3664,6 @@ struct OpenGLRenderer::Impl {
                 }
             }
             bindMaterial(material);
-            const auto* pose = findPose(quad);
             if (pose) {
                 gl.uniformMatrix4fv(modelTransformLocation, 1, GL_FALSE, pose->transform.data());
             }

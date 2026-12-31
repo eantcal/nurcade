@@ -30,6 +30,8 @@ public static class LegacyWorldConverter
             Panorama360 = map.Layers.Count == 0 && map.Panorama360,
             SolarSkyMask = !exportVersion2 && map.Layers.Count == 0 ? map.SolarSkyMask : null,
             DarkAreas = !exportVersion2 && map.Layers.Count == 0 ? map.DarkAreas?.ToList() : null,
+            Haze = !exportVersion2 && map.Layers.Count == 0 ? map.Haze : null,
+            RaisedFloors = !exportVersion2 && map.Layers.Count == 0 ? map.RaisedFloors : null,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
                 Rows = map.RowCount,
@@ -127,11 +129,14 @@ public static class LegacyWorldConverter
                 clone.Models = null;
                 clone.SolarSkyMask = null;
                 clone.DarkAreas = null;
+                clone.Haze = null;
+                clone.RaisedFloors = null;
             }
             world.Layers.Add(clone);
         }
 
         world.Mission = map.Mission;
+        world.Recordings = map.Recordings;
         foreach (var transition in map.LayerTransitions) {
             world.LayerTransitions.Add(CloneLayerTransition(transition));
         }
@@ -148,6 +153,8 @@ public static class LegacyWorldConverter
             activeLayer.Panorama360 = map.Panorama360;
             activeLayer.SolarSkyMask = exportVersion2 ? null : map.SolarSkyMask;
             activeLayer.DarkAreas = exportVersion2 ? null : map.DarkAreas?.ToList();
+            activeLayer.Haze = exportVersion2 ? null : map.Haze;
+            activeLayer.RaisedFloors = exportVersion2 ? null : map.RaisedFloors;
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
                 .Where(map.ActiveLayerSprites.Contains)
@@ -204,6 +211,8 @@ public static class LegacyWorldConverter
             Panorama360 = activeLayer?.Panorama360 ?? world.Panorama360,
             SolarSkyMask = activeLayer is null ? world.SolarSkyMask : activeLayer.SolarSkyMask,
             DarkAreas = (activeLayer is null ? world.DarkAreas : activeLayer.DarkAreas)?.ToList(),
+            Haze = (activeLayer is null ? world.Haze : activeLayer.Haze),
+            RaisedFloors = (activeLayer is null ? world.RaisedFloors : activeLayer.RaisedFloors),
             PlayerStart = new WorldPlayerStart {
                 XCell = activePlayerStart.XCell,
                 YCell = activePlayerStart.YCell,
@@ -224,6 +233,7 @@ public static class LegacyWorldConverter
         CopyPlayerWeapons(world.PlayerWeapons, map.PlayerWeapons);
         map.ActiveLayerId = activeLayer?.Id ?? world.ActiveLayer ?? world.StartLayer;
         map.Mission = world.Mission;
+        map.Recordings = world.Recordings;
         map.LandingIntroModel = world.LandingIntroModel;
         map.LandingIntroRamp = world.LandingIntroRamp;
         map.LandingIntroFittings = world.LandingIntroFittings;
@@ -491,6 +501,8 @@ public static class LegacyWorldConverter
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
             DarkAreas = layer.DarkAreas?.ToList(),
+            Haze = layer.Haze,
+            RaisedFloors = layer.RaisedFloors,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),
             Models = layer.Models is { Count: > 0 } ? layer.Models.Select(model => model with { }).ToList() : null,
@@ -608,11 +620,14 @@ public static class LegacyWorldConverter
             MissileSpeedCells = sprite.MissileSpeedCells,
             MissileBlastCells = sprite.MissileBlastCells,
             MissileIntervalSeconds = sprite.MissileIntervalSeconds,
+            Launcher = sprite.Launcher,
             FromDifficulty = sprite.FromDifficulty,
             Area = sprite.Area,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
+            Recording = sprite.Recording,
+            Fixed = sprite.Fixed,
             PickupWeapon = sprite.PickupWeapon,
             Portal = sprite.Portal,
             Explosive = sprite.Explosive,

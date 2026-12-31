@@ -45,6 +45,8 @@ inline constexpr const char* kFlashlightSound = "effects/pickups/flashlight.wav"
 struct PickupNotice {
     const char* sound = nullptr; // Relative to the world.
     std::string message; // May be empty.
+    std::string recording; // For the guide. May be empty.
+    std::size_t spriteIndex = kInvalidSpriteIndex; // The recording, while the player hands it over.
 };
 
 // Collects the items within reach that the player can use.

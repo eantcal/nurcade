@@ -6,6 +6,7 @@
 #include "Combat.h"
 #include "GuideRoute.h"
 #include "GuideYield.h"
+#include "Recording.h"
 #include "RenderSceneView.h"
 #include "SceneLoader.h"
 #include "Texture.h"
@@ -41,6 +42,7 @@ struct GuideScene {
     bool canProject = true; // The renderer draws holograms.
     bool talking = false; // Somebody is speaking. Tips can wait.
     bool listening = false; // New instructions wait too.
+    HologramTools* tools = nullptr; // Without them the guide only reads the recordings.
 };
 
 // The robot that leads the player to the next objective and projects the floor map.
@@ -72,6 +74,11 @@ public:
     // Call it at every simulation step while the player is alive.
     void update(const GuideScene& scene, double seconds);
 
+    // Reads a recording to the player. The drive that it came in flies into the robot.
+    void play(const Recording& recording, std::size_t driveSprite = kInvalidSpriteIndex);
+    bool playing() const noexcept { return m_recording.active(); }
+    void stopPlaying() noexcept;
+
     void toggleProjection() noexcept;
     void updateProjection(const GuideScene& scene, double seconds);
     const Hologram* hologram() const noexcept { return m_projection.picture.image ? &m_projection.picture : nullptr; }
@@ -99,6 +106,7 @@ private:
         double cooldown = 0;
         std::string label;
         WorldMap::Point2d lastPlayer{};
+        WorldMap::Point2d destination{};
         WorldMap::Point2d next{};
         std::vector<WorldMap::Point2d> path; // The way to the place where it should lead. Starts with the next waypoint.
         WorldMap::Point2d velocity{};
@@ -106,6 +114,8 @@ private:
         std::optional<WorldMap::Point2d> turn;
         std::vector<WorldMap::Point2d> route; // From the player to the destination.
         GuideYield yield;
+        std::optional<WorldMap::Point2d> stage; // While it reads a recording.
+        std::optional<WorldMap::Point2d> unreachable; // A weapon that no way leads to.
         std::optional<WorldMap::Point2d> aside; // Where it steps to let the player pass.
         double behind = 0; // How far it is from the place where it should lead.
         double hold = 0; // Stays aside for a moment instead of squeezing past the player.
@@ -124,18 +134,32 @@ private:
         double shift = 0;
         double lookedAway = 0;
     };
+    // A drive on its way from the player to the robot.
+    struct Drive {
+        std::size_t sprite = kInvalidSpriteIndex;
+        double seconds = 0;
+        WorldMap::Point2d from{};
+        double height = 0;
+    };
 
     std::optional<Target> target(const GuideScene& scene) const;
     void say(const std::string& message);
+    void advanceRecording(const GuideScene& scene, double seconds);
+    bool insertDrive(const GuideScene& scene, double seconds); // True while it flies.
     void offerTip(const GuideScene& scene);
     bool remark(const GuideScene& scene); // On what the player sees nearby. Returns false when there is nothing to say.
     std::optional<GuideLift> findLift(const GuideScene& scene) const;
+    // Where it projects a recording, in front of the player.
+    std::optional<WorldMap::Point2d> stageFor(const GuideScene& scene, const Sprite& robot) const;
     bool positionFree(const GuideScene& scene, const Sprite& robot, WorldMap::Point2d p) const;
     std::optional<WorldMap::Point2d> liftWaitingSpot(
         const GuideScene& scene, const Sprite& robot, const GuideLift& lift) const;
     bool place(const GuideScene& scene, Sprite& robot, WorldMap::Point2d player);
 
     std::function<void(const std::string&)> m_say;
+    RecordingPlayer m_recording;
+    double m_recordingWait = 0; // Until the robot is near enough to project it.
+    Drive m_drive;
     Tips m_tips;
     std::set<std::string> m_remarked; // Said already.
     Body m_body;

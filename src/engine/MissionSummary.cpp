@@ -210,32 +210,37 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
         canvas.text(left + 34, y, text, color, HudFont::Table);
         y += 28;
     };
+    // Labels on the left, then the counts and the points, each against its own right edge.
+    const auto row = [&](const std::string& label, const std::string& value, const std::string& points, HudColor color = hudRgb(225, 230, 235)) {
+        const auto against = [&](int right, const std::string& text) {
+            canvas.text(right - canvas.textWidth(text, HudFont::Table), y, text, color, HudFont::Table);
+        };
+        against(left + width * 2 / 3, value);
+        against(left + width - 34, points);
+        line(label, color);
+    };
     const auto count = [](int done, int total) { return std::to_string(done) + "/" + std::to_string(total); };
-    line("TIME                 " + formatTime(m_seconds));
-    line("ENEMIES DEFEATED     " + count(m_enemies, m_stats.totalEnemies)
-        + "   +" + std::to_string(m_enemies * kEnemyPoints));
+    const auto plus = [](int points) { return "+" + std::to_string(points); };
+    row("TIME", formatTime(m_seconds), {});
+    row("ENEMIES DEFEATED", count(m_enemies, m_stats.totalEnemies), plus(m_enemies * kEnemyPoints));
     if (nodes) {
-        line("ALIEN NODES          " + count(m_stats.destroyedNodes, m_stats.totalNodes)
-            + "   +" + std::to_string(m_stats.destroyedNodes * kNodePoints));
+        row("ALIEN NODES", count(m_stats.destroyedNodes, m_stats.totalNodes), plus(m_stats.destroyedNodes * kNodePoints));
     }
     if (rescue) {
-        line("PRISONERS RESCUED    " + count(m_stats.freedCaptives, m_stats.totalCaptives)
-            + "   +" + std::to_string(m_stats.freedCaptives * kRescuePoints));
+        row("PRISONERS RESCUED", count(m_stats.freedCaptives, m_stats.totalCaptives), plus(m_stats.freedCaptives * kRescuePoints));
     }
     if (nodes || rescue) {
-        line("SECTORS EXPLORED     " + count(m_stats.exploredSectors, m_stats.totalSectors)
-            + "   +" + std::to_string(m_stats.exploredSectors * kSectorPoints));
+        row("SECTORS EXPLORED", count(m_stats.exploredSectors, m_stats.totalSectors), plus(m_stats.exploredSectors * kSectorPoints));
     }
-    line("ITEMS                " + count(m_items, m_stats.totalItems)
-        + "   +" + std::to_string(m_items * kItemPoints));
-    line("PROPERTY DESTROYED   " + count(m_destroyedProps, m_stats.totalDestructibleProps)
-        + "   -" + std::to_string(m_destroyedProps * kPropPenalty), hudRgb(240, 155, 130));
-    line("TIME BONUS                   +" + std::to_string(m_timeBonus));
-    line("MISSION BONUS                +" + std::to_string(kMissionPoints));
+    row("ITEMS", count(m_items, m_stats.totalItems), plus(m_items * kItemPoints));
+    row("PROPERTY DESTROYED", count(m_destroyedProps, m_stats.totalDestructibleProps),
+        "-" + std::to_string(m_destroyedProps * kPropPenalty), hudRgb(240, 155, 130));
+    row("TIME BONUS", {}, plus(m_timeBonus));
+    row("MISSION BONUS", {}, plus(kMissionPoints));
     if (m_chapter.previousScore > 0) {
-        line("PREVIOUS BUILDING            +" + std::to_string(m_chapter.previousScore));
+        row("PREVIOUS BUILDING", {}, plus(m_chapter.previousScore));
     }
-    line("TOTAL SCORE                  " + std::to_string(m_score), hudRgb(255, 220, 88));
+    row("TOTAL SCORE", {}, std::to_string(m_score), hudRgb(255, 220, 88));
     if (counting()) {
         return;
     }
@@ -251,8 +256,7 @@ void MissionSummary::draw(HudCanvas& canvas, const HudRect& viewport) const
     }
     for (std::size_t index = 0; index < m_leaderboard.size(); ++index) {
         const auto& entry = m_leaderboard[index];
-        line(std::to_string(index + 1) + ". " + entry.name + "   " + std::to_string(entry.score)
-            + "   " + formatTime(entry.seconds));
+        row(std::to_string(index + 1) + ". " + entry.name, formatTime(entry.seconds), std::to_string(entry.score));
     }
     if (enteringName()) {
         line("TOP FIVE - ENTER NAME: " + m_name + "_", hudRgb(150, 230, 150));

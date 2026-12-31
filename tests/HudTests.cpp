@@ -3,6 +3,7 @@
 #include "Hud.h"
 #include "Lifts.h"
 #include "MapHologram.h"
+#include "MissionSummary.h"
 #include "Pickups.h"
 #include "Player.h"
 #include "PlayerLife.h"
@@ -28,7 +29,11 @@ public:
     void polygon(const std::vector<HudPoint>&, std::optional<HudColor>, HudPen) override {}
     void line(const std::vector<HudPoint>&, HudPen) override {}
     int measure(const std::string& text, HudFont) override { return static_cast<int>(text.size()) * 7; }
-    void write(int, int, const std::string& text, HudColor, HudFont) override { texts.push_back(text); }
+    void write(int x, int, const std::string& text, HudColor, HudFont) override
+    {
+        texts.push_back(text);
+        rights.push_back(x + static_cast<int>(text.size()) * 7);
+    }
     void writeIn(const HudRect& area, const std::string& text, HudColor, HudFont) override
     {
         inside(area);
@@ -43,6 +48,7 @@ public:
 
     HudRect viewport{ 0, 0, 1280, 720 };
     std::vector<std::string> texts;
+    std::vector<int> rights; // Where each line written at a point ends.
     int pictures = 0;
     int ellipses = 0;
     int clips = 0;
@@ -97,6 +103,27 @@ struct HudTests : ::testing::Test {
 };
 
 } // namespace
+
+TEST(MissionSummaryHudTests, CountsAndPointsStandInColumns)
+{
+    MissionSummary summary;
+    summary.begin({ .totalEnemies = 19, .killedEnemies = 19, .totalItems = 31, .acquiredItems = 3, .totalDestructibleProps = 14, .destroyedProps = 5 },
+        282.0, "", { .next = "TAKE THE LIFT", .previousScore = 120500 });
+    for (int step = 0; step < 1000 && !summary.awaitingNextWorld(); ++step) summary.advance(1.0 / 30.0);
+    RecordingCanvas canvas;
+    summary.draw(canvas, canvas.viewport);
+    const auto right = [&](const std::string& text) {
+        const auto found = std::find(canvas.texts.begin(), canvas.texts.end(), text);
+        EXPECT_NE(found, canvas.texts.end()) << text;
+        return found == canvas.texts.end() ? 0 : canvas.rights[static_cast<std::size_t>(found - canvas.texts.begin())];
+    };
+    EXPECT_EQ(right("04:42"), right("19/19"));
+    EXPECT_EQ(right("3/31"), right("5/14"));
+    EXPECT_EQ(right("19/19"), right("5/14"));
+    EXPECT_EQ(right("+9500"), right("-750"));
+    EXPECT_EQ(right("+300"), right("+120500"));
+    EXPECT_EQ(right(std::to_string(summary.totalScore())), right("+5000"));
+}
 
 TEST_F(HudTests, ShowsTheLanguageOfThePlayer)
 {

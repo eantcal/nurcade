@@ -224,6 +224,8 @@ public static class EditorSceneExporter
             Panorama360 = document.Panorama360,
             SolarSkyMask = document.SolarSkyMask,
             DarkAreas = document.DarkAreas?.ToList(),
+            Haze = document.Haze,
+            RaisedFloors = document.RaisedFloors,
             PlayerTurn = LegacyWorldConverter.ClonePlayerTurn(document.PlayerTurn),
             MessageLog = document.MessageLog,
             PlayerStart = new WorldPlayerStart {
@@ -246,6 +248,7 @@ public static class EditorSceneExporter
             LandingIntroApproach = document.LandingIntroApproach,
             LandingIntroAftermath = document.LandingIntroAftermath,
             Mission = document.Mission,
+            Recordings = document.Recordings,
             GameGoal = document.GameGoal is null ? null : new WorldGameGoal {
                 Layer = document.GameGoal.Layer,
                 Row = document.GameGoal.Row,
@@ -554,6 +557,8 @@ public static class EditorSceneExporter
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
             DarkAreas = layer.DarkAreas?.ToList(),
+            Haze = layer.Haze,
+            RaisedFloors = layer.RaisedFloors,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),

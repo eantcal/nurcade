@@ -548,6 +548,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         activeLayer.Panorama360 = Document.Panorama360;
         activeLayer.SolarSkyMask = Document.SolarSkyMask;
         activeLayer.DarkAreas = Document.DarkAreas?.ToList();
+        activeLayer.Haze = Document.Haze;
+        activeLayer.RaisedFloors = Document.RaisedFloors;
         activeLayer.BackgroundMusic = CloneBackgroundMusic(Document.BackgroundMusic);
 
         // Hand the active layer's own sprites back to the layer and drop them from
@@ -615,6 +617,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         Document.Panorama360 = layer.Panorama360;
         Document.SolarSkyMask = layer.SolarSkyMask;
         Document.DarkAreas = layer.DarkAreas?.ToList();
+        Document.Haze = layer.Haze;
+        Document.RaisedFloors = layer.RaisedFloors;
         Document.BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic);
         if (layer.PlayerStart is not null) {
             Document.PlayerStart = ClonePlayerStart(layer.PlayerStart);
@@ -3106,10 +3110,13 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         to.MissileBlastCells = from.MissileBlastCells;
         to.MissileIntervalSeconds = from.MissileIntervalSeconds;
         to.FromDifficulty = from.FromDifficulty;
+        to.Launcher = from.Launcher;
         to.Area = from.Area;
         to.PickupHealth = from.PickupHealth;
         to.UnlocksMap = from.UnlocksMap;
         to.SavePoint = from.SavePoint;
+        to.Recording = from.Recording;
+        to.Fixed = from.Fixed;
         to.PickupWeapon = from.PickupWeapon;
         to.Portal = from.Portal;
         to.Explosive = from.Explosive;
@@ -5165,6 +5172,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             Panorama360 = layer.Panorama360,
             SolarSkyMask = layer.SolarSkyMask,
             DarkAreas = layer.DarkAreas?.ToList(),
+            Haze = layer.Haze,
+            RaisedFloors = layer.RaisedFloors,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),
             Columns = layer.Columns?.Select(column => column with { }).ToList(),
@@ -5226,10 +5235,13 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             MissileBlastCells = sprite.MissileBlastCells,
             MissileIntervalSeconds = sprite.MissileIntervalSeconds,
             FromDifficulty = sprite.FromDifficulty,
+            Launcher = sprite.Launcher,
             Area = sprite.Area,
             PickupHealth = sprite.PickupHealth,
             UnlocksMap = sprite.UnlocksMap,
             SavePoint = sprite.SavePoint,
+            Recording = sprite.Recording,
+            Fixed = sprite.Fixed,
             PickupWeapon = sprite.PickupWeapon,
             Portal = sprite.Portal,
             Explosive = sprite.Explosive,

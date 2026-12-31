@@ -7,7 +7,9 @@
 
 #pragma once
 
+#include "ActorLauncher.h"
 #include "ActorTactics.h"
+#include "BodyFall.h"
 
 #include <array>
 #include <cstddef>
@@ -64,12 +66,16 @@ struct SpriteActor {
     double missileBlastCells = 1.5;
     double missileIntervalSeconds = 6.0;
     double missileSecondsRemaining = 0.0; // Until the next one.
+    ActorLauncher launcher;
+    double launcherSecondsRemaining = 0.0; // Until the next shot.
+    std::size_t nextMuzzle = 0;
     double attackHoldSecondsRemaining = 0.0;
     double noiseAlertSecondsRemaining = 0.0;
     double noiseAlertRadiusCells = 0.0;
     ActorMind mind; // Without one, the actor simply walks toward the player in sight.
     bool dead = false;
     bool deathAnimationStarted = false;
+    std::optional<BodyFall> fall; // Over a parapet, or away from a wall.
     double voiceSecondsRemaining = 0.0; // Until the next line. The first update picks a random delay.
     double alertSecondsRemaining = 0.0; // Keeps the actor from roaring again soon after losing sight of the player.
     double hurtSoundSecondsRemaining = 0.0;

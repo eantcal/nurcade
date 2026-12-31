@@ -410,7 +410,8 @@ On a level with ramps or stairs, heights count for everything: a wall or a raise
 floor hides and protects what is behind it, and people on a rampart can shoot over
 its parapet. In the world file, `"sideTexture"` of a `floor` gives another image to
 its sides, for a rampart paved on top and built of blocks. Each place still has one
-floor only, so nobody can walk both over a bridge and under it.
+floor only, so nobody can walk both over a bridge and under it. A level without
+ramps can ask for the same with `"raisedFloors": true`.
 
 Save the ramp world as version 3 and play it with `--renderer=opengl`. **File →
 Export world as version 2** lists each ramp it removes. The exported cell keeps
@@ -467,7 +468,8 @@ decorative, and the version 2 export reports any solid objects it removes.
 In an OpenGL world, an imported model can replace a sprite set. Choose the set in
 **Sprites** and pick a model under **3D model**, or import a static GLB there.
 Set its height relative to the sprite and its yaw. Use -90 degrees for a glTF
-model that faces +Z. The 3D Map View shows the model at rest. Models are made in
+model that faces +Z. In JSON, `"hover": {"elevation": 0.1, "amplitude": 0.03, "seconds": 3, "turnSeconds": 6}`
+lifts a model, moves it up and down and turns it around itself. The 3D Map View shows the model at rest. Models are made in
 other programs; animations, sounds and fragments are authored in JSON under
 `spriteModels`, and the editor keeps them. Choosing another model removes the
 animations tied to the old one.
@@ -539,6 +541,8 @@ an optional `mission` object next to `gameGoal`:
 | `nodeSpriteSet` | The goal stays locked until every `explosive` sprite of this set is destroyed |
 | `remarks` | What the guide says once near a place: `layer`, `xCell`, `yCell`, `radiusCells` and `text` |
 | `captive` | Somebody to rescue, with a `name` and the `thanks` they say. The goal stays locked until the player reaches the sprite named `mission_captive`. A sprite named `mission_companion` on every other level shows the same person following the player |
+| `captive.voice` | `captive`, a woman, or `captive_man`, a man |
+| `purge` | Reaching the goal kills every enemy of the level, in a wave that starts from the player, before the final count. `message` is what the guide says, and `sound` a file relative to the world |
 | `exitName`, `exitObjective` | The goal on the status panel, and what to do there |
 | `completionTitle` | Title of the final count |
 | `nextWorld`, `nextWorldPrompt` | World file to open after the count, in the same folder, and the text after "ENTER:" |
@@ -564,10 +568,32 @@ A model with `backdrop` is scenery around the map, so its middle may be outside 
 
 A door may have leaves that turn on hinges instead of an animated image. The door has one frame, an image with an
 opening, and each leaf is a model placed at its hinge with `swingDegrees`, the angle for a push from the south or
-the east. From the other side the leaf turns the other way. The classic renderer does not draw models, so it shows only the opening.
+the east. From the other side the leaf turns the other way,
+unless the model has `"swingsOneWay": true`, as for the heavy door of a vault. When the hinge is outside the cell of the door,
+`"door": {"row", "column"}` names that cell. The classic renderer does not draw models, so it shows only the opening.
 
 A light model, such as a carton, may have `crush`: whoever walks over it flattens it. `asset` is the model that remains, and
 the optional `sound` is a file relative to the world. The model must not have `collision`. It stays flat in a saved game.
+
+`"visibleCells": 12` on a model stops drawing it beyond twelve cells. It suits small things such as tufts of grass.
+A level with `"haze": {"color": "#C6CFD6", "startCells": 6, "fullCells": 46, "strength": 0.8}` fades in the distance.
+
+A sprite with a `recording` plays a message for the player. A drive flies into the guide robot, which reads the pages aloud and
+projects them. With `"fixed": true` the sprite is a terminal and stays where it is. The messages are in the `recordings`
+object of the world:
+
+| Field | Meaning |
+|---|---|
+| `title`, `subtitle` | The first lines of every page |
+| `pages` | One or more, each with a `heading`, a `text` and an optional `picture`, relative to the world |
+| `readable` | Below 1 the file is damaged and breaks off in the last page, at that share of the whole |
+| `found`, `after` | The message when the player takes it, and what the guide says at the end |
+| `objective`, `hint` | With an `objective`, the goal stays locked until the player has heard it. The guide leads there and says the `hint` |
+| `key` | A key for whoever listens, such as `green` |
+| `revealsNodes` | Nobody knows about the nodes of the mission before |
+
+An enemy may have a `launcher`, plasma that it shoots from its shoulders besides its own attack: `damage`, `intervalSeconds`,
+`speedCells`, `rangeCells`, `color` and the `muzzles`, each `[aside, up, ahead]` as fractions of its size.
 
 The medical cart demonstrates optional OpenGL PBR with point-light highlights,
 a tangent-space normal map and the glTF roughness (green) and metallic (blue)

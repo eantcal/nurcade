@@ -56,9 +56,12 @@ public sealed class EditorProjectDocumentServiceTests
                 ProjectileSpeedCells = 5.5,
                 MissileDamage = 30.0,
                 MissileIntervalSeconds = 7.0,
+                Launcher = System.Text.Json.JsonSerializer.SerializeToElement(new { damage = 14 }),
                 FromDifficulty = "veteran",
                 Area = System.Text.Json.JsonSerializer.SerializeToElement(new { minX = 1.5, minY = 2, maxX = 6, maxY = 9 }),
                 SavePoint = true,
+                Recording = "plan",
+                Fixed = true,
                 DamageResponse = new EditorSpriteDamageResponse {
                     Type = "break",
                     HitPoints = 18.0,
@@ -123,10 +126,13 @@ public sealed class EditorProjectDocumentServiceTests
             Assert.AreEqual(5.5, sprite.ProjectileSpeedCells, 1e-9);
             Assert.AreEqual(30.0, sprite.MissileDamage);
             Assert.AreEqual(7.0, sprite.MissileIntervalSeconds);
+            Assert.AreEqual(14, sprite.Launcher!.Value.GetProperty("damage").GetInt32());
             Assert.AreEqual("veteran", sprite.FromDifficulty);
             Assert.AreEqual(1.5, sprite.Area!.Value.GetProperty("minX").GetDouble(), 1e-9);
             Assert.IsNull(sprite.MissileSpeedCells);
             Assert.IsTrue(sprite.SavePoint);
+            Assert.AreEqual("plan", sprite.Recording);
+            Assert.IsTrue(sprite.Fixed);
             Assert.IsNotNull(sprite.DamageResponse);
             Assert.AreEqual("break", sprite.DamageResponse!.Type);
             Assert.AreEqual(18.0, sprite.DamageResponse.HitPoints, 1e-9);

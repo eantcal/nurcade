@@ -198,3 +198,53 @@ TEST_F(MissionTests, CountsOnlyTheEnemiesOfTheDifficulty)
     mission.load("world", world, Difficulty::NoWayBack);
     EXPECT_EQ(mission.stats(combat).totalEnemies, 3);
 }
+
+TEST_F(MissionTests, ARecordingCanBeNeededAndHideTheNodesUntilThen)
+{
+    auto world = nlohmann::json::parse(R"({
+        "gameGoal": { "layer": "hall", "row": 1, "column": 2 },
+        "mission": { "nodeSpriteSet": "alien_node", "exitObjective": "Switch it on", "purge": { "message": "It works.", "sound": "hum.wav" } },
+        "recordings": { "plan": { "title": "PLAN", "readable": 0.4, "objective": "Find the plan", "key": "green", "revealsNodes": true,
+            "after": "Let us go.", "pages": [ { "heading": "ONE", "text": "First page." }, { "text": "Second page." } ] } },
+        "layers": [ { "id": "hall", "name": "Hall", "spriteInstances": [
+            { "name": "drive", "spriteSet": "item_drive", "recording": "plan", "xCell": 3, "yCell": 4 },
+            { "name": "medikit" },
+            { "name": "node", "spriteSet": "alien_node", "explosive": true } ] } ] })");
+    mission.load("world", world);
+    Lifts lifts;
+    lifts.load(world);
+    PlayerKit kit;
+    EXPECT_TRUE(mission.plan().purge);
+    EXPECT_EQ(mission.plan().purgeSound, "hum.wav");
+    ASSERT_NE(mission.recording("plan"), nullptr);
+    EXPECT_EQ(mission.recording("plan")->keyId, "green");
+    EXPECT_EQ(mission.recording("nothing"), nullptr);
+    EXPECT_EQ(mission.objective(kit, lifts, combat), "Find the plan");
+    EXPECT_EQ(mission.stats(combat).totalNodes, 0) << "Nobody knows about them yet.";
+    EXPECT_EQ(mission.goalState("hall", 1, 2, kit, combat), GoalState::Locked);
+    ASSERT_NE(mission.nextRecording(combat), nullptr);
+    EXPECT_DOUBLE_EQ(mission.nextRecording(combat)->xCell, 3);
+
+    combat.ledger.consumed["world|hall|drive"] = true;
+    EXPECT_EQ(mission.nextRecording(combat), nullptr);
+    EXPECT_EQ(mission.objective(kit, lifts, combat), "Alien nodes left: 1");
+    EXPECT_EQ(mission.goalState("hall", 1, 2, kit, combat), GoalState::Locked);
+    combat.ledger.exploded["world|hall|node"] = true;
+    EXPECT_EQ(mission.objective(kit, lifts, combat), "Switch it on");
+    EXPECT_EQ(mission.goalState("hall", 1, 2, kit, combat), GoalState::Reached);
+
+    // The guide reads page after page. The last one breaks off.
+    RecordingPlayer player;
+    EXPECT_FALSE(player.active());
+    player.start(*mission.recording("plan"));
+    std::vector<std::string> words;
+    double seconds = 0;
+    for (; player.active() && seconds < 120; seconds += 0.1) {
+        if (auto text = player.advance(0.1); !text.empty()) words.push_back(text);
+    }
+    EXPECT_EQ(words, (std::vector<std::string>{ "First page.", "Second page.", "Let us go." }));
+    EXPECT_LT(seconds, 20);
+    player.start(*mission.recording("plan"));
+    player.stop();
+    EXPECT_FALSE(player.active());
+}

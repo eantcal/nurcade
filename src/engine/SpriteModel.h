@@ -169,6 +169,7 @@ struct SpriteModelHover {
     float elevation = 0;
     float amplitude = 0;
     float seconds = 1;
+    float turnSeconds = 0; // One turn around itself. Zero stands still.
 };
 
 // Three-dimensional replacement for a sprite set. OpenGL draws it instead of the

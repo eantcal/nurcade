@@ -299,7 +299,7 @@ When a wall is in the way, they follow a route from the A* search that the guide
 
 ### The player's shot
 
-A bullet has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the combat knife of the demo. `Arsenal` hands it out while the player has no weapon, and when the last round is gone. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. A weapon or an enemy with a `projectileSpeedCells` shoots plasma instead. [`Plasma`](../../src/engine/Plasma.h) holds its bolts, and `Combat::updatePlasma` moves them at every step until one meets a wall, the floor, a model or a body. A surface keeps a burn, a rectangle cut where the surface ends, and the OpenGL renderer draws the latest 64 of the level. An enemy with `missileDamage` also launches a missile every `missileIntervalSeconds`. It is a bolt with a `blastCells` radius: `Combat::steerMissile` turns it slowly toward the player, and it leaves `smoke` behind. Explosions damage everything in their radius, the player included, and can set off other barrels. An enemy whose model names a `debris` model leaves those pieces where it falls, instead of a body.
+A bullet has no travel time. `Combat::firePlayerWeapon` looks for targets within range and close to the line of sight, discards those behind an obstacle and hits the nearest one. A world can name an `unarmedWeapon`, such as the combat knife of the demo. `Arsenal` hands it out while the player has no weapon, and when the last round is gone. It takes no weapon slot, and its `silent` flag means that using it alerts nobody. A weapon or an enemy with a `projectileSpeedCells` shoots plasma instead. [`Plasma`](../../src/engine/Plasma.h) holds its bolts, and `Combat::updatePlasma` moves them at every step until one meets a wall, the floor, a model or a body. A surface keeps a burn, a rectangle cut where the surface ends, and the OpenGL renderer draws the latest 64 of the level. An enemy with `missileDamage` also launches a missile every `missileIntervalSeconds`. It is a bolt with a `blastCells` radius: `Combat::steerMissile` turns it slowly toward the player, and it leaves `smoke` behind. An enemy with a `launcher` shoots plasma besides its own attack, for example while it runs up to bite. The object has `damage`, `speedCells`, `rangeCells`, `intervalSeconds`, a `color` and the `muzzles`, which shoot in turn: how far aside, up and ahead each one is, as shares of the height of the enemy. Explosions damage everything in their radius, the player included, and can set off other barrels. An enemy whose model names a `debris` model leaves those pieces where it falls, instead of a body.
 
 **Marks.** `Plasma` keeps what the weapons leave on the level: burns, bullet holes, soot, cracks, and the pieces of glass that fall. `Combat::markShot` follows a bullet that hits nobody to the wall where it ends, also beyond the range where the weapon hurts. A weapon file can set `pellets`, the number of holes of each shot. `Combat::blacken` looks around an explosion. Only 160 marks stay, and the oldest go first.
 
@@ -307,7 +307,9 @@ A bullet has no travel time. `Combat::firePlayerWeapon` looks for targets within
 
 A sprite with a `portal` waits out of sight. The field names another sprite of the level, usually a node. `Portals` opens the passage when the player comes within six cells in plain view of the node, or damages it. Enemies then come through one at a time, already aware of the player, and other sprites with the same `portal` show the passage itself. It closes when the node is destroyed. The ledger remembers the open passages, and `Mission` counts the enemies left behind a closed one as stopped.
 
-**Scope.** A weapon file with `scope.zoom` lets `Arsenal` switch the sight on and off. While it is on, both renderers narrow the view, `ScopeView` draws the tube and the reticle in place of the weapon, turning slows down by the same factor, and the shot hits only what is exactly in the middle. Reloading and changing weapon put the sight away.
+**Bodies.** On a level with raised floors, `BodyFall` looks at the shape of a dead enemy on the floor. A body that would lie across a parapet or an edge goes over it and lands below, and one that would end inside a wall slides beside it. The ledger saves where it lands.
+
+**Scope.** A weapon file with `scope.zoom` lets `Arsenal` switch the sight on and off. While it is on, both renderers narrow the view, `ScopeView` draws the tube and the reticle in place of the weapon, turning slows down by the same factor, and the shot hits only what is exactly in the middle. Its path is checked at the height of the shot against walls and the triangles of the models, so it passes above a low wall. Reloading and changing weapon put the sight away.
 
 **Rounds on the weapon.** `counter` in a weapon file gives the colors of a display, and `counters` in each animation gives its four corners in every image. `AmmoCounter` draws the rounds of the magazine there.
 
@@ -327,9 +329,11 @@ The player has three recovery attempts. Energy also falls by one point every fiv
 
 ### Stories in several worlds
 
-A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`](../../src/engine/Mission.h). It changes three rules:
+A world can carry a `mission` object, which `Mission` reads as a [`MissionPlan`](../../src/engine/Mission.h). It changes these rules:
 
 - The goal stays locked while a node is left. Nodes are breakable props of one sprite set, counted from the world file and the ledger like everything else.
+- A sprite with a needed `recording` locks the goal too, until the player has heard it. The recording can hand out a key and reveal the nodes.
+- With a `purge`, reaching the goal starts `Combat::startPurge`, and the count follows when the wave has crossed the level.
 - With `restartOnDeath` there are no lives and no recovery stations. The only checkpoint is the one at the entrance, so a death resets the whole building.
 - After the count, `nextWorld` replaces the ending. The player loads that file and hands over a [`CampaignProgress`](../../src/engine/Campaign.h): score, time, weapons and the flashlight. Keys, maps and the ledger belong to the world and start empty. Only the last world writes to the best scores.
 
@@ -353,7 +357,9 @@ part has no translation, so that a voice never reads the wrong language. `transl
 
 **Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.
 
-**Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide.
+**What is not drawn.** The renderer skips models outside the view, and those with `visibleCells` beyond that distance. `haze` blends the distance into one color.
+
+**Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide. [`Recording`](../../src/engine/Recording.h) paints the pages of a message in the same way. Each player gives it the fonts and pictures through `HologramTools`, and the guide chooses a free place in front of the player.
 
 **Sound.** `ActorSounds` decides which enemy speaks, when and how loudly. Walls silence them. Each player mixes and plays the result together with the music. On Windows, [`AudioMixer`](../../src/win/AudioMixer.h) keeps one XAudio2 output open and gives every sound its own track and volume. Decoding and speech synthesis run outside the game thread. Both play WAV and Ogg Vorbis files, the only formats used by the demo. Only Windows speaks and plays MP3 files.
 

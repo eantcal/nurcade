@@ -20,6 +20,8 @@ class Plasma {
 public:
     using Point = std::array<double, 3>;
 
+    static constexpr Point kGreen{ 0.16, 1.0, 0.42 };
+
     static constexpr double kBurstSeconds = 0.35;
     static constexpr double kBlastSeconds = 0.9;
     static constexpr double kPuffSeconds = 1.3;
@@ -32,6 +34,7 @@ public:
         std::optional<std::size_t> shooter; // The sprite of an enemy. Empty for the player.
         double blastCells = 0.0; // Radius of the explosion of a missile. Zero for plasma.
         double smokeSeconds = 0.0; // Until the next puff of its trail.
+        Point color = kGreen; // Red, green and blue of the plasma.
 
         bool missile() const noexcept { return blastCells > 0.0; }
     };
@@ -51,12 +54,14 @@ public:
         std::optional<std::pair<int, int>> door; // Row and column of the closed door it lies on.
         std::optional<std::size_t> leaf; // The model of the door leaf it lies on, and turns with.
         double leafDegrees = 0.0; // How far that leaf was turned when the mark was last moved.
+        Point color = kGreen; // Of the embers that plasma leaves.
     };
 
     struct Burst {
         Point at{};
         double age = 0.0;
         double blast = 0.0; // Radius of the explosion of a missile in world units. Zero for plasma.
+        Point color = kGreen;
 
         double seconds() const noexcept { return blast > 0.0 ? kBlastSeconds : kBurstSeconds; }
     };
@@ -109,11 +114,15 @@ public:
     // The first wall, floor, ceiling or piece of furniture on the way.
     std::optional<Impact> trace(const WorldMap& map, const Point& from, const Point& to,
         double markRadiusCells = kMarkRadiusCells);
+    // Whether nothing solid stands between two points. Objects count with their real shape, not with the box around them.
+    bool clearView(const WorldMap& map, const Point& from, const Point& to);
 
-    void burst(const Point& at, double blast = 0.0) { bursts.push_back({ at, 0.0, blast }); }
+    void burst(const Point& at, double blast = 0.0, const Point& color = kGreen) { bursts.push_back({ at, 0.0, blast, color }); }
     void burn(Mark mark);
 
 private:
+    double reachOf(const WorldModelMesh& mesh);
+
     std::unordered_map<const WorldModelMesh*, double> m_reach; // Horizontal size of each model, for a height of one.
 };
 

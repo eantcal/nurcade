@@ -139,7 +139,7 @@ struct PlacedMesh {
 bool hasLeaf(const WorldMap& map, int row, int column) noexcept
 {
     return std::any_of(map.getModels().begin(), map.getModels().end(), [&](const WorldModel& model) {
-        return model.swingDegrees != 0.0 && cellOf(map, { model.x, 0.0, model.y }) == std::pair{ row, column };
+        return model.swingDegrees != 0.0 && map.doorCellOf(model) == std::pair{ row, column };
     });
 }
 
@@ -299,6 +299,31 @@ void Plasma::burn(Mark mark)
     marks.push_back(std::move(mark));
 }
 
+double Plasma::reachOf(const WorldModelMesh& mesh)
+{
+    const auto [entry, unknown] = m_reach.try_emplace(&mesh, 0.0);
+    if (unknown) {
+        for (const auto& vertex : mesh.vertices) {
+            entry->second = (std::max)(entry->second,
+                static_cast<double>(std::hypot(vertex.position[0], vertex.position[2])));
+        }
+    }
+    return entry->second;
+}
+
+bool Plasma::clearView(const WorldMap& map, const Point& from, const Point& to)
+{
+    if (!insideLevel(map, to) || map.structureBlocksShot(flat(from), flat(to), from[1], to[1])) {
+        return false;
+    }
+    return std::none_of(map.getModels().begin(), map.getModels().end(), [&](const WorldModel& model) {
+        return model.collision && !model.backdrop && model.mesh && model.height > 0.0
+            && !map.isCrushed(static_cast<std::size_t>(&model - map.getModels().data()))
+            && distanceToSegment({ model.x, model.y }, from, to) <= reachOf(*model.mesh) * model.height
+            && PlacedMesh(map, model).hit(from, to);
+    });
+}
+
 std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& from, const Point& to,
     double markRadiusCells)
 {
@@ -382,14 +407,7 @@ std::optional<Plasma::Impact> Plasma::trace(const WorldMap& map, const Point& fr
             || map.isCrushed(static_cast<std::size_t>(&model - map.getModels().data()))) {
             continue;
         }
-        const auto [entry, unknown] = m_reach.try_emplace(model.mesh.get(), 0.0);
-        if (unknown) {
-            for (const auto& vertex : model.mesh->vertices) {
-                entry->second = (std::max)(entry->second,
-                    static_cast<double>(std::hypot(vertex.position[0], vertex.position[2])));
-            }
-        }
-        if (distanceToSegment({ model.x, model.y }, from, farEnd) > entry->second * model.height) {
+        if (distanceToSegment({ model.x, model.y }, from, farEnd) > reachOf(*model.mesh) * model.height) {
             continue;
         }
         if (auto hit = PlacedMesh(map, model).hit(from, farEnd); hit && (!nearest || hit->share < nearest->share)) {

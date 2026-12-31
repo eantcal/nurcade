@@ -796,7 +796,7 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
             "robot": {"texture":"01","material":{"emissiveTexture":"02"},
                 "vertices":[[0,0,0,0,0,1,0,0],[1,0,0,0,0,1,1,0],[0,1,0,0,0,1,0,1]],"indices":[0,1,2]}
         },
-        "spriteModels": {"drone":{"asset":"robot","hover":{"elevation":0.1,"amplitude":0.02,"seconds":3},"rig":{
+        "spriteModels": {"drone":{"asset":"robot","hover":{"elevation":0.1,"amplitude":0.02,"seconds":3,"turnSeconds":5},"rig":{
             "weapon":[1],
             "skin":[[0,0,0,0,1,0,0,0],[0,1,0,0,2,2,0,0],[1,0,0,0,1,0,0,0]],
             "clips":{
@@ -815,6 +815,7 @@ TEST(WorldMeshBuilderTests, LoadsRiggedActorsAndBlendsTheirPoses)
     sprite.model = map.spriteModel("drone");
     ASSERT_NE(nullptr, sprite.model);
     ASSERT_TRUE(sprite.model->rig && sprite.model->hover);
+    EXPECT_FLOAT_EQ(5.0f, sprite.model->hover->turnSeconds);
     EXPECT_FLOAT_EQ(0.5f, sprite.model->rig->influences[1].weights[0]);
     EXPECT_TRUE(map.usesModelTexture(0x02));
 
@@ -948,7 +949,8 @@ TEST(WorldMeshBuilderTests, DoorLeavesSwingAwayFromWhoeverPushesThem)
                 "footprint": {"minX": 0, "maxX": 1, "minZ": 0.48, "maxZ": 0.52}}]}},
         "layers": [{"id": "hall", "cells": [["00"], ["02"], ["00"]], "models": [
             {"asset": "leaf", "xCell": 0.2, "yCell": 1.5, "swingDegrees": 88},
-            {"asset": "leaf", "xCell": 0.5, "yCell": 2.5}]}]
+            {"asset": "leaf", "xCell": 0.5, "yCell": 2.5},
+            {"asset": "leaf", "xCell": 0.9, "yCell": 2.1, "swingDegrees": -110, "swingsOneWay": true, "door": {"row": 1, "column": 0}}]}]
     })";
     WorldMap map;
     const auto loaded = WorldJsonLoader{}.loadFromString(world, map, "hall");
@@ -966,6 +968,15 @@ TEST(WorldMeshBuilderTests, DoorLeavesSwingAwayFromWhoeverPushesThem)
     map.updateDoors(50, 290, { { 50, 90 } }, 1.0); // An actor from the north.
     EXPECT_NEAR(map.leafAngle(leaf), -88.0, 1e-6);
     EXPECT_EQ(map.leafAngle(map.getModels()[1]), 0.0);
+    // The hinge of this one is outside the cell, and it turns to the same side for everybody.
+    EXPECT_NEAR(map.leafAngle(map.getModels()[2]), -110.0, 1e-6);
+    map.updateDoors(50, 290, {}, 2.0);
+    map.updateDoors(50, 210, {}, 1.0);
+    EXPECT_NEAR(map.leafAngle(map.getModels()[2]), -110.0, 1e-6);
+
+    auto outside = world;
+    outside.replace(outside.find("\"row\": 1"), 8, "\"row\": 9");
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(outside, map, "hall").success);
 }
 
 TEST(WorldMeshBuilderTests, ModelsMayBurn)

@@ -49,6 +49,8 @@ public sealed class EditorSpriteInstance
     public double? MissileSpeedCells { get; set; }
     public double? MissileBlastCells { get; set; }
     public double? MissileIntervalSeconds { get; set; }
+    /// <summary>Plasma that an enemy shoots besides its own attack. The editor only keeps it.</summary>
+    public System.Text.Json.JsonElement? Launcher { get; set; }
     /// <summary>The easiest difficulty that has this sprite. Without one, all of them.</summary>
     public string? FromDifficulty { get; set; }
     /// <summary>Where the actor stays (minX, minY, maxX and maxY, in cells). The editor only keeps it.</summary>
@@ -56,6 +58,11 @@ public sealed class EditorSpriteInstance
     public double PickupHealth { get; set; }
     public bool UnlocksMap { get; set; }
     public bool SavePoint { get; set; }
+    /// <summary>Which recording of the world the player hears here.</summary>
+    public string? Recording { get; set; }
+    /// <summary>It stays where it is when the player uses it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Fixed { get; set; }
     public string? PickupWeapon { get; set; }
     public string? Portal { get; set; }
     public bool Explosive { get; set; }

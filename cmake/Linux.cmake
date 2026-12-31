@@ -20,6 +20,7 @@ add_library(nuRCADESdlSupport STATIC
     src/sdl/SdlAudio.cpp
     src/sdl/SdlAudio.h
     src/sdl/SdlHudCanvas.cpp
+    src/sdl/SdlHologramTools.cpp
     src/sdl/SdlHudCanvas.h
     src/sdl/SdlSurface.cpp
     src/sdl/StbTextureLoader.cpp)

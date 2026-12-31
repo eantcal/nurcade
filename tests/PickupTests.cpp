@@ -173,3 +173,20 @@ TEST_F(PickupTests, AnEnemyGivesUpItsWeaponWhenItIsDead)
 }
 
 } // namespace
+
+TEST_F(PickupTests, ARecordingIsHeardOnceAndATerminalStaysWhereItIs)
+{
+    place("item_drive").recording = "plan";
+    auto& terminal = place("item_terminal");
+    terminal.recording = "copy";
+    terminal.fixed = true;
+    const auto notices = collect();
+    ASSERT_EQ(notices.size(), 2u);
+    EXPECT_EQ(notices[0].recording, "plan");
+    EXPECT_EQ(notices[0].spriteIndex, combat.props[0].spriteIndex) << "The player hands it over.";
+    EXPECT_EQ(notices[1].recording, "copy");
+    EXPECT_EQ(notices[1].spriteIndex, kInvalidSpriteIndex);
+    EXPECT_FALSE(sprites.get(combat.props[0].spriteIndex)->visible);
+    EXPECT_TRUE(sprites.get(combat.props[1].spriteIndex)->visible);
+    EXPECT_TRUE(collect().empty());
+}

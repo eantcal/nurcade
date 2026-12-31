@@ -46,11 +46,17 @@ public sealed class WorldDocument
     public Dictionary<string, JsonElement>? SpriteModels { get; set; }
     public List<WorldModelInstance>? Models { get; set; }
     public List<WorldDarkArea>? DarkAreas { get; set; }
+    /// <summary>Mist, preserved as authored.</summary>
+    public JsonElement? Haze { get; set; }
+    /// <summary>Heights count for sight and shots even without a ramp.</summary>
+    public bool? RaisedFloors { get; set; }
     public List<WorldLayerDefinition> Layers { get; set; } = [];
     public List<WorldLayerTransition> LayerTransitions { get; set; } = [];
     public WorldGameGoal? GameGoal { get; set; }
     /// <summary>The story around the goal, preserved as authored.</summary>
     public JsonElement? Mission { get; set; }
+    /// <summary>What the player can listen to, preserved as authored.</summary>
+    public JsonElement? Recordings { get; set; }
     public List<string> SpriteSets { get; set; } = [];
     public List<EditorSpriteInstance> SpriteInstances { get; set; } = [];
 }
@@ -91,6 +97,10 @@ public sealed class WorldLayerDefinition
     public List<WorldColumn>? Columns { get; set; }
     public List<WorldModelInstance>? Models { get; set; }
     public List<WorldDarkArea>? DarkAreas { get; set; }
+    /// <summary>Mist, preserved as authored.</summary>
+    public JsonElement? Haze { get; set; }
+    /// <summary>Heights count for sight and shots even without a ramp.</summary>
+    public bool? RaisedFloors { get; set; }
 }
 
 public sealed record WorldModelAsset
@@ -191,6 +201,15 @@ public sealed record WorldModelInstance
     // The leaf of a hinged door turns by this angle with the door of its cell.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double SwingDegrees { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SwingsOneWay { get; set; }
+    // The cell of the door, when the hinge is in another one. The editor only keeps it.
+    public JsonElement? Door { get; set; }
+    // Farther away the model is not drawn. Zero means always.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double VisibleCells { get; set; }
+    // What is left of it underfoot. The editor only keeps it.
+    public JsonElement? Crush { get; set; }
     public WorldModelLight? Light { get; set; }
 }
 

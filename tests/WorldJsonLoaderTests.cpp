@@ -961,3 +961,28 @@ TEST(WorldJsonLoaderTests, RejectsImpossibleWaterFallsAndDarkAreas)
         EXPECT_FALSE(WorldJsonLoader{}.loadFromString(json, map).success) << json;
     }
 }
+
+TEST(WorldJsonLoaderTests, HazeNeedsAPlausibleRangeAndModelsCanFadeWithDistance)
+{
+    auto doc = nlohmann::json::parse(R"({ "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 1, "rows": 1, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "ground.png"}}, "blocks": {"00": {"floor": {"texture": "01", "height": 0}}}, "cells": [["00"]],
+        "haze": {"color": "#8090A0", "startCells": 2, "fullCells": 10, "strength": 0.5},
+        "modelAssets": {"Leaf": {"texture": "01", "vertices": [[0, 0, 0, 0, 1, 0, 0, 0], [0.1, 0, 0, 0, 1, 0, 1, 0], [0, 0, 0.1, 0, 1, 0, 0, 1]], "indices": [0, 1, 2]}},
+        "models": [{"asset": "Leaf", "xCell": 0.5, "yCell": 0.5, "visibleCells": 6}, {"asset": "Leaf", "xCell": 0.6, "yCell": 0.5}] })");
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(doc.dump(), map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_FLOAT_EQ(map.haze().start, 256);
+    EXPECT_FLOAT_EQ(map.haze().full, 1280);
+    EXPECT_FLOAT_EQ(map.haze().strength, 0.5f);
+    ASSERT_EQ(map.getModels().size(), 2u);
+    EXPECT_DOUBLE_EQ(map.getModels()[0].visibleDistance, 768);
+    EXPECT_DOUBLE_EQ(map.getModels()[1].visibleDistance, 0) << "Always there.";
+
+    doc["haze"]["fullCells"] = 1;
+    EXPECT_FALSE(WorldJsonLoader{}.loadFromString(doc.dump(), map).success);
+    doc.erase("haze");
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(doc.dump(), map).success);
+    EXPECT_FLOAT_EQ(map.haze().full, 0) << "The next level has none.";
+}

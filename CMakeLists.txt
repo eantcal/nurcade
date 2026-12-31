@@ -52,6 +52,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/Arsenal.cpp
     src/engine/Cheats.cpp
     src/engine/Checkpoint.cpp
+    src/engine/BodyFall.cpp
     src/engine/Combat.cpp
     src/engine/Companion.cpp
     src/engine/Footing.cpp
@@ -65,6 +66,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/LandingIntro.cpp
     src/engine/Lifts.cpp
     src/engine/MapHologram.cpp
+    src/engine/Recording.cpp
     src/engine/MenuBar.cpp
     src/engine/Mission.cpp
     src/engine/Portals.cpp
@@ -97,6 +99,7 @@ set(NURCADE_ENGINE_SOURCES
 set(NURCADE_ENGINE_HEADERS
     src/engine/AboutText.h
     src/engine/ActorSounds.h
+    src/engine/ActorLauncher.h
     src/engine/ActorSystem.h
     src/engine/ActorTactics.h
     src/engine/Arsenal.h
@@ -127,6 +130,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/Lifts.h
     src/engine/ViewTilt.h
     src/engine/MapHologram.h
+    src/engine/Recording.h
     src/engine/MenuBar.h
     src/engine/Mission.h
     src/engine/ItalianTexts.h
@@ -170,6 +174,7 @@ set(NURCADE_WIN_SUPPORT_SOURCES
     src/win/D2dPresenter.cpp
     src/win/DdxDevice.cpp
     src/win/GdiHudCanvas.cpp
+    src/win/GdiHologramTools.cpp
     src/win/LoadingScreen.cpp
     src/win/PlayerCapture.cpp
     src/render/OpenGLRenderer.cpp
@@ -187,6 +192,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/D2dPresenter.h
     src/win/DdxDevice.h
     src/win/GdiHudCanvas.h
+    src/win/GdiHologramTools.h
     src/win/LoadingScreen.h
     src/win/PlayerCapture.h
     src/render/OpenGLDaylight.h

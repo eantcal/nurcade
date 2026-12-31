@@ -1,7 +1,9 @@
+#include "BodyFall.h"
 #include "Combat.h"
 #include "Footing.h"
 #include "Player.h"
 #include "SpriteCollection.h"
+#include "SpriteModel.h"
 #include "ViewWeapon.h"
 #include "WorldJsonLoader.h"
 #include "WorldMap.h"
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -294,6 +297,36 @@ TEST_F(CombatTests, NobodyLaunchesAMissileAtArmsLength)
     update();
     EXPECT_TRUE(combat.plasma.bolts.empty());
     EXPECT_LT(life.stats.health, 100.0) << "It shoots in the usual way instead.";
+}
+
+TEST_F(CombatTests, AnEnemyThatBitesCanShootFromItsShouldersOnTheWay)
+{
+    auto alien = enemy("alien", 5.5);
+    alien.launcher = { .damage = 14.0, .speedCells = 6.0, .rangeCells = 6.0, .intervalSeconds = 60.0, .color = { 1.0, 0.1, 0.05 },
+        .muzzles = { { 0.1, 0.5, 0.2 }, { -0.1, 0.5, 0.2 } } };
+    spawn(alien);
+    auto& shooter = combat.actors.front();
+    shooter.speedCellsPerSecond = 0.0;
+    shooter.mind.engaged = true;
+    shooter.launcherSecondsRemaining = 0.0;
+    update();
+    ASSERT_EQ(combat.plasma.bolts.size(), 1U);
+    const auto first = combat.plasma.bolts.front();
+    EXPECT_DOUBLE_EQ(first.color[0], 1.0);
+    EXPECT_FALSE(first.missile());
+    int most = 0;
+    for (int step = 0; step < 60; ++step) {
+        update();
+        most = (std::max)(most, static_cast<int>(combat.plasma.bolts.size()));
+    }
+    EXPECT_EQ(most, 2) << "The other muzzle follows.";
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0 - 2 * 14.0);
+
+    // At arm's length it bites instead.
+    player.setPos({ 5.1 * kCell, 1.5 * kCell });
+    shooter.launcherSecondsRemaining = 0.0;
+    update();
+    EXPECT_TRUE(combat.plasma.bolts.empty());
 }
 
 TEST_F(CombatTests, FoulWaterWearsThePlayerDownSlowly)
@@ -857,4 +890,128 @@ TEST_F(CombatTests, ACartonGivesWayUnderfoot)
     WorldMap refused;
     EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world(crush + R"(, "collision": true)"), refused).success);
     EXPECT_FALSE(WorldJsonLoader{}.loadFromString(world(R"(, "crush": {"asset": "Nothing"})"), refused).success);
+}
+
+TEST_F(CombatTests, TheTelescopeReachesWhatItShowsAboveALowWall)
+{
+    // A wall that hides the legs of the enemy, halfway to it.
+    const auto world = [](int top) {
+        return R"({"format": "nurcade.world", "version": 3, "raisedFloors": true,
+            "grid": {"columns": 10, "rows": 1, "cellWidth": 64, "cellDepth": 64, "defaultWallHeight": 64},
+            "textures": {"01": {"file": "ground.png"}},
+            "blocks": {"00": {"floor": {"texture": "01", "height": 0}}, "01": {"floor": {"texture": "01", "height": 0},
+                "walls": [{"texture": "01", "bottom": 0, "top": )" + std::to_string(top) + R"(, "collision": true,
+                    "footprint": {"minX": 0.45, "minZ": 0, "maxX": 0.55, "maxZ": 1}}]}},
+            "cells": [["00","00","00","00","00","01","00","00","00","00"]] })";
+    };
+    WorldMap low, high;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world(20), low).success);
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(world(60), high).success);
+    auto target = enemy("target", 8.5);
+    target.yCell = 0.5;
+    target.scaleCells = 0.8;
+    ASSERT_TRUE(combat.spawn(target, looks, low, sprites, kCell, "world", "level"));
+    player.setPos({ 1.5 * kCell, 0.5 * kCell });
+    player.faceDegrees(0);
+    ViewWeapon rifle;
+    rifle.setDamage(10.0);
+    rifle.setRangeCells(20.0);
+    rifle.setScopeZoom(4.0);
+    rifle.setAiming(true);
+    ASSERT_TRUE(rifle.aiming());
+    EXPECT_FALSE(combat.firePlayerWeapon({ player, high, sprites }, rifle)) << "Behind a high wall it is safe.";
+    EXPECT_DOUBLE_EQ(combat.actors.front().health, 30.0);
+    EXPECT_TRUE(combat.firePlayerWeapon({ player, low, sprites }, rifle));
+    EXPECT_LT(combat.actors.front().health, 30.0);
+}
+
+TEST_F(CombatTests, ThePurgeReachesEveryEnemyAndEndsTheFight)
+{
+    spawn(gunner("near", 3.5));
+    spawn(gunner("far", 10.5));
+    combat.startPurge({ player, map, sprites });
+    ASSERT_TRUE(combat.purging());
+    const auto run = [&](double seconds) { for (double t = 0; t < seconds && combat.purging(); t += kStep) update(); };
+    run(0.8);
+    EXPECT_LE(combat.actors[0].health, 0.0);
+    EXPECT_GT(combat.actors[1].health, 0.0) << "The wave is still on its way.";
+    run(60.0);
+    EXPECT_FALSE(combat.purging());
+    EXPECT_LE(combat.actors[1].health, 0.0);
+    EXPECT_DOUBLE_EQ(life.stats.health, 100.0) << "Nobody shoots any more.";
+}
+
+namespace {
+
+// A body one cell long that lies ahead of where it stood.
+Sprite deadBody(double x, double y)
+{
+    auto mesh = std::make_shared<WorldModelMesh>();
+    SpriteModelRig rig;
+    const SpriteModelRig::Bone rest{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };
+    rig.boneCount = 1;
+    rig.clips["death"] = { .seconds = 1, .loop = false, .frames = { { rest }, { rest } } };
+    for (int i = 0; i <= 10; ++i) {
+        WorldModelVertex vertex{};
+        vertex.position = { 0.0f, 0.05f, 0.1f * i };
+        mesh->vertices.push_back(vertex);
+        rig.influences.push_back({ { 0, 0, 0, 0 }, { 1, 0, 0, 0 } });
+    }
+    auto model = std::make_shared<SpriteModel>();
+    model->mesh = mesh;
+    model->rig = rig;
+    Sprite body;
+    body.model = model;
+    body.x = x;
+    body.y = y;
+    body.scale = 128;
+    body.facingRadians = -std::numbers::pi / 2; // Toward the east.
+    return body;
+}
+
+std::string rampart(bool raised)
+{
+    return std::string(R"({"format": "nurcade.world", "version": 3, "raisedFloors": )") + (raised ? "true" : "false") + R"(,
+        "grid": {"columns": 6, "rows": 3, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "ground.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 0}}, "01": {"floor": {"texture": "01", "height": 128}},
+            "02": {"floor": {"texture": "01", "height": 128}, "walls": [{"texture": "01", "bottom": 128, "top": 160,
+                "collision": true, "footprint": {"minX": 0.9, "minZ": 0, "maxX": 1, "maxZ": 1}}]}},
+        "cells": [["01","01","02","00","00","00"], ["01","01","02","00","00","00"], ["01","01","02","00","00","00"]] })";
+}
+
+} // namespace
+
+TEST(BodyFallTests, ABodyAcrossAParapetDropsToTheGroundBelow)
+{
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(rampart(true), map).success);
+    ASSERT_TRUE(map.hasRampTerrain());
+    auto free = deadBody(1.0 * 128, 1.5 * 128);
+    EXPECT_FALSE(BodyFall::plan(map, free)) << "There is room on the rampart.";
+
+    auto body = deadBody(2.6 * 128, 1.5 * 128);
+    auto fall = BodyFall::plan(map, body);
+    ASSERT_TRUE(fall);
+    EXPECT_DOUBLE_EQ(fall->fromHeight, 128);
+    EXPECT_DOUBLE_EQ(fall->toHeight, 0);
+    EXPECT_GT(fall->to.first, 3 * 128);
+    double highest = 0;
+    int steps = 1;
+    while (fall->advance(map, body, 0.05) && steps < 200) {
+        highest = std::max(highest, map.groundHeightAt(body.x, body.y) + body.verticalOffset);
+        ++steps;
+    }
+    EXPECT_LT(steps, 60);
+    EXPECT_GT(highest, 160) << "Over the parapet, not through it.";
+    EXPECT_DOUBLE_EQ(body.x, fall->to.first);
+    EXPECT_DOUBLE_EQ(body.verticalOffset, 0);
+}
+
+TEST(BodyFallTests, NothingChangesOnALevelWithoutRaisedFloors)
+{
+    WorldMap map;
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(rampart(false), map).success);
+    EXPECT_FALSE(map.hasRampTerrain());
+    EXPECT_FALSE(BodyFall::plan(map, deadBody(2.6 * 128, 1.5 * 128)));
 }

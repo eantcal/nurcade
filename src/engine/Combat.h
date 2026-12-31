@@ -40,6 +40,8 @@ struct RuntimeSpriteInfo {
     double pickupHealth = 0.0;
     bool unlocksMap = false;
     bool savePoint = false;
+    std::string recording;
+    bool fixed = false; // Stays where it is after the player has used it.
     bool explosive = false;
     double explosiveHitPoints = 45.0;
     double explosiveHealth = 45.0;
@@ -161,6 +163,10 @@ public:
 
     void damageProp(const ActorScene& scene, RuntimeSpriteInfo& info, double damage);
 
+    // A wave spreads from the player over the whole level and kills every enemy. Nobody attacks meanwhile.
+    void startPurge(const ActorScene& scene);
+    bool purging() const noexcept { return m_purge.has_value(); }
+
     void applyActorState(SpriteActor& actor, Sprite& sprite, const RuntimeActorState& state) const;
     void syncActorStates(const SpriteCollection& sprites);
     void syncPropStates();
@@ -196,6 +202,15 @@ private:
     // An explosion blackens what is around it and breaks the windows.
     void blacken(const ActorScene& scene, const Plasma::Point& at, double radiusCells);
     double random(double low, double high);
+    struct Purge {
+        std::pair<double, double> center;
+        double seconds = 0.0;
+        double nextSparks = 0.0;
+    };
+    void updatePurge(const ActorScene& scene, double deltaSeconds);
+    std::optional<Purge> m_purge;
+    static constexpr double kPurgeCellsPerSecond = 6.5;
+    static constexpr double kPurgeRestSeconds = 2.5; // After the wave has left the level.
     void launchPlayerPlasma(const ActorScene& scene, const ViewWeapon& weapon);
     void launchEnemyPlasma(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
     void launchMissile(const ActorScene& scene, const SpriteActor& shooter, const Sprite& sprite);
@@ -205,6 +220,7 @@ private:
     void crushUnderfoot(const ActorScene& scene, double deltaSeconds);
     void updateMeleeAttacks(const ActorScene& scene);
     void updateRangedAttacks(const ActorScene& scene, double deltaSeconds);
+    void updateLaunchers(const ActorScene& scene, double deltaSeconds);
 
     ActorSystem m_actorSystem;
     Portals m_portals;

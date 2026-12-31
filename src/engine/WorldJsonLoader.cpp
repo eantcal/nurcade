@@ -57,6 +57,23 @@ namespace {
 		return (std::min)(maxValue, (std::max)(minValue, value));
 	}
 
+	bool readColor(const std::string& text, std::array<float, 3>& color)
+	{
+		if (text.size() != 7 || text.front() != '#') {
+			return false;
+		}
+		for (std::size_t channel = 0; channel < color.size(); ++channel) {
+			const auto start = text.data() + 1 + channel * 2;
+			unsigned value = 0;
+			const auto [end, error] = std::from_chars(start, start + 2, value, 16);
+			if (error != std::errc{} || end != start + 2) {
+				return false;
+			}
+			color[channel] = value / 255.0f;
+		}
+		return true;
+	}
+
 	bool readModelLight(const nlohmann::json& node, int cellDepth, std::optional<WorldModelLight>& light)
 	{
 		if (!node.is_object() || (node.contains("enabled") && !node["enabled"].is_boolean())) {
@@ -73,21 +90,12 @@ namespace {
 		const auto intensity = readNumber("intensity", 1.0);
 		const auto height = readNumber("heightFraction", 0.86);
 		const auto color = readString(node, "color", node.contains("color") ? "" : "#FFCE90");
-		if (color.size() != 7 || color.front() != '#'
+		std::array<float, 3> rgb{};
+		if (!readColor(color, rgb)
 			|| !(range > 0.0 && range <= (std::numeric_limits<float>::max)())
 			|| !(intensity >= 0.0 && intensity <= (std::numeric_limits<float>::max)())
 			|| !(height >= 0.0 && height <= 1.0)) {
 			return false;
-		}
-		std::array<float, 3> rgb{};
-		for (std::size_t channel = 0; channel < rgb.size(); ++channel) {
-			const auto start = color.data() + 1 + channel * 2;
-			unsigned value = 0;
-			const auto [end, error] = std::from_chars(start, start + 2, value, 16);
-			if (error != std::errc{} || end != start + 2) {
-				return false;
-			}
-			rgb[channel] = value / 255.0f;
 		}
 		if (node.value("enabled", true) && intensity > 0.0) {
 			light = WorldModelLight{ rgb, range, intensity, height };
@@ -1474,7 +1482,7 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 		return result;
 	}
 
-	bool hasRampTerrain = false;
+	bool hasRampTerrain = readBool(worldNode, "raisedFloors", false);
 	std::vector<Cell> packedCells;
 	packedCells.reserve(static_cast<size_t>(rows) * static_cast<size_t>(columns));
 	std::vector<std::vector<BlockId>> blockIds(rows, std::vector<BlockId>(columns, 0));
@@ -1663,6 +1671,17 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			models.push_back({ mesh, x * cellWidth, y * cellDepth, yaw, height,
 				readBool(instance, "collision", false), light, elevation, readBool(instance, "backdrop", false),
 				std::clamp(readDouble(instance, "swingDegrees", 0.0), -180.0, 180.0) });
+			models.back().swingsOneWay = readBool(instance, "swingsOneWay", false);
+			if (const auto door = instance.find("door"); door != instance.end() && !door->is_null()) {
+				const auto row = door->is_object() ? readInt(*door, "row", -1) : -1;
+				const auto column = door->is_object() ? readInt(*door, "column", -1) : -1;
+				if (row < 0 || row >= rows || column < 0 || column >= columns) {
+					result.errors.push_back("Model '" + name + "' belongs to a door outside the map.");
+					return result;
+				}
+				models.back().doorCell = std::pair{ row, column };
+			}
+			models.back().visibleDistance = std::max(0.0, readDouble(instance, "visibleCells", 0.0)) * cellDepth;
 			if (const auto crush = instance.find("crush"); crush != instance.end() && !crush->is_null()) {
 				auto& model = models.back();
 				const auto remains = crush->is_object() ? readString(*crush, "asset", {}) : std::string();
@@ -1726,7 +1745,9 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 					readFloat(*hover, "elevation", motion.elevation);
 					readFloat(*hover, "amplitude", motion.amplitude);
 					readFloat(*hover, "seconds", motion.seconds);
-					valid = valid && motion.elevation >= 0.0f && motion.amplitude >= 0.0f && motion.seconds > 0.0f;
+					readFloat(*hover, "turnSeconds", motion.turnSeconds);
+					valid = valid && motion.elevation >= 0.0f && motion.amplitude >= 0.0f && motion.seconds > 0.0f
+						&& motion.turnSeconds >= 0.0f;
 				}
 			}
 			const auto animations = valid ? node.find("animations") : node.end();
@@ -1836,6 +1857,20 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 		}
 	}
 	target.setDarkAreas(std::move(darkAreas));
+	WorldHaze haze;
+	if (const auto node = worldNode.find("haze"); node != worldNode.end() && !node->is_null()) {
+		const auto start = readDouble(*node, "startCells", 0.0), full = readDouble(*node, "fullCells", 0.0);
+		const auto strength = readDouble(*node, "strength", 1.0);
+		if (!node->is_object() || !(start >= 0.0) || !(full > start) || !(strength >= 0.0 && strength <= 1.0)
+			|| (node->contains("color") && !readColor(readString(*node, "color", {}), haze.color))) {
+			result.errors.push_back("haze needs fullCells beyond startCells, a strength from 0 to 1 and a color such as #A0B0C0.");
+			return result;
+		}
+		haze.start = static_cast<float>(start * cellWidth);
+		haze.full = static_cast<float>(full * cellWidth);
+		haze.strength = static_cast<float>(strength);
+	}
+	target.setHaze(haze);
 	target.setColumns(std::move(decorativeColumns));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {

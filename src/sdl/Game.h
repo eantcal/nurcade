@@ -20,6 +20,7 @@
 #include "PlayerLife.h"
 #include "SavedGame.h"
 #include "SceneAssets.h"
+#include "SdlHologramTools.h"
 #include "ViewTilt.h"
 
 #include <cstddef>
@@ -146,6 +147,7 @@ private:
     Arsenal m_arsenal;
     Lifts m_lifts;
     LoadedScene m_scene;
+    SdlHologramTools m_tools;
     Guide m_guide;
     Companion m_companion;
     std::optional<LandingIntro> m_intro;
@@ -156,6 +158,7 @@ private:
     bool m_missionStatus = false;
     bool m_goalLocked = false; // The player has been told.
     bool m_completed = false;
+    bool m_purged = false; // The enemies of the last level are falling.
     double m_missionSeconds = 0.0;
     SavePoints m_savePoints;
     GameCheckpoint m_checkpoint;

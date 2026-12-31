@@ -160,6 +160,9 @@ std::string missionProgress(const GameCompletionStats& stats)
 std::string lockedGoalMessage(const MissionPlan& plan, const GameCompletionStats& stats)
 {
     const auto remaining = stats.remainingNodes();
+    if (remaining <= 0 && !stats.neededRecording.empty()) {
+        return (plan.exitName.empty() ? "Exit" : plan.exitName) + " locked. " + stats.neededRecording;
+    }
     if (remaining <= 0) {
         return (plan.exitName.empty() ? "Exit" : plan.exitName) + " locked: we cannot leave without " + plan.captiveName;
     }

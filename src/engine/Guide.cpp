@@ -112,7 +112,11 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
         const auto* body = item.carrier && !scene.arsenal.armed() && scene.combat.offersWeapon(item)
             ? scene.sprites.get(item.spriteIndex) : nullptr;
         if (body) {
-            return Target{ { body->x, body->y }, "Take the weapon",
+            const WorldMap::Point2d place{ body->x, body->y };
+            if (m_body.unreachable == place) {
+                continue; // It lies where the player cannot go.
+            }
+            return Target{ place, "Take the weapon",
                 "Walk over the body to take the weapon.", true };
         }
     }
@@ -145,10 +149,12 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
 
     // In the coastal facility, green unlocks the lab, red the library, blue the vault.
     std::string destination = nodeLayer.empty() ? scene.mission.goal().layerId : nodeLayer;
+    const auto* wanted = nodeLayer.empty() ? scene.mission.nextRecording(scene.combat) : nullptr;
+    if (wanted) destination = wanted->layerId;
     std::string key;
     // With all nodes down, only the key of the goal itself still matters.
     const bool leaving = !scene.mission.plan().nodeSpriteSet.empty() && nodeLayer.empty()
-        && scene.kit.opens(scene.mission.goal().requiredKey);
+        && !wanted && scene.kit.opens(scene.mission.goal().requiredKey);
     for (const auto* color : { "green", "red", "blue" }) {
         if (leaving) {
             break;
@@ -159,6 +165,11 @@ std::optional<Guide::Target> Guide::target(const GuideScene& scene) const
             destination = found->second;
             break;
         }
+    }
+    if (wanted && key.empty() && destination == scene.layer) {
+        const auto& recording = *scene.mission.recording(wanted->id);
+        return Target{ { wanted->xCell * cell, wanted->yCell * scene.map.getCellDy() }, recording.objective,
+            recording.hint.empty() ? recording.objective + "." : recording.hint };
     }
     const auto& captive = scene.mission.captive();
     const bool captiveHeld = captive && !scene.combat.ledger.captiveFreed;
@@ -286,6 +297,22 @@ std::optional<GuideLift> Guide::findLift(const GuideScene& scene) const
     return std::nullopt;
 }
 
+std::optional<WorldMap::Point2d> Guide::stageFor(const GuideScene& scene, const Sprite& robot) const
+{
+    const auto player = scene.player.getPosition();
+    const auto heading = headingOf(scene.player);
+    const auto cell = static_cast<double>(scene.map.getCellDx());
+    for (const double turn : { 0.55, -0.55, 0.45, -0.45, 0.65, -0.65, 0.3, -0.3, 0.8, -0.8, 1.2, -1.2 }) {
+        for (const double away : { 1.25, 1.05, 0.85 }) {
+            const WorldMap::Point2d spot{ player.first + away * cell * std::cos(heading + turn), player.second + away * cell * std::sin(heading + turn) };
+            if (positionFree(scene, robot, spot) && !scene.map.blocksLineOfSight(player, spot)) {
+                return spot;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool Guide::positionFree(const GuideScene& scene, const Sprite& robot, WorldMap::Point2d p) const
 {
     const auto& lift = m_body.lift;
@@ -396,7 +423,17 @@ void Guide::update(const GuideScene& scene, double seconds)
     if (refreshRoute) {
         guide.cooldown = 0.05;
         guide.path.clear();
-        const auto goal = target(scene);
+        const bool reading = m_recording.active();
+        auto goal = target(scene);
+        if (reading) {
+            // It stands before the player and stays, so that the picture is in sight.
+            if (!guide.stage || distance(*guide.stage, player) > 2.2 * cell) guide.stage = stageFor(scene, *robot);
+            goal = Target{ guide.stage.value_or(player), "Listen to the recording", {}, guide.stage ? distance(here, *guide.stage) < 0.15 * cell
+                : distance(here, player) > 0.75 * cell && distance(here, player) < 1.9 * cell && !scene.map.blocksLineOfSight(player, here) };
+        }
+        else {
+            guide.stage.reset();
+        }
         if (!goal) {
             guide.label.clear();
             guide.route.clear();
@@ -407,19 +444,27 @@ void Guide::update(const GuideScene& scene, double seconds)
         const bool changed = goal->label != guide.label && !scene.listening;
         if (changed) {
             guide.label = goal->label;
-            say(goal->message);
+            if (!reading) say(goal->message);
+        }
+        else if (reading) {
+            guide.speechDelay = 2.0;
         }
         else {
             offerTip(scene);
         }
-        if (changed || distance(guide.lastPlayer, player) > 0.12 * cell) {
+        if (changed || distance(guide.lastPlayer, player) > 0.12 * cell || distance(guide.destination, goal->position) > 0.12 * cell) {
             guide.lastPlayer = player;
+            guide.destination = goal->position;
             guide.route = guideRoute(scene.map, player, goal->position);
+            if (guide.route.empty() && goal->waitForPickup) {
+                guide.unreachable = goal->position;
+                guide.cooldown = 0.0;
+            }
             guide.turn = guide.route.empty() ? std::nullopt : std::optional{ guide.route.front() };
         }
         // Lead by at most a few steps. Rejoin the player if they take a detour.
-        auto lead = player;
-        if (guide.turn && distance(here, player) < 2.5 * cell) {
+        auto lead = reading ? guide.stage.value_or(player) : player;
+        if (!(reading && guide.stage) && guide.turn && distance(here, player) < 2.5 * cell) {
             // Go past the next turn when the player can still see the guide there.
             auto from = player;
             auto left = 1.4 * cell;
@@ -451,7 +496,7 @@ void Guide::update(const GuideScene& scene, double seconds)
         const auto* lift = guide.lift ? &*guide.lift : nullptr;
         const bool approachingLift = lift && goal->position == lift->center
             && distance(player, lift->center) < 2.8 * cell;
-        if (!goal->waitForPickup && !approachingLift && distance(lead, goal->position) < 0.4 * cell) {
+        if (!reading && !goal->waitForPickup && !approachingLift && distance(lead, goal->position) < 0.4 * cell) {
             const auto heading = std::atan2(lead.second - player.second, lead.first - player.first);
             for (double offset : { std::numbers::pi / 2, -std::numbers::pi / 2, 0.0, std::numbers::pi }) {
                 const WorldMap::Point2d side{ goal->position.first + 0.42 * cell * std::cos(heading + offset),
@@ -672,9 +717,77 @@ void Guide::update(const GuideScene& scene, double seconds)
     robot->facingRadians += std::clamp(turn * std::min(1.0, 9.0 * seconds), -kTurnRate * seconds, kTurnRate * seconds);
 }
 
-// The map opens above the guide once a computer has unlocked it.
+void Guide::play(const Recording& recording, std::size_t driveSprite)
+{
+    m_recording.start(recording);
+    m_recordingWait = 0;
+    m_drive = { driveSprite };
+    m_body.cooldown = 0;
+    if (!recording.found.empty()) m_say(recording.found);
+}
+
+void Guide::stopPlaying() noexcept
+{
+    m_recording.stop();
+    m_drive = {};
+}
+
+bool Guide::insertDrive(const GuideScene& scene, double seconds)
+{
+    auto* drive = scene.sprites.get(m_drive.sprite);
+    if (!drive) return false;
+    const auto* robot = scene.sprites.get(m_body.index);
+    if (!robot || !robot->visible) {
+        drive->visible = false;
+        m_drive = {};
+        return false;
+    }
+    constexpr double flight = 1.3;
+    const auto cell = static_cast<double>(scene.map.getCellDx());
+    if (m_drive.seconds == 0) {
+        // From the hand of the player.
+        const auto heading = headingOf(scene.player);
+        const auto [x, y] = scene.player.getPosition();
+        m_drive.from = { x + 0.42 * cell * std::cos(heading), y + 0.42 * cell * std::sin(heading) };
+        m_drive.height = scene.map.groundHeightAt(x, y) + 0.42 * cell;
+        drive->visible = true;
+        drive->solidBody = false;
+        drive->followsGround = false;
+    }
+    m_drive.seconds += seconds;
+    // It waits in front of the player until the robot is near.
+    const auto far = std::hypot(robot->x - m_drive.from.first, robot->y - m_drive.from.second) > 2.2 * cell;
+    if (far && m_drive.seconds < 6.0 && m_drive.seconds > 0.35) m_drive.seconds = std::max(0.3, m_drive.seconds - seconds);
+    const auto t = std::clamp((m_drive.seconds - 0.35) / flight, 0.0, 1.0);
+    const auto ease = t * t * (3 - 2 * t);
+    const auto top = scene.map.groundHeightAt(robot->x, robot->y) + robot->verticalOffset + 0.55 * robot->scale;
+    drive->x = m_drive.from.first + ease * (robot->x - m_drive.from.first);
+    drive->y = m_drive.from.second + ease * (robot->y - m_drive.from.second);
+    drive->verticalOffset = m_drive.height + ease * (top - m_drive.height) + 0.10 * cell * std::sin(t * std::numbers::pi);
+    if (t < 1) return true;
+    drive->visible = false;
+    m_drive = {};
+    return false;
+}
+
+void Guide::advanceRecording(const GuideScene& scene, double seconds)
+{
+    if (!m_recording.active() || insertDrive(scene, seconds) || !scene.life.alive()) return;
+    // The words wait for the picture, but not forever.
+    const auto* robot = scene.sprites.get(m_body.index);
+    if (robot && scene.tools && scene.canProject && m_recording.showing() && m_projection.picture.opacity < 0.5 && m_recordingWait < 6.0) {
+        m_recordingWait += seconds;
+        return;
+    }
+    m_recordingWait = std::max(0.0, m_recordingWait - 0.25 * seconds);
+    if (const auto words = m_recording.advance(seconds); !words.empty()) say(words);
+}
+
+// The map opens above the guide once a computer has unlocked it. A recording takes its place.
 void Guide::updateProjection(const GuideScene& scene, double seconds)
 {
+    advanceRecording(scene, seconds);
+    const bool reading = m_recording.showing() && scene.tools && m_drive.sprite == kInvalidSpriteIndex;
     auto& projection = m_projection;
     auto& picture = projection.picture;
     const auto* robot = scene.sprites.get(m_body.index);
@@ -687,12 +800,12 @@ void Guide::updateProjection(const GuideScene& scene, double seconds)
     const WorldMap::Point2d here{ robot->x, robot->y };
     const auto dx = here.first - player.first, dy = here.second - player.second;
     const auto away = std::hypot(dx, dy) / cell;
-    const bool shows = projection.wanted && scene.canProject && scene.kit.mapUnlocked && robot->visible && scene.life.alive()
+    const bool shows = (reading || (projection.wanted && scene.kit.mapUnlocked)) && scene.canProject && robot->visible && scene.life.alive()
         && !scene.lifts.ride() && away > 0.25 && away < 3.5
         && !scene.map.blocksLineOfSight(player, here) && !nearbyThreat(scene, player);
     // A corner or a step aside does not make it flicker.
     projection.steadySeconds = std::clamp(projection.steadySeconds + (shows ? seconds : -seconds), 0.0, 0.5);
-    const bool opening = shows ? projection.steadySeconds > 0.2 : projection.wanted && projection.steadySeconds > 0;
+    const bool opening = shows ? projection.steadySeconds > 0.2 : (reading || projection.wanted) && projection.steadySeconds > 0;
     picture.opacity = std::clamp(picture.opacity + (opening ? 3.0 : -5.0) * seconds, 0.0, 1.0);
     if (picture.opacity <= 0) {
         picture.image = nullptr;
@@ -703,7 +816,9 @@ void Guide::updateProjection(const GuideScene& scene, double seconds)
     const auto heading = headingOf(scene.player);
     const WorldMap::Point2d right{ -std::sin(heading), std::cos(heading) };
     // Smaller when it is close. It opens upward from the lens.
-    const auto width = std::clamp(0.4 * away, 0.2, 0.5) * cell * (0.3 + 0.7 * picture.opacity);
+    // Words need more room than a map.
+    const auto width = (reading ? std::clamp(0.62 * away, 0.4, 0.95) : std::clamp(0.4 * away, 0.2, 0.5)) * cell
+        * (0.3 + 0.7 * picture.opacity);
     // Beside a wall, the picture moves toward the middle of the room.
     const auto fits = [&](double shift) {
         for (const double edge : { -0.5, 0.5 }) {
@@ -723,8 +838,13 @@ void Guide::updateProjection(const GuideScene& scene, double seconds)
     picture.x = here.first + projection.shift * cell * right.first;
     picture.y = here.second + projection.shift * cell * right.second;
     picture.width = width;
-    picture.height = width * kHologramHeight / kHologramWidth;
+    picture.height = reading ? width * kRecordingHeight / kRecordingWidth : width * kHologramHeight / kHologramWidth;
     picture.bottom = scene.map.groundHeightAt(here.first, here.second) + robot->verticalOffset + 0.8 * robot->scale;
+    if (reading) {
+        // All of the page is in sight, also when the robot floats above a table.
+        const auto eye = scene.map.groundHeightAt(player.first, player.second) + scene.map.getCellDy() * scene.player.getCenterProj();
+        picture.bottom = std::min(picture.bottom, eye + 0.42 * away * cell - picture.height);
+    }
 
     const auto angle = std::remainder(std::atan2(dy, dx) - heading, 2 * std::numbers::pi);
     projection.lookedAway = std::abs(angle) < 0.5 ? 0 : projection.lookedAway + seconds;
@@ -733,7 +853,8 @@ void Guide::updateProjection(const GuideScene& scene, double seconds)
     projection.repaint -= seconds;
     if (projection.repaint <= 0) {
         projection.repaint = 1.0 / 20;
-        paintMapHologram(projection.image, { scene.map, scene.player, scene.sprites, scene.combat, scene.kit, scene.lifts, scene.layer }, m_body.route, projection.clock);
+        if (reading) m_recording.paint(projection.image, *scene.tools);
+        else paintMapHologram(projection.image, { scene.map, scene.player, scene.sprites, scene.combat, scene.kit, scene.lifts, scene.layer }, m_body.route, projection.clock);
     }
     picture.image = &projection.image;
 }

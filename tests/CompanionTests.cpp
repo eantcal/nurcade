@@ -211,6 +211,7 @@ TEST(VoiceTests, EverySpeakerSoundsDifferent)
     EXPECT_LT(player.pitch, doctor.pitch);
     EXPECT_LT(doctor.pitch, guide.pitch);
     EXPECT_EQ(voiceFromName("doctor"), Voice::Doctor);
+    EXPECT_EQ(voiceFromName("captive_man"), Voice::CaptiveMan);
     EXPECT_TRUE(pilot.machine);
     EXPECT_FALSE(guide.machine || player.machine || captive.machine);
     EXPECT_EQ(voiceFromName("pilot"), Voice::Pilot);

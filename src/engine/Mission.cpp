@@ -101,6 +101,7 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world, Di
         if (const auto captive = mission->find("captive"); captive != mission->end() && captive->is_object()) {
             m_plan.captiveName = readJsonString(*captive, "name", m_plan.captiveName);
             m_plan.captiveThanks = readJsonString(*captive, "thanks", m_plan.captiveThanks);
+            m_plan.captiveVoice = voiceFromName(readJsonString(*captive, "voice", "")).value_or(Voice::Captive);
         }
         if (const auto remarks = mission->find("remarks"); remarks != mission->end() && remarks->is_array()) {
             for (const auto& remark : *remarks) {
@@ -110,6 +111,11 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world, Di
                         readJsonString(remark, "text", {}) });
                 }
             }
+        }
+        if (const auto purge = mission->find("purge"); purge != mission->end() && purge->is_object()) {
+            m_plan.purge = true;
+            m_plan.purgeMessage = readJsonString(*purge, "message", {});
+            m_plan.purgeSound = readJsonString(*purge, "sound", {});
         }
         m_plan.restartOnDeath = readJsonBool(*mission, "restartOnDeath", false);
         m_plan.losesWeapons = readJsonBool(*mission, "losesWeapons", false);
@@ -121,6 +127,8 @@ void Mission::load(const std::string& worldPath, const nlohmann::json& world, Di
             }
         }
     }
+
+    m_recordings = readRecordings(world);
 
     const auto layers = world.find("layers");
     if (layers == world.end() || !layers->is_array() || layers->empty()) {
@@ -190,6 +198,12 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
             return added;
         };
 
+        if (const auto id = readJsonString(entry, "recording", {}); scope.items && !id.empty()) {
+            if (const auto* heard = recording(id); heard && heard->needed()) {
+                m_neededRecordings.push_back({ id, key, layerId, instance.xCell, instance.yCell });
+            }
+        }
+
         RuntimeSpriteInfo info;
         info.name = instance.name;
         info.spriteSet = instance.spriteSet;
@@ -225,6 +239,26 @@ void Mission::addSprites(const std::string& worldPath, const std::string& layerI
     }
 }
 
+const Recording* Mission::recording(const std::string& id) const
+{
+    const auto found = m_recordings.find(id);
+    return found != m_recordings.end() ? &found->second : nullptr;
+}
+
+const Mission::RecordingPlace* Mission::nextRecording(const Combat& combat) const
+{
+    const auto next = std::find_if(m_neededRecordings.begin(), m_neededRecordings.end(),
+        [&combat](const RecordingPlace& place) { return !itemCollected(combat, place.persistenceKey); });
+    return next != m_neededRecordings.end() ? &*next : nullptr;
+}
+
+bool Mission::nodesKnown(const Combat& combat) const
+{
+    return std::none_of(m_neededRecordings.begin(), m_neededRecordings.end(), [&](const RecordingPlace& place) {
+        return recording(place.id)->revealsNodes && !itemCollected(combat, place.persistenceKey);
+    });
+}
+
 GameCompletionStats Mission::stats(const Combat& combat) const
 {
     if (m_enemies.empty() && m_keys.empty() && m_items.empty() && m_props.empty()) {
@@ -247,14 +281,15 @@ GameCompletionStats Mission::stats(const Combat& combat) const
         .acquiredItems = count(m_items, itemCollected),
         .totalDestructibleProps = static_cast<int>(m_props.size()),
         .destroyedProps = count(m_props, propDestroyed),
-        .totalNodes = static_cast<int>(m_nodes.size()),
-        .destroyedNodes = static_cast<int>(m_nodes.size()) - remainingNodes(combat),
+        .totalNodes = nodesKnown(combat) ? static_cast<int>(m_nodes.size()) : 0,
+        .destroyedNodes = nodesKnown(combat) ? static_cast<int>(m_nodes.size()) - remainingNodes(combat) : 0,
         .totalSectors = static_cast<int>(m_layers.size()),
         .exploredSectors = count(m_layers, [](const Combat& visited, const std::string& layer) {
             return visited.ledger.visitedLayers.contains(layer);
         }),
         .totalCaptives = m_captive ? 1 : 0,
-        .freedCaptives = m_captive && combat.ledger.captiveFreed ? 1 : 0
+        .freedCaptives = m_captive && combat.ledger.captiveFreed ? 1 : 0,
+        .neededRecording = nextRecording(combat) ? recording(nextRecording(combat)->id)->objective : std::string()
     };
 }
 
@@ -267,6 +302,9 @@ int Mission::remainingNodes(const Combat& combat) const
 std::string Mission::nodeLayer(const std::string& currentLayer, const Combat& combat) const
 {
     std::string layer;
+    if (!nodesKnown(combat)) {
+        return layer;
+    }
     for (const auto& node : m_nodes) {
         if (propDestroyed(combat, node.persistenceKey)) {
             continue;
@@ -296,8 +334,11 @@ std::string Mission::objective(const PlayerKit& kit, const Lifts& lifts, const C
     if (!m_goal.configured) {
         return {};
     }
-    if (const auto remaining = remainingNodes(combat); remaining > 0) {
+    if (const auto remaining = remainingNodes(combat); remaining > 0 && nodesKnown(combat)) {
         return "Alien nodes left: " + std::to_string(remaining);
+    }
+    if (const auto* next = nextRecording(combat)) {
+        return recording(next->id)->objective;
     }
     if (m_captive && !combat.ledger.captiveFreed) {
         for (const auto& [key, layer] : m_keyLayers) {

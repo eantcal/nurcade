@@ -4,6 +4,8 @@
 #pragma once
 
 #include "Combat.h"
+#include "Recording.h"
+#include "Voice.h"
 
 #include <nlohmann/json.hpp>
 
@@ -39,6 +41,7 @@ struct MissionPlan {
     // The person to rescue, named by a sprite "mission_captive". The goal opens once they are free.
     std::string captiveName = "the captive";
     std::string captiveThanks = "Thank you. I will stay close to you.";
+    Voice captiveVoice = Voice::Captive;
     // What the guide says once, when the player gets near a place and can see it.
     struct Remark {
         std::string layerId;
@@ -48,6 +51,9 @@ struct MissionPlan {
         std::string text;
     };
     std::vector<Remark> remarks;
+    bool purge = false; // The goal kills every enemy of its level before the mission ends.
+    std::string purgeMessage;
+    std::string purgeSound; // Relative to the world.
     bool restartOnDeath = false; // Any number of attempts, from the entrance or the latest passage. No recovery stations.
     bool losesWeapons = false; // Those of the previous world stay behind.
 };
@@ -79,9 +85,10 @@ struct GameCompletionStats {
     int exploredSectors = 0;
     int totalCaptives = 0;
     int freedCaptives = 0;
+    std::string neededRecording; // What the player still has to find, as an objective. Empty when there is nothing.
 
     int remainingNodes() const noexcept { return totalNodes - destroyedNodes; }
-    bool goalOpen() const noexcept { return remainingNodes() <= 0 && freedCaptives >= totalCaptives; }
+    bool goalOpen() const noexcept { return remainingNodes() <= 0 && freedCaptives >= totalCaptives && neededRecording.empty(); }
 };
 
 // What a world asks of the player, on all of its levels.
@@ -92,6 +99,18 @@ public:
     const GameGoal& goal() const noexcept { return m_goal; }
     const MissionPlan& plan() const noexcept { return m_plan; }
     const std::optional<Captive>& captive() const noexcept { return m_captive; }
+
+    const Recording* recording(const std::string& id) const; // Null when the world has none of that name.
+    // The first recording that the mission needs and nobody has heard. Null once there is none.
+    struct RecordingPlace {
+        std::string id;
+        std::string persistenceKey;
+        std::string layerId;
+        double xCell = 0.0;
+        double yCell = 0.0;
+    };
+    const RecordingPlace* nextRecording(const Combat& combat) const;
+    bool nodesKnown(const Combat& combat) const; // Some recording may have to tell about them first.
     bool hasStatus() const noexcept { return m_captive || !m_plan.nodeSpriteSet.empty(); } // For drawMissionStatus().
     const std::map<std::string, std::string>& keyLayers() const noexcept { return m_keyLayers; } // By key.
 
@@ -136,5 +155,7 @@ private:
     std::vector<std::string> m_items;
     std::vector<std::string> m_props;
     std::vector<Node> m_nodes;
+    Recordings m_recordings;
+    std::vector<RecordingPlace> m_neededRecordings;
     std::vector<std::string> m_layers;
 };

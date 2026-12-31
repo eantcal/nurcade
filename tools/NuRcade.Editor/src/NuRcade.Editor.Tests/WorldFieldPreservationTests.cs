@@ -38,6 +38,7 @@ public sealed class WorldFieldPreservationTests
           "spriteModels": { "robot": { "asset": "Robot", "scale": 0.5, "growSeconds": 1.5 } },
           "models": [ { "asset": "Robot", "xCell": 0.5, "yCell": 0.5, "yawDegrees": 15, "scaleCells": 0.8,
                         "elevationCells": 0.1, "collision": true, "backdrop": true, "swingDegrees": 88,
+                        "swingsOneWay": true, "door": { "row": 0, "column": 0 }, "visibleCells": 12, "crush": { "asset": "Robot" },
                         "light": { "enabled": true, "color": "#FFDDA6", "rangeCells": 2.4, "intensity": 0.95, "heightFraction": 0.8 } } ],
           "blocks": {
             "00": { "name": "Empty",
@@ -46,6 +47,9 @@ public sealed class WorldFieldPreservationTests
                     "walls": [ { "kind": "solid", "texture": "04", "bottom": 0, "top": 640,
                                  "footprint": { "minX": 0, "minZ": 0.4, "maxX": 1, "maxZ": 0.6 } } ] }
           },
+          "haze": { "color": "#8090A0", "startCells": 2, "fullCells": 30, "strength": 0.5 },
+          "raisedFloors": true,
+          "recordings": { "plan": { "title": "PLAN", "readable": 0.4, "pages": [ { "heading": "ONE", "text": "First." } ] } },
           "darkAreas": [ { "xCell": 0.1, "yCell": 0.2, "columns": 0.5, "rows": 0.6, "light": 0.05 } ],
           "cells": [["00"]]
         }

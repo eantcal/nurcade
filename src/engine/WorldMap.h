@@ -103,6 +103,14 @@ struct DarkArea {
 	float light; // Share of the brightness that remains.
 };
 
+// Air that hides what is far away. The distances are in world units. Only in the OpenGL renderer.
+struct WorldHaze {
+	std::array<float, 3> color{ 0.7f, 0.75f, 0.8f }; // In daylight.
+	float start = 0.0f;
+	float full = 0.0f; // Where hardly anything can be seen. Zero without haze.
+	float strength = 1.0f; // The share of the picture that it covers there.
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
@@ -135,8 +143,11 @@ struct WorldModel {
 	// The leaf of a hinged door turns around its origin, by this angle, with the door of its cell.
 	// The angle is for a push from the south or the east. From the other side the leaf turns the other way.
 	double swingDegrees = 0.0;
+	bool swingsOneWay = false; // Always turns by the angle, whoever pushes. For a heavy door that cannot open the other way.
+	std::optional<std::pair<int, int>> doorCell; // Row and column of its door, when the hinge is outside that cell.
 	// Something light, like a carton. It gives way under whoever walks over it and leaves this in its place.
 	std::shared_ptr<const WorldModelMesh> crushed;
+	double visibleDistance = 0.0; // A small detail that is not drawn farther away. Zero for everything else. In world units.
 	std::string crushSound; // Relative to the world. May be empty.
 };
 
@@ -336,6 +347,8 @@ public:
 	static constexpr std::size_t kMaxDarkAreas = 8;
 	void setDarkAreas(std::vector<DarkArea> areas) { m_darkAreas = std::move(areas); } // Only in the OpenGL renderer.
 	const std::vector<DarkArea>& darkAreas() const noexcept { return m_darkAreas; }
+	void setHaze(const WorldHaze& haze) noexcept { m_haze = haze; }
+	const WorldHaze& haze() const noexcept { return m_haze; }
 
 	// The water at a point where someone stands in it, not on something above it.
 	const nu::rcade::Liquid* liquidAt(double x, double y) const noexcept;
@@ -383,6 +396,8 @@ public:
 	bool blocksShot(Point2d from, Point2d to, double height) const noexcept;
 	// Between two heights. On a level with raised floors the shot can pass over a wall, or hit the ground of a terrace.
 	bool blocksShot(Point2d from, Point2d to, double fromHeight, double toHeight) const noexcept;
+	// Only the walls, the columns and the ground, without the boxes around the objects.
+	bool structureBlocksShot(Point2d from, Point2d to, double fromHeight, double toHeight) const noexcept;
 
 	// Broken panes are open to shots and to the eye, but nobody walks through them.
 	struct Pane {
@@ -408,6 +423,7 @@ public:
 
 	// How far a leaf is turned now, in degrees.
 	double leafAngle(const WorldModel& leaf) const noexcept;
+	std::pair<int, int> doorCellOf(const WorldModel& leaf) const noexcept; // Row and column.
 
 	void setDoorKeyring(const std::vector<std::string>& keys)
 	{
@@ -638,13 +654,14 @@ private:
 		double top; // Above the floor.
 		double bottom; // Of the object, from the bottom of the level.
 		double height;
+		double reach; // From its place to the farthest corner.
 	};
 
 	struct ModelWalkwayPlacement {
 		std::shared_ptr<const WorldModelMesh> mesh;
 		Point2d origin;
 		double cosine, sine;
-		double scale, baseHeight;
+		double scale, baseHeight, topHeight;
 
 		Point2d toLocal(Point2d world) const noexcept;
 	};
@@ -705,6 +722,7 @@ private:
 	bool m_panorama360 = false;
 	MapCell::TextureKey m_solarSkyMask = 0;
 	std::vector<DarkArea> m_darkAreas;
+	WorldHaze m_haze;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;
