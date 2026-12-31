@@ -4,6 +4,7 @@
 #include "TitleScreen.h"
 
 #include "GameInfo.h"
+#include "LogoPicture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +13,21 @@ namespace {
 
 constexpr int kItemHeight = 38;
 constexpr int kMenuWidth = 420;
+constexpr int kBands = 48; // Of the background without a picture.
 constexpr auto kPlain = hudRgb(206, 212, 220);
 constexpr auto kChosen = hudRgb(255, 196, 92);
 constexpr auto kHint = hudRgb(168, 178, 190);
+
+constexpr HudColor bandColor(int band)
+{
+    return hudRgb(10 + band / 2, 14 + band / 4, 22 + band / 6);
+}
+
+// The hint and the error have their lines below the menu.
+int menuBottom(const HudRect& area)
+{
+    return area.bottom - std::max(24, area.height() / 14) - 60;
+}
 
 // The pictures behind may be bright.
 void shadowed(HudCanvas& canvas, int x, int y, const std::string& text, HudColor color, HudFont font)
@@ -25,12 +38,15 @@ void shadowed(HudCanvas& canvas, int x, int y, const std::string& text, HudColor
 
 } // namespace
 
-void TitleScreen::open(const GameInfo& game, std::shared_ptr<Texture> background, std::string savedGame)
+void TitleScreen::open(const GameInfo& game, std::shared_ptr<Texture> background, std::string savedGame,
+    std::shared_ptr<Texture> logo)
 {
     m_open = true;
     m_title = game.title;
     m_subtitle = game.subtitle;
     m_background = std::move(background);
+    m_logo = std::move(logo);
+    m_logoArea = {};
     m_saved = std::move(savedGame);
     m_error.clear();
     show(Page::Main);
@@ -125,11 +141,9 @@ TitleScreen::Action TitleScreen::click(HudPoint point)
 void TitleScreen::drawBackground(HudCanvas& canvas, const HudRect& area) const
 {
     if (!m_background || m_background->empty()) {
-        constexpr int bands = 48;
-        for (int band = 0; band < bands; ++band) {
-            canvas.fill({ area.left, area.top + area.height() * band / bands,
-                area.right, area.top + area.height() * (band + 1) / bands },
-                hudRgb(10 + band / 2, 14 + band / 4, 22 + band / 6));
+        for (int band = 0; band < kBands; ++band) {
+            canvas.fill({ area.left, area.top + area.height() * band / kBands,
+                area.right, area.top + area.height() * (band + 1) / kBands }, bandColor(band));
         }
         return;
     }
@@ -144,6 +158,31 @@ void TitleScreen::drawBackground(HudCanvas& canvas, const HudRect& area) const
     canvas.endClip();
 }
 
+void TitleScreen::drawLogo(HudCanvas& canvas, const HudRect& area, int left)
+{
+    // It stays where it is on every page, so it leaves room for the longest menu.
+    const auto longest = kItemHeight * static_cast<int>(std::size(kDifficulties) + 1);
+    const auto top = area.top + area.height() / 16;
+    const auto bottom = menuBottom(area) - longest - 60;
+    const auto place = fitted(*m_logo, { left, top, left + area.width() / 2, bottom });
+    if (place.width() <= 0 || place.height() <= 0) {
+        return;
+    }
+    if (place.left != m_logoArea.left || place.top != m_logoArea.top || place.right != m_logoArea.right || place.bottom != m_logoArea.bottom) {
+        m_logoArea = place;
+        m_logoPicture = logoPicture(*m_logo, place.width(), place.height(), [&](int row) {
+            // The band that covers this row, as they are drawn.
+            const auto y = place.top - area.top + row;
+            auto band = y * kBands / area.height();
+            while (band + 1 < kBands && area.height() * (band + 1) / kBands <= y) {
+                ++band;
+            }
+            return bandColor(band);
+        });
+    }
+    canvas.picture(m_logoPicture, place);
+}
+
 void TitleScreen::draw(HudCanvas& canvas, const HudRect& area, const Options& options)
 {
     m_places.clear();
@@ -155,9 +194,11 @@ void TitleScreen::draw(HudCanvas& canvas, const HudRect& area, const Options& op
     const auto items = this->items(options);
     const auto left = area.left + std::max(24, area.width() / 16);
     const auto right = std::min(area.right - 16, left + kMenuWidth);
-    // The hint and the error have their lines below the menu.
-    auto y = area.bottom - std::max(24, area.height() / 14) - 60 - kItemHeight * static_cast<int>(items.size());
-    if (!m_background) {
+    auto y = menuBottom(area) - kItemHeight * static_cast<int>(items.size());
+    if (!m_background && m_logo && !m_logo->empty()) {
+        drawLogo(canvas, area, left);
+    }
+    else if (!m_background) {
         shadowed(canvas, left, area.top + area.height() / 8, m_title, hudRgb(240, 244, 249), HudFont::Title);
     }
     const std::string heading = m_page == Page::Main ? m_subtitle : m_page == Page::Options ? "Options" : "Choose the difficulty";

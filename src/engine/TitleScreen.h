@@ -28,7 +28,8 @@ public:
 
     bool isOpen() const noexcept { return m_open; }
     // The label of the saved game is empty when there is none.
-    void open(const GameInfo& game, std::shared_ptr<Texture> background, std::string savedGame);
+    void open(const GameInfo& game, std::shared_ptr<Texture> background, std::string savedGame,
+        std::shared_ptr<Texture> logo = nullptr);
     void close() noexcept { m_open = false; }
     void failed(std::string reason) { m_error = std::move(reason); }
 
@@ -52,6 +53,7 @@ private:
 
     std::vector<Item> items(const Options& options) const;
     void show(Page page);
+    void drawLogo(HudCanvas& canvas, const HudRect& area, int left);
     void drawBackground(HudCanvas& canvas, const HudRect& area) const;
 
     bool m_open = false;
@@ -63,5 +65,8 @@ private:
     std::string m_saved;
     std::string m_error;
     std::shared_ptr<Texture> m_background;
+    std::shared_ptr<Texture> m_logo;
+    Texture m_logoPicture; // In the size of the last picture.
+    HudRect m_logoArea;
     std::vector<HudRect> m_places; // Of the items in the last picture.
 };

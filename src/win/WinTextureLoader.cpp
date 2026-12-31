@@ -142,15 +142,12 @@ std::shared_ptr<Texture> loadTextureFromBitmap(HDC hdc,
     return texture;
 }
 
-std::shared_ptr<Texture> loadTextureFromFile(
-    const std::string& path,
-    int width,
-    int height)
-{
-    if (path.empty()) {
-        return {};
-    }
+namespace {
 
+// The decoder comes from a file or from memory.
+template <typename Open>
+std::shared_ptr<Texture> decoded(const Open& open, int width, int height, bool hasAlpha)
+{
     ComInitializer com;
     if (FAILED(com.result) && com.result != RPC_E_CHANGED_MODE) {
         return {};
@@ -167,13 +164,7 @@ std::shared_ptr<Texture> loadTextureFromFile(
     }
 
     ComPtr<IWICBitmapDecoder> decoder;
-    const auto widePath = widen(path);
-    hr = factory->CreateDecoderFromFilename(
-        widePath.c_str(),
-        nullptr,
-        GENERIC_READ,
-        WICDecodeMetadataCacheOnDemand, // Unused metadata must not reject a readable image.
-        &decoder.ptr);
+    hr = open(*factory.ptr, &decoder.ptr);
     if (FAILED(hr) || !decoder) {
         return {};
     }
@@ -239,7 +230,7 @@ std::shared_ptr<Texture> loadTextureFromFile(
     auto texture = std::make_shared<Texture>(
         static_cast<uint32_t>(targetWidth),
         static_cast<uint32_t>(targetHeight));
-    texture->setHasAlpha(lowerExtension(path) == ".png");
+    texture->setHasAlpha(hasAlpha);
 
     const auto stride = static_cast<UINT>(targetWidth * sizeof(Texture::Pixel));
     const auto bufferSize = stride * targetHeight;
@@ -253,4 +244,35 @@ std::shared_ptr<Texture> loadTextureFromFile(
     }
 
     return texture;
+}
+
+} // namespace
+
+std::shared_ptr<Texture> loadTextureFromFile(
+    const std::string& path,
+    int width,
+    int height)
+{
+    if (path.empty()) {
+        return {};
+    }
+
+    const auto widePath = widen(path);
+    return decoded([&](IWICImagingFactory& factory, IWICBitmapDecoder** decoder) {
+        // Unused metadata must not reject a readable image.
+        return factory.CreateDecoderFromFilename(widePath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder);
+    }, width, height, lowerExtension(path) == ".png");
+}
+
+std::shared_ptr<Texture> loadTextureFromMemory(const void* data, std::size_t size)
+{
+    const ComInitializer com; // Until the stream is gone.
+    ComPtr<IWICStream> stream; // It must last as long as the decoder.
+    return decoded([&](IWICImagingFactory& factory, IWICBitmapDecoder** decoder) {
+        auto result = factory.CreateStream(&stream.ptr);
+        if (SUCCEEDED(result)) {
+            result = stream->InitializeFromMemory(static_cast<BYTE*>(const_cast<void*>(data)), static_cast<DWORD>(size));
+        }
+        return SUCCEEDED(result) ? factory.CreateDecoderFromStream(stream.ptr, nullptr, WICDecodeMetadataCacheOnDemand, decoder) : result;
+    }, 0, 0, true);
 }

@@ -77,7 +77,8 @@ GameInfo readGameInfo(const std::filesystem::path& file)
         .subtitle = readJsonString(document, "subtitle", {}),
         .saves = readJsonString(document, "saves", {}),
         .firstWorld = path("firstWorld"),
-        .background = path("background")
+        .background = path("background"),
+        .logo = path("logo")
     };
     if (game.title.empty()) {
         fail("\"title\" is missing.");

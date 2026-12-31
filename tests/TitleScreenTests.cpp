@@ -1,4 +1,5 @@
 #include "GameInfo.h"
+#include "LogoPicture.h"
 #include "TitleScreen.h"
 
 #include <gtest/gtest.h>
@@ -33,7 +34,7 @@ public:
     {
         texts.push_back({ { area.left, area.top }, text });
     }
-    void picture(const Texture&, const HudRect&) override {}
+    void picture(const Texture&, const HudRect& area) override { pictures.push_back(area); }
     void icon(const Texture&, const HudRect&, HudColor) override {}
     void beginClip(const HudRect&) override {}
     void endClip() override {}
@@ -45,6 +46,7 @@ public:
     }
 
     std::vector<Text> texts;
+    std::vector<HudRect> pictures;
 };
 
 struct TitleScreenTests : ::testing::Test {
@@ -97,6 +99,38 @@ TEST_F(TitleScreenTests, StartsANewGameWithTheChosenDifficulty)
     EXPECT_TRUE(title.isOpen()) << "The player program closes it when the game has loaded.";
 }
 
+TEST_F(TitleScreenTests, ALogoTakesThePlaceOfTheTitle)
+{
+    title.open(info, nullptr, {}, std::make_shared<Texture>(400, 160));
+    auto canvas = draw();
+    EXPECT_FALSE(canvas.find("A game"));
+    ASSERT_EQ(canvas.pictures.size(), 1u);
+    const auto place = canvas.pictures.front();
+    EXPECT_NEAR(static_cast<double>(place.width()) / place.height(), 2.5, .02) << "Its own proportions.";
+    EXPECT_LT(place.bottom, canvas.find("Its story")->at.y);
+    title.press(Key::Enter); // The longest page.
+    canvas = draw();
+    EXPECT_EQ(canvas.pictures.front().right, place.right) << "It does not move.";
+    EXPECT_LT(place.bottom, canvas.find("Choose the difficulty")->at.y);
+}
+
+TEST(LogoPictureTests, ClearPixelsLeaveNoColorBehind)
+{
+    Texture image(4, 2);
+    image.setHasAlpha(true);
+    for (std::uint32_t y = 0; y < 2; ++y) {
+        for (std::uint32_t x = 0; x < 4; ++x) {
+            image.setPixel(x, y, x < 2 ? 0x00ff0000u : 0xff204060u); // Clear red, then solid blue.
+        }
+    }
+    const auto small = logoPicture(image, 2, 1, [](int) { return hudRgb(1, 2, 3); });
+    EXPECT_EQ(small.getPixel(0, 0), 0xff010203u);
+    EXPECT_EQ(small.getPixel(1, 0), 0xff204060u);
+    const auto large = logoPicture(image, 8, 4, [](int row) { return hudRgb(row, 0, 0); });
+    EXPECT_EQ(large.getPixel(0, 3), 0xff030000u);
+    EXPECT_EQ(large.getPixel(7, 3), 0xff204060u);
+}
+
 TEST_F(TitleScreenTests, OffersTheSavedGameFirst)
 {
     title.open(info, nullptr, "Roof, today");
@@ -131,7 +165,8 @@ TEST_F(GameInfoTests, FindsTheFilesNextToIt)
 {
     std::ofstream(directory / "worlds" / "one.world.json") << "{}";
     const auto game = read(R"({ "title": "A game", "subtitle": "Its story", "saves": "AGame",
-        "firstWorld": "worlds/one.world.json", "background": "title.png" })");
+        "firstWorld": "worlds/one.world.json", "background": "title.png", "logo": "logo.png" })");
+    EXPECT_EQ(game.logo.filename(), "logo.png");
     EXPECT_EQ(game.title, "A game");
     EXPECT_EQ(game.saves, "AGame");
     EXPECT_TRUE(std::filesystem::equivalent(game.firstWorld, directory / "worlds" / "one.world.json"));

@@ -9,7 +9,11 @@
 
 #include "TextureLoader.h"
 
+#include <cstddef>
 #include <windows.h>
+
+// A PNG file in memory, in its own size.
+std::shared_ptr<Texture> loadTextureFromMemory(const void* data, std::size_t size);
 
 std::shared_ptr<Texture> loadTextureFromBitmap(HDC hdc,
     HBITMAP hBitmap,

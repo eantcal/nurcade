@@ -5,6 +5,7 @@
 
 #include "Language.h"
 #include "GdiHudCanvas.h"
+#include "LogoPicture.h"
 #include "WideText.h"
 
 #include <algorithm>
@@ -55,9 +56,9 @@ void centeredText(HDC dc, int width, int top, int height, int weight, COLORREF c
 
 } // namespace
 
-LoadingScreen::LoadingScreen(HWND window, HICON icon, std::string title)
+LoadingScreen::LoadingScreen(HWND window, std::shared_ptr<Texture> logo, std::string title)
     : m_window(window)
-    , m_icon(icon)
+    , m_logo(std::move(logo))
     , m_title(std::move(title))
 {
     present(0.0, 0.0);
@@ -106,7 +107,7 @@ void LoadingScreen::present(double fraction, double seconds)
     if (const auto memory = CreateCompatibleDC(dc)) {
         if (const GdiObject<HBITMAP> bitmap(CreateCompatibleBitmap(dc, client.right, client.bottom)); bitmap) {
             const auto previous = SelectObject(memory, bitmap.get());
-            draw(memory, client.right, client.bottom, m_icon, m_title, fraction, stage, seconds);
+            draw(memory, client.right, client.bottom, fraction, stage, seconds);
             BitBlt(dc, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
             SelectObject(memory, previous);
         }
@@ -115,22 +116,39 @@ void LoadingScreen::present(double fraction, double seconds)
     ReleaseDC(m_window, dc);
 }
 
-void LoadingScreen::draw(HDC dc, int width, int height, HICON icon, const std::string& title,
-    double fraction, const std::string& stage, double seconds)
+void LoadingScreen::draw(HDC dc, int width, int height, double fraction, const std::string& stage, double seconds)
 {
     constexpr int bands = 64;
+    const auto bandColor = [](int band) { return mix(kTop, kBottom, static_cast<double>(band) / (bands - 1)); };
     for (int band = 0; band < bands; ++band) {
         fill(dc, { 0, height * band / bands, width, height * (band + 1) / bands },
-            mix(kTop, kBottom, static_cast<double>(band) / (bands - 1)));
+            bandColor(band));
     }
 
     const auto unit = (std::max)(1, (std::min)(width, height) / 40);
     const auto middle = height / 2;
-    if (icon) {
-        const auto size = unit * 10;
-        DrawIconEx(dc, (width - size) / 2, middle - unit * 16, icon, size, size, 0, nullptr, DI_NORMAL);
+    const bool hasLogo = m_logo && !m_logo->empty();
+    const bool wide = hasLogo && m_logo->width() * 2 > m_logo->height() * 3;
+    if (hasLogo) {
+        auto place = fitted(*m_logo, wide ? HudRect{ 0, 0, (std::min)(width * 9 / 10, unit * 34), unit * 15 } : HudRect{ 0, 0, unit * 10, unit * 10 });
+        const auto left = (width - place.width()) / 2, top = middle + (wide ? unit / 2 - place.height() : -unit * 16);
+        place = { left, top, left + place.width(), top + place.height() };
+        if (place.left != m_logoArea.left || place.top != m_logoArea.top || place.right != m_logoArea.right || place.bottom != m_logoArea.bottom) {
+            m_logoArea = place;
+            m_logoPicture = logoPicture(*m_logo, place.width(), place.height(), [&](int row) {
+                int band = std::clamp((top + row) * bands / height, 0, bands - 1);
+                while (band + 1 < bands && height * (band + 1) / bands <= top + row) {
+                    ++band;
+                }
+                const auto color = bandColor(band);
+                return hudRgb(GetRValue(color), GetGValue(color), GetBValue(color));
+            });
+        }
+        GdiHudCanvas(dc).picture(m_logoPicture, place);
     }
-    centeredText(dc, width, middle - unit * 5, unit * 4, FW_BOLD, RGB(240, 246, 250), title);
+    if (!wide) {
+        centeredText(dc, width, middle - unit * 5, unit * 4, FW_BOLD, RGB(240, 246, 250), m_title);
+    }
 
     const auto barWidth = (std::min)(width * 3 / 4, unit * 28);
     const auto thickness = (std::max)(3, unit / 3);

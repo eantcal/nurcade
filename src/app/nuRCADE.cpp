@@ -530,13 +530,11 @@ namespace {
 	std::unique_ptr<LoadingScreen> g_loadingScreen;
 
 	// The icons of the window are too small for a whole screen.
-	HICON loadingLogo()
+	std::shared_ptr<Texture> loadingLogo()
 	{
-		constexpr int size = 512;
 		const auto resource = FindResource(nullptr, MAKEINTRESOURCE(IDR_LOADING_LOGO), RT_RCDATA);
 		const auto data = resource ? LoadResource(nullptr, resource) : nullptr;
-		return data ? CreateIconFromResourceEx(static_cast<BYTE*>(LockResource(data)),
-			SizeofResource(nullptr, resource), TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR) : nullptr;
+		return data ? loadTextureFromMemory(LockResource(data), SizeofResource(nullptr, resource)) : nullptr;
 	}
 
 	void showLoadingScreen(HWND window)
@@ -3182,8 +3180,10 @@ static void openTitle()
 		problem = error.what();
 	}
 	loadWorldTexts(g_gameInfo->directory);
-	const auto& picture = g_gameInfo->background;
-	g_title.open(*g_gameInfo, picture.empty() ? nullptr : loadTextureFromFile(picture.string(), 0, 0), label);
+	const auto pictureFrom = [](const std::filesystem::path& file) {
+		return file.empty() ? nullptr : loadTextureFromFile(file.string(), 0, 0);
+	};
+	g_title.open(*g_gameInfo, pictureFrom(g_gameInfo->background), label, pictureFrom(g_gameInfo->logo));
 	g_title.failed(problem);
 }
 

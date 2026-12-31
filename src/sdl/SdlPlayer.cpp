@@ -162,9 +162,9 @@ void chooseLanguage(Language choice)
     writeLanguage(playerDataFile({}), choice);
 }
 
-std::shared_ptr<Texture> titlePicture(const GameInfo& game)
+std::shared_ptr<Texture> pictureFrom(const std::filesystem::path& file)
 {
-    return game.background.empty() ? nullptr : loadTextureFromFile(game.background.string(), 0, 0);
+    return file.empty() ? nullptr : loadTextureFromFile(file.string(), 0, 0);
 }
 
 // The painter of a picture without a window.
@@ -193,7 +193,7 @@ void saveTitleScreenshot(const Options& options, const GameInfo& info)
     SdlHudCanvas canvas(picture.painter.get());
     TitleScreen title;
     loadWorldTexts(info.directory);
-    title.open(info, titlePicture(info), {});
+    title.open(info, pictureFrom(info.background), {}, pictureFrom(info.logo));
     title.draw(canvas, { 0, 0, options.width, options.height }, {});
     picture.save(options.screenshot);
 }
@@ -585,7 +585,7 @@ void PlayerApp::openTitle()
         problem = error.what();
     }
     loadWorldTexts(m_info->directory);
-    m_title.open(*m_info, titlePicture(*m_info), label);
+    m_title.open(*m_info, pictureFrom(m_info->background), label, pictureFrom(m_info->logo));
     m_title.failed(problem);
 }
 

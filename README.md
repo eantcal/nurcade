@@ -112,7 +112,7 @@ With a `game.json`, the player becomes a game of its own: it opens on a title sc
 }
 ```
 
-`background` is optional and should already show the title. Paths are relative to the file, and so is `languages/it.json` with the Italian subtitle. `--difficulty=commander` skips the title screen.
+`background` is optional and should already show the title. Without it, `logo` can be a PNG with transparency that takes the place of the title in letters. Paths are relative to the file, and so is `languages/it.json` with the Italian subtitle. `--difficulty=commander` skips the title screen.
 
 | Difficulty | Damage by enemies | Damage to enemies | Ammunition |
 |---|---|---|---|

@@ -30,6 +30,7 @@ struct GameInfo {
     std::string saves; // Name of its folder for saved games and settings.
     std::filesystem::path firstWorld; // Where a new game starts.
     std::filesystem::path background; // A picture for the title screen that already carries the title. May be empty.
+    std::filesystem::path logo; // Takes the place of the title in letters when there is no background. May be empty.
     // TrueType files for the texts on the screen. Those of the system take the place of a missing one.
     std::filesystem::path textFont;
     std::filesystem::path tableFont; // Fixed pitch, for columns of numbers.

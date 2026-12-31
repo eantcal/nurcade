@@ -88,6 +88,7 @@ set(NURCADE_ENGINE_SOURCES
     src/engine/SpriteManager.cpp
     src/engine/SpriteMetadataLoader.cpp
     src/engine/SpriteSet.cpp
+    src/engine/LogoPicture.cpp
     src/engine/TitleScreen.cpp
     src/engine/ScopeView.cpp
     src/engine/ViewWeapon.cpp
@@ -158,6 +159,7 @@ set(NURCADE_ENGINE_HEADERS
     src/engine/SpriteSet.h
     src/engine/SpriteProjection.h
     src/engine/TextCompare.h
+    src/engine/LogoPicture.h
     src/engine/TitleScreen.h
     src/engine/Texture.h
     src/engine/ViewWeapon.h
@@ -211,7 +213,7 @@ set(NURCADE_PLAYER_TITLE "nuRCADE Player" CACHE STRING "Title of the window unti
 set(NURCADE_PLAYER_ICON "${CMAKE_CURRENT_SOURCE_DIR}/nuRCADE.ico" CACHE FILEPATH "Icon of the player")
 set(NURCADE_PLAYER_SMALL_ICON "${CMAKE_CURRENT_SOURCE_DIR}/nuRCADE-small.ico" CACHE FILEPATH "Icon of the window")
 set(NURCADE_PLAYER_LOADING_LOGO "${CMAKE_CURRENT_SOURCE_DIR}/branding/nurcade-loading.png" CACHE FILEPATH
-    "Square PNG with transparency for the loading screen")
+    "PNG with transparency for the loading screen: a square one, or a wide one that shows the title")
 configure_file(cmake/PlayerBrand.h.in "${CMAKE_CURRENT_BINARY_DIR}/brand/PlayerBrand.h" @ONLY)
 
 set(NURCADE_DEMO_SOURCES
