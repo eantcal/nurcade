@@ -58,6 +58,7 @@ static HRESULT InitInstance(HINSTANCE hInstance, int nCmdShow, bool fullscreen);
 #include "ActorSystem.h"
 #include "Arsenal.h"
 #include "AssetPath.h"
+#include "AudioMixer.h"
 #include "Campaign.h"
 #include "Cheats.h"
 #include "Checkpoint.h"
@@ -319,6 +320,7 @@ int g_lastDoorEffectColumn = -1;
 // Teletype event log shown in the bottom panel: a short rolling history of gameplay
 // events (pickups, keys, health, ammo, ...). Newest messages appear at the bottom.
 EventLog g_eventLog;
+bool g_silenceReported = false;
 
 // Per-frame performance stats (exponentially smoothed), shown as an on-screen
 // FPS / phase breakdown in the HUD. Written each frame by the main loop and
@@ -1783,6 +1785,20 @@ namespace {
 		g_savePointEscapeWasPressed = escapePressed;
 	}
 
+	// Once in every level, because a new level clears the messages.
+	void reportSilentOutput()
+	{
+		const bool silent = (g_backgroundMusicEnabled || g_soundEffectsEnabled) && AudioMixer::instance().silent();
+		if (!silent) {
+			g_silenceReported = false;
+		}
+		else if (!g_silenceReported) {
+			g_silenceReported = true;
+			// Not spoken: nobody would hear it.
+			addEvent(g_eventLog, "No sound: Windows does not open the audio output", GetTickCount64());
+		}
+	}
+
 	void updateSavePointInteraction()
 	{
 		if (!g_player || !theWorldMap
@@ -2591,6 +2607,7 @@ bool SetupWorld(ProjectAssets& assets, const std::string& worldPath,
 	g_guide.enterLevel();
 	g_companion.enterLevel(g_sceneSprites);
 	g_eventLog.clear();
+	g_silenceReported = false;
 	if (!preservePlayerStats) {
 		g_guide.forgetTips();
 		g_guide.stopPlaying();
@@ -3934,6 +3951,7 @@ void UpdateActors(double deltaSeconds)
 
 	updatePlayerPropViewLift();
 	UpdateLayerTransition(deltaSeconds);
+	reportSilentOutput();
 	updateSavePointInteraction();
 	g_sceneSprites.setPlayerBody(g_player->getPosition(),
 		maxDouble(4.0, (std::min)(theWorldMap->getCellDx(), theWorldMap->getCellDy()) / 8.0));

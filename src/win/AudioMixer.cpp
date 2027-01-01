@@ -21,6 +21,7 @@
 
 namespace {
 constexpr ULONGLONG kRetryMs = 2000;
+constexpr ULONGLONG kSilentMs = 5000; // A change of device takes less.
 
 float gain(int volumePercent) noexcept
 {
@@ -97,8 +98,13 @@ struct AudioMixer::Impl {
         if (!check(XAudio2Create(&engine), "Opening the audio engine", error)
             || !check(engine->CreateMasteringVoice(&created), "Opening the audio output", error)) {
             close();
+            if (silentSince == 0) {
+                silentSince = now;
+            }
+            keepTrying();
             return false;
         }
+        silentSince = 0;
         output.reset(created);
         engine->RegisterForCallbacks(&watch);
         watch.lost = false;
@@ -108,8 +114,8 @@ struct AudioMixer::Impl {
         return true;
     }
 
-    // The output can be missing for a while, as when headphones are plugged in. The music comes back with it.
-    void keepMusicAlive()
+    // The output can be missing for a while, as when headphones are plugged in. The sound comes back with it.
+    void keepTrying()
     {
         if (watching) {
             return;
@@ -119,7 +125,7 @@ struct AudioMixer::Impl {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 std::lock_guard lock(mutex);
-                if (music) {
+                if (music || silentSince != 0) {
                     ready(nullptr);
                 }
             }
@@ -173,6 +179,7 @@ struct AudioMixer::Impl {
     std::optional<Track> musicTrack;
     std::optional<Music> music; // To start it again on a new device.
     ULONGLONG lastAttempt = 0;
+    std::atomic<ULONGLONG> silentSince { 0 }; // The first refusal, or zero while the output works.
     bool comReady = false;
     bool watching = false;
 };
@@ -222,7 +229,7 @@ bool AudioMixer::playMusic(std::shared_ptr<const PcmSound> sound, bool loop, int
     std::lock_guard lock(m_impl->mutex);
     m_impl->musicTrack.reset();
     m_impl->music.reset();
-    m_impl->keepMusicAlive();
+    m_impl->keepTrying();
     if (!m_impl->ready(nullptr)) {
         m_impl->music = { std::move(sound), loop, volumePercent };
         return true;
@@ -244,6 +251,12 @@ void AudioMixer::setMusicVolume(int volumePercent)
     if (m_impl->musicTrack) {
         m_impl->musicTrack->voice->SetVolume(gain(volumePercent));
     }
+}
+
+bool AudioMixer::silent() const noexcept
+{
+    const auto since = m_impl->silentSince.load();
+    return since != 0 && GetTickCount64() - since >= kSilentMs;
 }
 
 void AudioMixer::stopMusic()

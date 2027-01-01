@@ -334,11 +334,33 @@ uniform int beamCount;
 uniform vec4 beamFrom[MAX_BEAMS]; // And its length.
 uniform vec4 beamToward[MAX_BEAMS]; // And the tangent of half its angle.
 uniform vec4 beamColor[MAX_BEAMS]; // And its radius at the lamp.
+uniform vec2 beamShadow[MAX_BEAMS]; // Its shadow map, or below zero, and the distance that the map covers.
+uniform sampler2DArrayShadow pointShadowMaps;
+uniform float pointShadowScale;
 out vec4 result; // The light and the distance.
 
 float dust(vec3 p) {
     vec2 drift = vec2(time * 0.006, time * 0.004);
     return 0.45 + 1.1 * texture(noiseMap, vec2(p.x + 0.7 * p.y, p.z - 0.6 * p.y) / cell * 0.13 + drift).r;
+}
+
+// One where the lamp reaches the air, and zero behind a wall. The faces are those of the shadows on the surfaces.
+float lampReaches(vec2 map, vec3 d) {
+    vec3 size = abs(d);
+    int face;
+    vec3 projected;
+    if (size.x >= size.y && size.x >= size.z) {
+        face = d.x > 0.0 ? 0 : 1;
+        projected = vec3(d.x > 0.0 ? -d.z : d.z, -d.y, size.x);
+    } else if (size.y >= size.z) {
+        face = d.y > 0.0 ? 2 : 3;
+        projected = vec3(d.x, d.y > 0.0 ? d.z : -d.z, size.y);
+    } else {
+        face = d.z > 0.0 ? 4 : 5;
+        projected = vec3(d.z > 0.0 ? d.x : -d.x, -d.y, size.z);
+    }
+    vec2 uv = projected.xy / max(projected.z, 1.0e-4) * pointShadowScale * 0.5 + 0.5;
+    return texture(pointShadowMaps, vec4(uv, map.x * 6.0 + float(face), length(d) / map.y));
 }
 
 void main() {
@@ -408,7 +430,9 @@ void main() {
             float radius = rim + max(h, 0.0) * beamToward[i].w;
             float aside = length(q - from - along * h) / radius;
             float fade = 1.0 - h / far;
-            sum += exp(-2.4 * aside * aside) * smoothstep(1.35, 0.7, aside) * fade / (radius / cell + 0.10) * dust(q + eye);
+            float here = exp(-2.4 * aside * aside) * smoothstep(1.35, 0.7, aside) * fade / (radius / cell + 0.10);
+            if (here > 0.0 && beamShadow[i].x >= 0.0) here *= lampReaches(beamShadow[i], q - from);
+            sum += here * dust(q + eye);
         }
         light += beamColor[i].rgb * sum * stride / cell * 1.3;
     }

@@ -26,6 +26,9 @@ public:
     void setMusicVolume(int volumePercent);
     void stopMusic();
 
+    // True when Windows has refused to open the output for a few seconds. Never waits.
+    bool silent() const noexcept;
+
 private:
     struct Impl;
 

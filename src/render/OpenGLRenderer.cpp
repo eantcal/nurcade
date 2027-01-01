@@ -135,6 +135,7 @@ struct OpenGLFunctions {
     GlProc<void, GLint, GLfloat> uniform1f = load<decltype(uniform1f)>("glUniform1f");
     GlProc<void, GLint, GLfloat, GLfloat> uniform2f = load<decltype(uniform2f)>("glUniform2f");
     GlProc<void, GLint, GLfloat, GLfloat, GLfloat> uniform3f = load<decltype(uniform3f)>("glUniform3f");
+    GlProc<void, GLint, GLsizei, const GLfloat*> uniform2fv = load<decltype(uniform2fv)>("glUniform2fv");
     GlProc<void, GLint, GLsizei, const GLfloat*> uniform4fv = load<decltype(uniform4fv)>("glUniform4fv");
     GlProc<void, GLint, GLsizei, GLboolean, const GLfloat*> uniformMatrix4x3fv =
         load<decltype(uniformMatrix4x3fv)>("glUniformMatrix4x3fv");
@@ -2037,7 +2038,7 @@ struct OpenGLRenderer::Impl {
     GLint airyLocation = -1;
     GLint pointLightConeLocation = -1;
     std::array<GLint, 5> particleLocations{};
-    std::array<GLint, 16> airLocations{};
+    std::array<GLint, 17> airLocations{};
     GLint darkAreasLocation = -1;
     GLint darkAreaLightLocation = -1;
     GLint cameraXZLocation = -1;
@@ -2336,7 +2337,7 @@ void main() {
         linkProgram(gl, resources.airProgram, whole, light.c_str());
         const auto program = resources.airProgram.name;
         const std::array names{ "depthRange", "lens", "roll", "eye", "rightward", "upward", "ahead", "cell", "time", "sunColor", "sunToward",
-            "solarToClip", "beamCount", "beamFrom[0]", "beamToward[0]", "beamColor[0]" };
+            "solarToClip", "beamCount", "beamFrom[0]", "beamToward[0]", "beamColor[0]", "beamShadow[0]" };
         static_assert(names.size() == std::tuple_size_v<decltype(airLocations)>);
         for (std::size_t i = 0; i < names.size(); ++i) {
             airLocations[i] = gl.getUniformLocation(program, names[i]);
@@ -2345,6 +2346,8 @@ void main() {
         gl.uniform1i(gl.getUniformLocation(program, "depthMap"), 0);
         gl.uniform1i(gl.getUniformLocation(program, "solarShadowDepth"), 8);
         gl.uniform1i(gl.getUniformLocation(program, "noiseMap"), 11);
+        gl.uniform1i(gl.getUniformLocation(program, "pointShadowMaps"), 3);
+        gl.uniform1f(gl.getUniformLocation(program, "pointShadowScale"), 1.0f / (1.0f + 2.0f * kShadowMargin));
 
         const auto noise = air::makeNoise();
         glGenTextures(1, &resources.noise);
@@ -3834,6 +3837,9 @@ void main() {
             if (lamp.cone[3] > -1.5f) {
                 const auto aligned = (x * lamp.cone[0] + y * lamp.cone[1] + z * lamp.cone[2]) / std::sqrt(std::max(squared, 1.0f));
                 strength *= 1.6f * air::smooth(lamp.cone[3], 1.0f, aligned);
+                if (strength > 0.0f && scene.map.blocksLineOfSight({ lamp.positionRange[0], lamp.positionRange[2] }, { at[0], at[2] })) {
+                    continue;
+                }
             }
             for (std::size_t i = 0; i < 3; ++i) {
                 light[i] += strength * lamp.colorIntensity[i];
@@ -3972,11 +3978,22 @@ void main() {
             return false;
         }
         std::array<GLfloat, 4 * air::kMaxBeams> from{}, toward{}, color{};
+        std::array<GLfloat, 2 * air::kMaxBeams> shadow{};
         for (std::size_t i = 0; i < shown.size(); ++i) {
             const auto& beam = *shown[i].second;
+            // Walls stop the beam in the air too, with the shadow map of its lamp.
+            const auto lamp = std::find_if(frameLights.begin(), frameLights.end(), [&beam](const GpuPointLight& light) {
+                return light.shadow >= 0 && light.cone[3] > -1.5f && std::equal(beam.at.begin(), beam.at.end(), light.positionRange.begin());
+            });
+            shadow[2 * i] = lamp == frameLights.end() ? -1.0f : static_cast<GLfloat>(lamp->shadow);
+            shadow[2 * i + 1] = lamp == frameLights.end() ? 1.0f : lamp->positionRange[3];
             const auto now = air::beamAt(beam, runningSeconds(scene));
             // One that is far away fades before it is left out.
-            const auto strength = beam.glow * now.strength * (1.0f - air::smooth(18.0f * cell, 24.0f * cell, shown[i].first));
+            auto strength = beam.glow * now.strength * (1.0f - air::smooth(18.0f * cell, 24.0f * cell, shown[i].first));
+            // Without a map, a lamp behind a wall would show through it.
+            if (shadow[2 * i] < 0.0f && beam.light > 0.0f && scene.map.blocksLineOfSight({ eye[0], eye[2] }, { beam.at[0], beam.at[2] })) {
+                strength = 0.0f;
+            }
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 from[4 * i + axis] = beam.at[axis];
                 toward[4 * i + axis] = now.toward[axis];
@@ -4015,6 +4032,10 @@ void main() {
         gl.uniform4fv(airLocations[13], static_cast<GLsizei>(air::kMaxBeams), from.data());
         gl.uniform4fv(airLocations[14], static_cast<GLsizei>(air::kMaxBeams), toward.data());
         gl.uniform4fv(airLocations[15], static_cast<GLsizei>(air::kMaxBeams), color.data());
+        gl.uniform2fv(airLocations[16], static_cast<GLsizei>(air::kMaxBeams), shadow.data());
+        gl.activeTexture(kTexture3);
+        glBindTexture(kTexture2DArray, resources.shadowMaps);
+        gl.activeTexture(kTexture0);
         glDisable(GL_DEPTH_TEST);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glEnable(GL_DEPTH_TEST);
