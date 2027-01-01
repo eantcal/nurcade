@@ -367,6 +367,86 @@ namespace {
 		return true;
 	}
 
+	// Smoke and steam. Lengths are in cells.
+	bool readVapors(const nlohmann::json& node, double cell, std::vector<WorldVapor>& vapors)
+	{
+		if (!node.is_array() || node.size() > 128) {
+			return false;
+		}
+		for (const auto& entry : node) {
+			const auto kind = readString(entry, "kind", "steam");
+			if (!entry.is_object() || (kind != "steam" && kind != "smoke")) {
+				return false;
+			}
+			const bool smoke = kind == "smoke";
+			const auto length = [&](const char* key, double fallback) { return static_cast<float>(readDouble(entry, key, fallback) * cell); };
+			WorldVapor vapor;
+			vapor.at = { length("xCell", -1.0), length("elevationCells", 0.0), length("yCell", -1.0) };
+			vapor.drift = { length("driftXCells", 0.0), length("driftYCells", 0.0) };
+			vapor.rise = length("riseCells", 1.0);
+			vapor.width = length("widthCells", 0.15);
+			vapor.spread = length("spreadCells", 0.6);
+			vapor.density = static_cast<float>(readDouble(entry, "density", 0.3));
+			vapor.seconds = static_cast<float>(readDouble(entry, "seconds", 4.0));
+			vapor.every = static_cast<float>(readDouble(entry, "everySeconds", 0.0));
+			vapor.color = smoke ? std::array{ 0.20f, 0.19f, 0.18f } : std::array{ 0.90f, 0.92f, 0.94f };
+			if (entry.contains("toward")) {
+				if (!readPoint(entry, "toward", vapor.toward)) {
+					return false;
+				}
+				const auto size = std::hypot(vapor.toward[0], vapor.toward[1], vapor.toward[2]);
+				if (!(size > 0.0f)) {
+					return false;
+				}
+				for (auto& axis : vapor.toward) {
+					axis /= size;
+				}
+			}
+			if (!(vapor.at[0] >= 0.0f && vapor.at[2] >= 0.0f) || !(vapor.rise > 0.0f && vapor.width > 0.0f && vapor.spread > 0.0f && vapor.seconds > 0.0f)
+				|| !(vapor.density > 0.0f && vapor.density <= 1.0f) || !(vapor.every >= 0.0f)
+				|| (entry.contains("color") && !readColor(readString(entry, "color", {}), vapor.color))) {
+				return false;
+			}
+			vapors.push_back(vapor);
+		}
+		return true;
+	}
+
+	// Lamps with a visible beam. Lengths are in cells and angles in degrees.
+	bool readBeams(const nlohmann::json& node, double cell, std::vector<WorldBeam>& beams)
+	{
+		if (!node.is_array() || node.size() > 64) {
+			return false;
+		}
+		for (const auto& entry : node) {
+			if (!entry.is_object()) {
+				return false;
+			}
+			const auto length = [&](const char* key, double fallback) { return static_cast<float>(readDouble(entry, key, fallback) * cell); };
+			const auto angle = [&](const char* key, double fallback) { return static_cast<float>(readDouble(entry, key, fallback) * 3.14159265358979323846 / 180.0); };
+			WorldBeam beam;
+			beam.at = { length("xCell", -1.0), length("elevationCells", 0.9), length("yCell", -1.0) };
+			beam.yaw = angle("yawDegrees", 0.0);
+			beam.pitch = angle("pitchDegrees", -90.0);
+			beam.angle = angle("angleDegrees", 40.0);
+			beam.reach = length("reachCells", 1.5);
+			beam.radius = length("radiusCells", 0.05);
+			beam.light = static_cast<float>(readDouble(entry, "light", 1.0));
+			beam.glow = static_cast<float>(readDouble(entry, "glow", 1.0));
+			beam.sweep = angle("sweepDegrees", 0.0);
+			beam.sweepSeconds = static_cast<float>(readDouble(entry, "sweepSeconds", 0.0));
+			beam.faulty = readBool(entry, "faulty", false);
+			if (!(beam.at[0] >= 0.0f && beam.at[2] >= 0.0f) || !(beam.reach > 0.0f && beam.radius > 0.0f) || !(beam.angle > 0.0f && beam.angle < 2.8f)
+				|| !(beam.light >= 0.0f && beam.light <= 20.0f) || !(beam.glow >= 0.0f && beam.glow <= 20.0f) || !(beam.sweepSeconds >= 0.0f)
+				|| !std::isfinite(beam.at[1]) || !std::isfinite(beam.yaw) || !std::isfinite(beam.pitch) || !std::isfinite(beam.sweep)
+				|| (entry.contains("color") && !readColor(readString(entry, "color", {}), beam.color))) {
+				return false;
+			}
+			beams.push_back(beam);
+		}
+		return true;
+	}
+
 	bool readModelRig(const nlohmann::json& node, std::size_t vertexCount, SpriteModelRig& rig)
 	{
 		const auto readNumbers = [](const nlohmann::json& source, auto& values) {
@@ -1871,6 +1951,33 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 		haze.strength = static_cast<float>(strength);
 	}
 	target.setHaze(haze);
+	std::vector<WorldVapor> vapors;
+	if (const auto node = worldNode.find("vapors"); node != worldNode.end() && !node->is_null() && !readVapors(*node, cellWidth, vapors)) {
+		result.errors.push_back("vapors must be an array of smoke or steam, each with a position, a size and a density from 0 to 1.");
+		return result;
+	}
+	std::vector<WorldBeam> beams;
+	if (const auto node = worldNode.find("beams"); node != worldNode.end() && !node->is_null() && !readBeams(*node, cellWidth, beams)) {
+		result.errors.push_back("beams must be an array of lamps, each with a position, a reach and an angle below 160 degrees.");
+		return result;
+	}
+	WorldClouds clouds;
+	if (const auto node = worldNode.find("clouds"); node != worldNode.end() && !node->is_null()) {
+		clouds.least = static_cast<float>(readDouble(*node, "least", 0.1));
+		clouds.most = static_cast<float>(readDouble(*node, "most", 0.9));
+		clouds.seconds = static_cast<float>(readDouble(*node, "minutes", 5.0) * 60.0);
+		if (!node->is_object() || !solarSkyMask || !(clouds.least >= 0.0f && clouds.least <= clouds.most && clouds.most <= 1.0f) || !(clouds.seconds >= 0.0f)) {
+			result.errors.push_back("clouds need a solarSkyMask, and shares of the sky from 0 to 1 with least below most.");
+			return result;
+		}
+	}
+	target.setClouds(clouds);
+	const auto sunRays = readDouble(worldNode, "sunRays", 0.0);
+	if (!(sunRays >= 0.0 && sunRays <= 5.0)) {
+		result.errors.push_back("sunRays must be a strength from 0 to 5.");
+		return result;
+	}
+	target.setSunRays(static_cast<float>(sunRays));
 	target.setColumns(std::move(decorativeColumns));
 
 	for (int blockId = 0; blockId < 256; ++blockId) {
@@ -1889,6 +1996,14 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 	target.setWallMaterials(std::move(wallMaterials));
 	target.setModels(std::move(models));
 	target.setSpriteModels(std::move(spriteModels));
+	for (auto& vapor : vapors) {
+		vapor.at[1] += static_cast<float>(target.groundHeightAt(vapor.at[0], vapor.at[2]));
+	}
+	target.setVapors(std::move(vapors));
+	for (auto& beam : beams) {
+		beam.at[1] += static_cast<float>(target.groundHeightAt(beam.at[0], beam.at[2]));
+	}
+	target.setBeams(std::move(beams));
 
 	result.success = result.errors.empty();
 	return result;

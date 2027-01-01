@@ -466,8 +466,8 @@ light. Set its color in RGB hex, range in cells and intensity. Height is
 relative to the model, with 0 at the floor and 1 at the top. Disabling the
 light preserves its settings. OpenGL draws direct illumination with a soft
 falloff from up to 16 nearby lights per view. Each of them
-casts soft shadows from opaque, static geometry. The shadow maps are built
-when the level is loaded. The editor shows the light in the 3D Map View.
+casts soft shadows from opaque, static geometry. A shadow map is built
+when its light first comes near. The editor shows the light in the 3D Map View.
 
 ### Demo worlds
 
@@ -528,6 +528,13 @@ the optional `sound` is a file relative to the world. The model must not have `c
 
 `"visibleCells": 12` on a model stops drawing it beyond twelve cells. It suits small things such as tufts of grass.
 A level with `"haze": {"color": "#C6CFD6", "startCells": 6, "fullCells": 46, "strength": 0.8}` fades in the distance.
+
+Four more fields fill the air of a level in OpenGL:
+
+- `"clouds": {"least": 0.1, "most": 0.9, "minutes": 5}` covers the sky with few clouds, then many, then few again. `minutes` is the time from one clear sky to the next. The level needs a `solarSkyMask`.
+- `"sunRays": 1.5` shows the rays of the sun in the dust, from 0 to 5.
+- `"vapors": [{"kind": "steam", "xCell": 4.5, "yCell": 3.5, "elevationCells": 0.6, "everySeconds": 5, "toward": [1, 0.3, 0]}]` lists sources of `steam` or `smoke`. Without `everySeconds` they never stop. `riseCells`, `widthCells`, `spreadCells`, `density`, `seconds`, `driftXCells`, `driftYCells` and `color` shape them.
+- `"beams": [{"xCell": 4.5, "yCell": 3.5, "elevationCells": 0.95, "yawDegrees": 0, "pitchDegrees": -90, "angleDegrees": 40, "reachCells": 2}]` lists lamps that throw a cone of light. `light` is the light on what they meet and `glow` is the light in the air. `sweepDegrees` and `sweepSeconds` swing a searchlight, and 360 degrees make it turn. `faulty` makes it tremble.
 
 A sprite with a `recording` plays a message for the player. A drive flies into the guide robot, which reads the pages aloud and
 projects them. With `"fixed": true` the sprite is a terminal and stays where it is. The messages are in the `recordings`

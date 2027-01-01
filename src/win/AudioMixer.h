@@ -21,7 +21,7 @@ public:
     bool playEffect(std::shared_ptr<const PcmSound> sound, int volumePercent,
         std::stop_token stop = {}, std::string* error = nullptr);
 
-    // Replaces the previous music.
+    // Replaces the previous music. Without an audio output it starts as soon as there is one.
     bool playMusic(std::shared_ptr<const PcmSound> sound, bool loop, int volumePercent, std::string* error = nullptr);
     void setMusicVolume(int volumePercent);
     void stopMusic();

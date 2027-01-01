@@ -132,6 +132,7 @@ struct Sprite {
     double growth = 1.0; // Drawn share of the size, while it comes out of a portal.
     double collisionRadius = 0.0;
     bool visible = true;
+    bool blast = false; // The picture of an explosion. OpenGL draws real fire instead.
     Color transparentColor = makeColor(0, 0, 0);
     DirectionalSpriteFrames frames;
     std::vector<SpriteAnimationClip> animations;

@@ -48,6 +48,10 @@ public sealed class WorldFieldPreservationTests
                                  "footprint": { "minX": 0, "minZ": 0.4, "maxX": 1, "maxZ": 0.6 } } ] }
           },
           "haze": { "color": "#8090A0", "startCells": 2, "fullCells": 30, "strength": 0.5 },
+          "clouds": { "least": 0.2, "most": 0.8, "minutes": 4 },
+          "sunRays": 1.5,
+          "vapors": [ { "kind": "smoke", "xCell": 0.5, "yCell": 0.4, "elevationCells": 0.3, "riseCells": 1.5, "everySeconds": 6, "toward": [1, 0.5, 0] } ],
+          "beams": [ { "xCell": 0.5, "yCell": 0.5, "elevationCells": 0.9, "pitchDegrees": -80, "angleDegrees": 30, "reachCells": 2, "sweepDegrees": 90, "sweepSeconds": 12, "faulty": true } ],
           "raisedFloors": true,
           "recordings": { "plan": { "title": "PLAN", "readable": 0.4, "pages": [ { "heading": "ONE", "text": "First." } ] } },
           "darkAreas": [ { "xCell": 0.1, "yCell": 0.2, "columns": 0.5, "rows": 0.6, "light": 0.05 } ],

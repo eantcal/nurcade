@@ -196,6 +196,7 @@ set(NURCADE_WIN_SUPPORT_HEADERS
     src/win/GdiHologramTools.h
     src/win/LoadingScreen.h
     src/win/PlayerCapture.h
+    src/render/OpenGLAir.h
     src/render/OpenGLDaylight.h
     src/render/OpenGLRenderer.h
     src/render/OpenGLSurface.h

@@ -10,11 +10,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <list>
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -106,6 +108,24 @@ struct AudioMixer::Impl {
         return true;
     }
 
+    // The output can be missing for a while, as when headphones are plugged in. The music comes back with it.
+    void keepMusicAlive()
+    {
+        if (watching) {
+            return;
+        }
+        watching = true;
+        std::thread([this] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                std::lock_guard lock(mutex);
+                if (music) {
+                    ready(nullptr);
+                }
+            }
+        }).detach(); // The mixer lives as long as the process.
+    }
+
     void close() noexcept
     {
         effects.clear();
@@ -154,6 +174,7 @@ struct AudioMixer::Impl {
     std::optional<Music> music; // To start it again on a new device.
     ULONGLONG lastAttempt = 0;
     bool comReady = false;
+    bool watching = false;
 };
 
 AudioMixer::AudioMixer()
@@ -201,8 +222,10 @@ bool AudioMixer::playMusic(std::shared_ptr<const PcmSound> sound, bool loop, int
     std::lock_guard lock(m_impl->mutex);
     m_impl->musicTrack.reset();
     m_impl->music.reset();
-    if (!m_impl->ready(error)) {
-        return false;
+    m_impl->keepMusicAlive();
+    if (!m_impl->ready(nullptr)) {
+        m_impl->music = { std::move(sound), loop, volumePercent };
+        return true;
     }
     m_impl->musicTrack = m_impl->start(sound, volumePercent, loop, error);
     if (!m_impl->musicTrack) {

@@ -956,6 +956,46 @@ TEST(WorldJsonLoaderTests, RejectsImpossibleWaterFallsAndDarkAreas)
     }
 }
 
+TEST(WorldJsonLoaderTests, ReadsWhatFillsTheAir)
+{
+    const auto good = nlohmann::json::parse(R"({ "format": "nurcade.world", "version": 3,
+        "grid": {"columns": 2, "rows": 1, "cellWidth": 128, "cellDepth": 128, "defaultWallHeight": 128},
+        "textures": {"01": {"file": "ground.png"}, "ff": {"file": "sky.png"}},
+        "blocks": {"00": {"floor": {"texture": "01", "height": 0}}, "01": {"floor": {"texture": "01", "height": 32}}}, "cells": [["00", "01"]],
+        "panorama360": true, "solarSkyMask": "01", "sunRays": 1.5, "clouds": {"least": 0.2, "most": 0.8, "minutes": 2},
+        "vapors": [{"kind": "smoke", "xCell": 0.5, "yCell": 0.5, "elevationCells": 0.5, "riseCells": 2, "toward": [0, 3, 4]}, {"xCell": 1.5, "yCell": 0.5, "everySeconds": 5}],
+        "beams": [{"xCell": 0.5, "yCell": 0.5, "elevationCells": 1, "reachCells": 3, "angleDegrees": 90, "color": "#FF0000", "sweepDegrees": 360, "sweepSeconds": 4}] })");
+    WorldMap map;
+    const auto loaded = WorldJsonLoader{}.loadFromString(good.dump(), map);
+    ASSERT_TRUE(loaded.success) << ::testing::PrintToString(loaded.errors);
+    EXPECT_FLOAT_EQ(map.sunRays(), 1.5f);
+    EXPECT_FLOAT_EQ(map.clouds().most, 0.8f);
+    EXPECT_FLOAT_EQ(map.clouds().seconds, 120.0f);
+    ASSERT_EQ(map.vapors().size(), 2u);
+    EXPECT_FLOAT_EQ(map.vapors()[0].at[1], 64.0f);
+    EXPECT_FLOAT_EQ(map.vapors()[0].rise, 256.0f);
+    EXPECT_FLOAT_EQ(map.vapors()[0].toward[1], 0.6f);
+    EXPECT_LT(map.vapors()[0].color[0], map.vapors()[1].color[0]) << "Smoke is darker than steam.";
+    EXPECT_FLOAT_EQ(map.vapors()[1].at[1], static_cast<float>(map.groundHeightAt(192.0, 64.0))) << "Heights start at the ground.";
+    ASSERT_EQ(map.beams().size(), 1u);
+    EXPECT_FLOAT_EQ(map.beams()[0].reach, 384.0f);
+    EXPECT_NEAR(map.beams()[0].angle, 1.5708f, 1e-3f);
+    EXPECT_FLOAT_EQ(map.beams()[0].color[1], 0.0f);
+
+    for (const auto& [path, value] : { std::pair{ "/vapors/0/density", nlohmann::json(2) }, { "/vapors/0/kind", "fog" }, { "/vapors/0/toward", { 0, 0, 0 } },
+             { "/vapors/1/riseCells", 0 }, { "/beams/0/angleDegrees", 180 }, { "/beams/0/reachCells", -1 }, { "/beams/0/color", "red" },
+             { "/clouds/least", 0.9 }, { "/solarSkyMask", nullptr }, { "/sunRays", -1 } }) {
+        auto broken = good;
+        broken[nlohmann::json::json_pointer(path)] = value;
+        EXPECT_FALSE(WorldJsonLoader{}.loadFromString(broken.dump(), map).success) << path;
+    }
+    auto bare = good;
+    for (const auto* key : { "vapors", "beams", "clouds", "sunRays" }) bare.erase(key);
+    ASSERT_TRUE(WorldJsonLoader{}.loadFromString(bare.dump(), map).success);
+    EXPECT_TRUE(map.vapors().empty() && map.beams().empty()) << "The next level has none.";
+    EXPECT_FLOAT_EQ(map.clouds().most + map.sunRays(), 0.0f);
+}
+
 TEST(WorldJsonLoaderTests, HazeNeedsAPlausibleRangeAndModelsCanFadeWithDistance)
 {
     auto doc = nlohmann::json::parse(R"({ "format": "nurcade.world", "version": 3,

@@ -549,6 +549,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         activeLayer.SolarSkyMask = Document.SolarSkyMask;
         activeLayer.DarkAreas = Document.DarkAreas?.ToList();
         activeLayer.Haze = Document.Haze;
+        activeLayer.Clouds = Document.Clouds;
+        activeLayer.SunRays = Document.SunRays;
+        activeLayer.Vapors = Document.Vapors;
+        activeLayer.Beams = Document.Beams;
         activeLayer.RaisedFloors = Document.RaisedFloors;
         activeLayer.BackgroundMusic = CloneBackgroundMusic(Document.BackgroundMusic);
 
@@ -618,6 +622,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
         Document.SolarSkyMask = layer.SolarSkyMask;
         Document.DarkAreas = layer.DarkAreas?.ToList();
         Document.Haze = layer.Haze;
+        Document.Clouds = layer.Clouds;
+        Document.SunRays = layer.SunRays;
+        Document.Vapors = layer.Vapors;
+        Document.Beams = layer.Beams;
         Document.RaisedFloors = layer.RaisedFloors;
         Document.BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic);
         if (layer.PlayerStart is not null) {
@@ -5173,6 +5181,10 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged
             SolarSkyMask = layer.SolarSkyMask,
             DarkAreas = layer.DarkAreas?.ToList(),
             Haze = layer.Haze,
+            Clouds = layer.Clouds,
+            SunRays = layer.SunRays,
+            Vapors = layer.Vapors,
+            Beams = layer.Beams,
             RaisedFloors = layer.RaisedFloors,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = layer.Cells.Select(row => row.ToList()).ToList(),

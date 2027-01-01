@@ -495,6 +495,15 @@ TEST_F(CombatTests, BulletsAndExplosionsMarkTheWalls)
     combat.damageProp({ player, map, sprites }, combat.props.back(), 100.0);
     const auto soot = std::ranges::count(combat.plasma.marks, Plasma::Stain::Soot, &Plasma::Mark::stain);
     EXPECT_GE(soot, 2) << "On the floor and on the wall.";
+    ASSERT_EQ(combat.plasma.bursts.size(), 1U) << "OpenGL shows real fire.";
+    EXPECT_GT(combat.plasma.bursts.front().blast, kCell);
+    const auto& wreck = combat.props.back();
+    ASSERT_NE(sprites.get(wreck.explosionSpriteIndex), nullptr);
+    EXPECT_TRUE(sprites.get(wreck.explosionSpriteIndex)->blast) << "It replaces the picture of the explosion.";
+    combat.plasma.advance(map, Plasma::kBlastSeconds);
+    EXPECT_EQ(combat.plasma.bursts.size(), 1U) << "The smoke stays longer than the fire.";
+    combat.plasma.advance(map, Plasma::kBlastSmokeSeconds);
+    EXPECT_TRUE(combat.plasma.bursts.empty());
 }
 
 TEST_F(CombatTests, MarksTurnWithTheLeafOfADoor)

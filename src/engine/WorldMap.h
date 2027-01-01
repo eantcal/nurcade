@@ -111,6 +111,43 @@ struct WorldHaze {
 	float strength = 1.0f; // The share of the picture that it covers there.
 };
 
+// Smoke or steam that rises from a place. In world units and seconds. Only in the OpenGL renderer.
+struct WorldVapor {
+	std::array<float, 3> at{};
+	std::array<float, 3> toward{ 0.0f, 1.0f, 0.0f };
+	std::array<float, 2> drift{}; // Where the wind carries it, until it vanishes.
+	std::array<float, 3> color{ 0.9f, 0.92f, 0.94f };
+	float rise = 0.0f;
+	float width = 0.0f; // At the source.
+	float spread = 0.0f; // At the end.
+	float density = 0.3f;
+	float seconds = 4.0f; // How long a puff lasts.
+	float every = 0.0f; // Seconds between two jets. Zero when it never stops.
+};
+
+// A lamp that lights in one direction. Its beam shows in the air. In world units, seconds and radians. Only in the OpenGL renderer.
+struct WorldBeam {
+	std::array<float, 3> at{};
+	std::array<float, 3> color{ 1.0f, 0.95f, 0.85f };
+	float yaw = 0.0f; // Zero is east and a quarter turn is south.
+	float pitch = 0.0f; // Negative looks down.
+	float angle = 0.5f; // The whole cone.
+	float reach = 0.0f;
+	float radius = 0.0f; // Of the lamp.
+	float light = 1.0f; // On what it meets.
+	float glow = 1.0f; // In the air.
+	float sweep = 0.0f; // It swings by this angle, or keeps turning when it is a whole turn.
+	float sweepSeconds = 0.0f;
+	bool faulty = false; // A bad contact.
+};
+
+// Moving clouds on worlds with a solar sky mask. They go from few to many and back. Only in the OpenGL renderer.
+struct WorldClouds {
+	float least = 0.0f; // Shares of the sky.
+	float most = 0.0f; // Zero without them.
+	float seconds = 300.0f; // From few clouds to few clouds again.
+};
+
 struct WorldModelMesh {
 	MapCell::TextureKey textureKey = 0;
 	std::vector<WorldModelVertex> vertices;
@@ -349,6 +386,14 @@ public:
 	const std::vector<DarkArea>& darkAreas() const noexcept { return m_darkAreas; }
 	void setHaze(const WorldHaze& haze) noexcept { m_haze = haze; }
 	const WorldHaze& haze() const noexcept { return m_haze; }
+	void setVapors(std::vector<WorldVapor> vapors) { m_vapors = std::move(vapors); }
+	const std::vector<WorldVapor>& vapors() const noexcept { return m_vapors; }
+	void setBeams(std::vector<WorldBeam> beams) { m_beams = std::move(beams); }
+	const std::vector<WorldBeam>& beams() const noexcept { return m_beams; }
+	void setClouds(const WorldClouds& clouds) noexcept { m_clouds = clouds; }
+	const WorldClouds& clouds() const noexcept { return m_clouds; }
+	void setSunRays(float strength) noexcept { m_sunRays = strength; } // How well the sun shows in the air. Only in the OpenGL renderer.
+	float sunRays() const noexcept { return m_sunRays; }
 
 	// The water at a point where someone stands in it, not on something above it.
 	const nu::rcade::Liquid* liquidAt(double x, double y) const noexcept;
@@ -723,6 +768,10 @@ private:
 	MapCell::TextureKey m_solarSkyMask = 0;
 	std::vector<DarkArea> m_darkAreas;
 	WorldHaze m_haze;
+	std::vector<WorldVapor> m_vapors;
+	std::vector<WorldBeam> m_beams;
+	WorldClouds m_clouds;
+	float m_sunRays = 0.0f;
 	double m_dynamicTextureTimeSeconds = 0.0;
 	MapCell::TextureKey m_playerInteriorOverride = 0;
 	int m_playerInteriorRow = -1;

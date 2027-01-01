@@ -31,6 +31,10 @@ public static class LegacyWorldConverter
             SolarSkyMask = !exportVersion2 && map.Layers.Count == 0 ? map.SolarSkyMask : null,
             DarkAreas = !exportVersion2 && map.Layers.Count == 0 ? map.DarkAreas?.ToList() : null,
             Haze = !exportVersion2 && map.Layers.Count == 0 ? map.Haze : null,
+            Clouds = !exportVersion2 && map.Layers.Count == 0 ? map.Clouds : null,
+            SunRays = !exportVersion2 && map.Layers.Count == 0 ? map.SunRays : null,
+            Vapors = !exportVersion2 && map.Layers.Count == 0 ? map.Vapors : null,
+            Beams = !exportVersion2 && map.Layers.Count == 0 ? map.Beams : null,
             RaisedFloors = !exportVersion2 && map.Layers.Count == 0 ? map.RaisedFloors : null,
             Grid = new WorldGridDefinition {
                 Columns = map.ColumnCount,
@@ -130,6 +134,10 @@ public static class LegacyWorldConverter
                 clone.SolarSkyMask = null;
                 clone.DarkAreas = null;
                 clone.Haze = null;
+                clone.Clouds = null;
+                clone.SunRays = null;
+                clone.Vapors = null;
+                clone.Beams = null;
                 clone.RaisedFloors = null;
             }
             world.Layers.Add(clone);
@@ -154,6 +162,10 @@ public static class LegacyWorldConverter
             activeLayer.SolarSkyMask = exportVersion2 ? null : map.SolarSkyMask;
             activeLayer.DarkAreas = exportVersion2 ? null : map.DarkAreas?.ToList();
             activeLayer.Haze = exportVersion2 ? null : map.Haze;
+            activeLayer.Clouds = exportVersion2 ? null : map.Clouds;
+            activeLayer.SunRays = exportVersion2 ? null : map.SunRays;
+            activeLayer.Vapors = exportVersion2 ? null : map.Vapors;
+            activeLayer.Beams = exportVersion2 ? null : map.Beams;
             activeLayer.RaisedFloors = exportVersion2 ? null : map.RaisedFloors;
             activeLayer.BackgroundMusic = CloneBackgroundMusic(world.BackgroundMusic);
             activeLayer.SpriteInstances = map.SpriteInstances
@@ -212,6 +224,10 @@ public static class LegacyWorldConverter
             SolarSkyMask = activeLayer is null ? world.SolarSkyMask : activeLayer.SolarSkyMask,
             DarkAreas = (activeLayer is null ? world.DarkAreas : activeLayer.DarkAreas)?.ToList(),
             Haze = (activeLayer is null ? world.Haze : activeLayer.Haze),
+            Clouds = (activeLayer is null ? world.Clouds : activeLayer.Clouds),
+            SunRays = (activeLayer is null ? world.SunRays : activeLayer.SunRays),
+            Vapors = (activeLayer is null ? world.Vapors : activeLayer.Vapors),
+            Beams = (activeLayer is null ? world.Beams : activeLayer.Beams),
             RaisedFloors = (activeLayer is null ? world.RaisedFloors : activeLayer.RaisedFloors),
             PlayerStart = new WorldPlayerStart {
                 XCell = activePlayerStart.XCell,
@@ -502,6 +518,10 @@ public static class LegacyWorldConverter
             SolarSkyMask = layer.SolarSkyMask,
             DarkAreas = layer.DarkAreas?.ToList(),
             Haze = layer.Haze,
+            Clouds = layer.Clouds,
+            SunRays = layer.SunRays,
+            Vapors = layer.Vapors,
+            Beams = layer.Beams,
             RaisedFloors = layer.RaisedFloors,
             BackgroundMusic = CloneBackgroundMusic(layer.BackgroundMusic),
             Cells = CloneCells(layer.Cells),

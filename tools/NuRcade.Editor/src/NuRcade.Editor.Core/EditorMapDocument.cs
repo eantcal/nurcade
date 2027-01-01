@@ -57,6 +57,14 @@ public sealed class EditorMapDocument
     public List<WorldDarkArea>? DarkAreas { get; set; }
     /// <summary>Mist, preserved as authored.</summary>
     public JsonElement? Haze { get; set; }
+
+    public JsonElement? Clouds { get; set; }
+
+    public JsonElement? SunRays { get; set; }
+
+    public JsonElement? Vapors { get; set; }
+
+    public JsonElement? Beams { get; set; }
     /// <summary>Heights count for sight and shots even without a ramp.</summary>
     public bool? RaisedFloors { get; set; }
     public WorldPlayerStart PlayerStart { get; set; } = new();

@@ -104,6 +104,17 @@ uniform vec3 sunDirection;
 uniform vec3 sunDirect;
 uniform vec3 sunAmbient;
 uniform float cityLights;
+uniform sampler2D cloudNoise;
+uniform vec4 clouds; // Share of the sky, where the wind has carried them, and their size on the ground. Negative without them.
+
+// On a flat layer above the world, where a place is the direction of a ray divided by its height.
+float cloudDensity(vec2 place) {
+    vec2 at = place * 0.105 + clouds.yz;
+    float field = 0.60 * textureLod(cloudNoise, at, 0.0).r + 0.25 * textureLod(cloudNoise, at * 2.7 + clouds.zy * 0.8, 0.0).g
+        + 0.10 * textureLod(cloudNoise, at * 7.1 + clouds.yz * 1.6, 0.0).r + 0.05 * textureLod(cloudNoise, at * 17.3, 0.0).g;
+    float edge = 0.5 - 0.66 * (clouds.x - 0.5);
+    return smoothstep(edge - 0.03, edge + 0.19, field);
+}
 
 vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     vec3 foreground = texture(source, uv).rgb;
@@ -141,7 +152,7 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     sky += min(sunDirect, vec3(1.0)) * (0.12 * pow(towardSun, 24.0)
         + 0.26 * twilight * pow(towardSun, 6.0) + 0.28 * pow(towardSun, 130.0));
     // Keep high cloud wisps as neutral detail. The source sun and its haze lie below this band.
-    float cloud = smoothstep(0.07, 0.29, sourceColor.r - 0.68 * sourceColor.b) * smoothstep(0.08, 0.21, ray.y);
+    float cloud = clouds.x >= 0.0 ? 0.0 : smoothstep(0.07, 0.29, sourceColor.r - 0.68 * sourceColor.b) * smoothstep(0.08, 0.21, ray.y);
     vec3 cloudColor = mix(vec3(0.87, 0.91, 0.94), vec3(0.69, 0.60, 0.62), twilight);
     sky = mix(sky, cloudColor * mix(1.0, 0.55, cityLights), cloud * 0.72);
     vec3 nightSky = mix(vec3(0.11, 0.15, 0.25), vec3(0.025, 0.042, 0.09), height);
@@ -149,6 +160,33 @@ vec3 sampleEnvironment(sampler2D source, vec2 uv, bool showDisk) {
     if (showDisk) {
         sky = mix(sky, sqrt(min(sunDirect * 1.9, vec3(1.0))),
             daylight * smoothstep(0.99990, 0.99997, towardSun));
+    }
+    if (clouds.x >= 0.0 && ray.y > 0.0) {
+        vec2 place = ray.xz / (ray.y + 0.12);
+        float density = cloudDensity(place);
+        if (density > 0.0) {
+            // What lies between a part of the cloud and the sun darkens it.
+            float shade = density * 0.5;
+            if (showDisk) {
+                vec2 sunward = normalize(sunDirection.xz + vec2(1.0e-5)) * (0.25 + 0.35 * (1.0 - sunDirection.y));
+                shade = 0.5 * cloudDensity(place + sunward * 0.5) + 0.5 * cloudDensity(place + sunward);
+            }
+            vec3 bright = mix(vec3(0.97, 0.97, 0.96), vec3(0.98, 0.74, 0.60), twilight);
+            vec3 dark = mix(vec3(0.50, 0.55, 0.62), vec3(0.40, 0.34, 0.42), twilight);
+            bright = mix(bright, vec3(0.52, 0.40, 0.45), cityLights);
+            dark = mix(dark, vec3(0.16, 0.16, 0.24), cityLights);
+            vec3 body = mix(bright, dark, smoothstep(0.05, 1.0, shade) * (0.55 + 0.45 * clouds.x) * smoothstep(0.0, 0.7, density));
+            // Folds: the side toward the sun is brighter. They keep an overcast sky from being one flat color.
+            vec2 fold = place * 0.34 + clouds.zy * 1.7;
+            vec2 lean = showDisk ? normalize(sunDirection.xz + vec2(1.0e-5)) * 0.035 : vec2(0.025);
+            float relief = 0.65 * (textureLod(cloudNoise, fold, 0.0).r - textureLod(cloudNoise, fold + lean, 0.0).r)
+                + 0.35 * (textureLod(cloudNoise, fold * 2.9, 0.0).g - textureLod(cloudNoise, fold * 2.9 + lean, 0.0).g);
+            float lump = textureLod(cloudNoise, fold * 0.8 + 0.37, 0.0).g - 0.5;
+            body *= clamp(1.0 + density * (0.34 * lump - 0.60 * relief), 0.70, 1.30);
+            body += min(sunDirect, vec3(1.0)) * 0.30 * pow(towardSun, 40.0) * (1.0 - density);
+            body = mix(vec3(0.055, 0.070, 0.115), body, daylight);
+            sky = mix(sky, body, smoothstep(0.0, 0.75, density) * smoothstep(0.015, 0.16, ray.y) * 0.96);
+        }
     }
     return clamp(mix(clamp(foreground, 0.0, 1.0), clamp(sky, 0.0, 1.0), skyBlend) + lights, 0.0, 1.0);
 }

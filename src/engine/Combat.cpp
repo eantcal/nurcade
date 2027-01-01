@@ -1357,6 +1357,7 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
         explosion->verticalOffset = source->verticalOffset;
         explosion->followsGround = source->followsGround;
         explosion->visible = !effectReplaced;
+        explosion->blast = info.explodes();
         explosion->setAnimationOrFallback(animation, "idle");
         explosion->animationTimeSeconds = 0.0;
         explosion->animationFrameIndex = 0;
@@ -1371,6 +1372,8 @@ void Combat::explode(const ActorScene& scene, RuntimeSpriteInfo& info)
     m_sounds.play(!info.damageEffectSound.empty() ? info.damageEffectSound
         : info.explodes() ? std::string(kExplosionSound) : std::string());
     if (info.explodes()) {
+        const auto cell = averageCellSize(scene.map);
+        plasma.burst({ x, scene.map.groundHeightAt(x, y) + cell * 0.35, y }, cell * (std::max)(1.2, info.explosionScaleCells));
         blacken(scene, { x, scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * 0.35, y }, info.explosionRadiusCells);
         damageAround(scene, info, x, y);
     }

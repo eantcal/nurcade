@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See COPYING file in the project root.
 
 #include "OpenGLRenderer.h"
+#include "OpenGLAir.h"
 #include "OpenGLDaylight.h"
 #include "OpenGLSurface.h"
 #include "FrameBuffer.h"
@@ -76,10 +77,14 @@ constexpr GLenum kTexture7 = 0x84C7;
 constexpr GLenum kTexture8 = 0x84C8;
 constexpr GLenum kTexture9 = 0x84C9;
 constexpr GLenum kTexture10 = 0x84CA;
+constexpr GLenum kTexture11 = 0x84CB;
+constexpr GLenum kTexture12 = 0x84CC;
 constexpr GLenum kTexture2DArray = 0x8C1A;
 constexpr GLenum kTextureCompareMode = 0x884C;
 constexpr GLint kCompareRefToTexture = 0x884E;
 constexpr GLenum kRg16f = 0x822F;
+constexpr GLenum kRg16 = 0x822C;
+constexpr GLenum kRgba16f = 0x881A;
 constexpr GLenum kRg = 0x8227;
 constexpr GLenum kClampToEdge = 0x812F;
 constexpr double kInstrumentSeconds = 0.05;
@@ -201,11 +206,15 @@ enum class ShadingDistance : GLint {
     Sprite,
 };
 
+constexpr auto kNoEmitter = std::numeric_limits<std::size_t>::max();
+
 struct GpuPointLight {
     std::array<GLfloat, 4> positionRange;
     std::array<GLfloat, 4> colorIntensity;
     GLint shadow = -1; // Which shadow map, or none.
-    std::size_t emitter = 0; // The model that holds the lamp.
+    GLint caster = -1; // Its place among the lamps that cast a shadow, or none.
+    std::size_t emitter = kNoEmitter; // The model that holds the lamp.
+    std::array<GLfloat, 4> cone{ 0.0f, -1.0f, 0.0f, -2.0f }; // Where a beam points, and the cosine at its edge. Every direction below -1.
 };
 
 // What a floating machine hides from one light. It is drawn again for every picture, because it never rests.
@@ -304,6 +313,14 @@ struct DrawResources {
     ShaderProgram occlusionProgram;
     GLuint occlusionFramebuffer = 0;
     GLuint occlusion = 0; // Half the size of the frame: open share and distance.
+    ShaderProgram particleProgram;
+    GLuint particleFramebuffer = 0; // Only worldColor, so that the particles can read the depth.
+    GLuint particleVertexArray = 0;
+    GLuint particleBuffer = 0;
+    ShaderProgram airProgram;
+    GLuint airFramebuffer = 0;
+    GLuint airLight = 0; // Half the size of the frame: light and distance.
+    GLuint noise = 0;
     // The finished frame. A hidden window owns no pixels that could be read back reliably.
     GLuint frameFramebuffer = 0;
     GLuint frameColor = 0;
@@ -366,6 +383,12 @@ struct DrawResources {
         glTexImage2D(GL_TEXTURE_2D, 0, kRg16f, (width + 1) / 2, (height + 1) / 2, 0, kRg, GL_FLOAT, nullptr);
         if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
             throw std::runtime_error("Could not allocate the OpenGL occlusion framebuffer.");
+        }
+        gl.bindFramebuffer(kFramebuffer, airFramebuffer);
+        glBindTexture(GL_TEXTURE_2D, airLight);
+        glTexImage2D(GL_TEXTURE_2D, 0, kRgba16f, (width + 1) / 2, (height + 1) / 2, 0, GL_RGBA, GL_FLOAT, nullptr);
+        if (gl.checkFramebufferStatus(kFramebuffer) != kFramebufferComplete) {
+            throw std::runtime_error("Could not allocate the OpenGL framebuffer of the air.");
         }
         gl.bindFramebuffer(kFramebuffer, frameFramebuffer);
         gl.bindRenderbuffer(kRenderbuffer, frameColor);
@@ -430,6 +453,14 @@ struct DrawResources {
         gl.deleteFramebuffers(1, &occlusionFramebuffer);
         glDeleteTextures(1, &occlusion);
         occlusionProgram.release(gl);
+        particleProgram.release(gl);
+        airProgram.release(gl);
+        gl.deleteFramebuffers(1, &particleFramebuffer);
+        gl.deleteFramebuffers(1, &airFramebuffer);
+        gl.deleteVertexArrays(1, &particleVertexArray);
+        gl.deleteBuffers(1, &particleBuffer);
+        glDeleteTextures(1, &airLight);
+        glDeleteTextures(1, &noise);
         glDeleteTextures(1, &worldColor);
         gl.deleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
         gl.deleteVertexArrays(1, &vertexArray);
@@ -644,7 +675,7 @@ uniform bool rigged;
 uniform float injury; // Share of the health lost by a rigged body. Negative for a machine.
 uniform vec3 plasmaGlow;
 uniform vec3 plasma; // One for a shot, two for a burst and three for a burn, then its age and a seed. Four for flames, then the time.
-// Five for falling water and six for the foam where it lands, then the time. Seven for a missile, a quarter more when it comes head on, eight for its smoke and nine for its explosion.
+// Five for falling water and six for the foam where it lands, then the time. Seven for a missile, a quarter more when it comes head on.
 uniform float liquid; // The time plus one. Zero for surfaces that do not flow.
 uniform vec4 flowNorth; // The current at the two corners to the north, then at those to the south.
 uniform vec4 flowSouth;
@@ -682,6 +713,7 @@ uniform float bounce; // Share of the light of a lamp that comes back from the r
 uniform float pointShadowScale; // The faces see a little beyond their edges.
 uniform vec4 pointLightPositionRange[MAX_POINT_LIGHTS];
 uniform vec4 pointLightColorIntensity[MAX_POINT_LIGHTS];
+uniform vec4 pointLightCone[MAX_POINT_LIGHTS]; // Where it points and the cosine at its edge. Below -1 it lights everything.
 uniform float flashlight; // Zero when it is off.
 uniform vec4 flashlightPositionRange;
 uniform vec3 flashlightDirection;
@@ -984,6 +1016,11 @@ vec3 materialLight(vec3 base, out float cavity) {
         float incidence = max(0.0, dot(normal, sunDirection));
         if (incidence > 0.0 && sunDirect.r > 0.0) {
             vec3 sunlight = sunDirect * incidence * solarVisibility(incidence, dx, dy) * floatingVisibility(-1);
+            if (clouds.x >= 0.0) {
+                // A cloud in front of the sun darkens this place, and moves on.
+                vec2 place = sunDirection.xz / (sunDirection.y + 0.12) + worldPosition.xz * clouds.w;
+                sunlight *= mix(1.0, 0.24, cloudDensity(place));
+            }
             if (pbr) sunlight *= pi * pbrResponse(base, normal, sunDirection, view, parameters.x, parameters.y, incidence);
             result += sunlight;
         }
@@ -998,7 +1035,14 @@ vec3 materialLight(vec3 base, out float cavity) {
             float incidence = clamp(dot(normal, delta) * inversesqrt(max(dot(delta, delta), 1.0e-4)), 0.0, 1.0);
             float attenuation = 1.0 - fractionSquared;
             vec4 tint = pointLightColorIntensity[i];
-            result += tint.rgb * (tint.w * bounce * attenuation * attenuation) * (pbr ? base : vec3(1.0));
+            vec4 cone = pointLightCone[i];
+            if (cone.w > -1.5) tint.w *= smoothstep(cone.w, mix(cone.w, 1.0, 0.55), -dot(delta, cone.xyz) * inversesqrt(max(dot(delta, delta), 1.0e-4)));
+            float returned = tint.w * bounce * attenuation * attenuation;
+            // A beam is narrow and strong: what comes back from it stays in its room.
+            if (cone.w > -1.5 && returned > 0.0 && pointLightShadow[i] >= 0) {
+                returned *= lampVisibility(pointLightShadow[i], -delta, normalize(delta), source.w);
+            }
+            result += tint.rgb * returned * (pbr ? base : vec3(1.0));
             if (pointLightShadow[i] >= 0 && incidence > 0.0) {
                 incidence *= lampVisibility(pointLightShadow[i], -delta, flatNormal, source.w);
             }
@@ -1134,29 +1178,6 @@ vec4 missileFront(vec2 at) {
     vec3 shell = mix(vec3(0.16, 0.18, 0.15), paint * (0.3 + 0.7 * round_), body) * (airLight() + 0.25);
     float solid = max(body, fins);
     return vec4(mix(light, shell, solid), solid);
-}
-
-vec4 missileSmoke(vec2 at) {
-    float grain = valueNoise(vec3(at * 1.8, plasma.z + plasma.y)) * 0.6 + valueNoise(vec3(at * 4.6, plasma.z - plasma.y)) * 0.4;
-    float cover = smoothstep(1.0, 0.15, length(at) + (grain - 0.5) * 0.9) * 0.50 * (1.0 - plasma.y) * (1.0 - plasma.y);
-    vec3 warm = vec3(1.0, 0.42, 0.10) * smoothstep(0.16, 0.0, plasma.y) * 0.8;
-    return vec4((vec3(0.52, 0.50, 0.48) * airLight() + warm) * cover, cover);
-}
-
-vec4 missileBlast(vec2 at) {
-    float age = plasma.y;
-    float grow = 0.30 + 0.70 * sqrt(age);
-    vec2 p = at / grow;
-    float away = length(p);
-    float grain = 0.55 * valueNoise(vec3(p * 2.1, plasma.z + age * 1.6)) + 0.30 * valueNoise(vec3(p * 5.3, plasma.z - age * 2.0))
-        + 0.15 * valueNoise(vec3(p * 12.0, plasma.z));
-    float shape = smoothstep(1.0, 0.45, away + (grain - 0.5) * 0.95);
-    float heat = clamp(shape * (1.55 - 2.1 * age) + (grain - 0.45) * 0.9, 0.0, 1.0) * smoothstep(0.85, 0.35, age);
-    vec3 fire = vec3(1.5, 0.95, 0.42) * vec3(sqrt(heat), heat, heat * heat);
-    float smoke = shape * smoothstep(0.02, 0.35, age) * (1.0 - smoothstep(0.5, 1.0, age)) * 0.80;
-    float flash = smoothstep(0.16, 0.0, age) * pow(max(0.0, 1.0 - length(at)), 1.5);
-    vec3 soot = vec3(0.13, 0.12, 0.115) * (0.5 + grain) * (airLight() + 0.2);
-    return vec4(soot * smoke + fire * shape + vec3(1.0, 0.85, 0.6) * flash, max(smoke, heat * shape * 0.6));
 }
 
 // The colour is already multiplied by its opacity, so that light adds and soot covers.
@@ -1312,14 +1333,6 @@ void main() {
     }
     if (plasma.x > 9.5) {
         color = damageColor();
-        return;
-    }
-    if (plasma.x > 8.5) {
-        color = missileBlast(texcoord);
-        return;
-    }
-    if (plasma.x > 7.5) {
-        color = missileSmoke(texcoord);
         return;
     }
     if (plasma.x > 6.5) {
@@ -1615,6 +1628,8 @@ void main() {
 uniform sampler2D worldColor;
 uniform sampler2D occlusionMap;
 uniform bool occluded;
+uniform sampler2D airMap;
+uniform bool airy;
 uniform sampler2D panorama;
 uniform sampler2D weaponFrame;
 uniform ivec4 weaponRect;
@@ -1702,6 +1717,22 @@ void main() {
     }
 
     vec3 surface = world.rgb + (1.0 - world.a) * background;
+    if (airy) {
+        ivec2 last = textureSize(airMap, 0) - 1;
+        ivec2 middle = min(ivec2(column, pixel.y) / 2, last);
+        float away = texelFetch(airMap, middle, 0).a;
+        vec3 light = vec3(0.0);
+        float weights = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            vec4 near = texelFetch(airMap, clamp(middle + ivec2(i & 3, i >> 2) - 2, ivec2(0), last), 0);
+            float weight = max(0.02, 1.0 - abs(near.a - away) / (0.08 * away));
+            light += near.rgb * weight;
+            weights += weight;
+        }
+        light = 1.0 - exp(-light / weights);
+        // Dust adds its light, and a bright background hides it.
+        surface += light * (1.0 - 0.75 * clamp(surface, 0.0, 1.0));
+    }
     ivec2 local = screenPixel - weaponRect.xy;
     if (all(lessThan(screenPixel, weaponViewport)) && all(greaterThanEqual(local, ivec2(0)))
         && all(lessThan(local, weaponRect.zw))) {
@@ -1903,6 +1934,7 @@ struct SolarUniforms {
     GLint direct = -1;
     GLint ambient = -1;
     GLint cityLights = -1;
+    GLint clouds = -1;
 
     void locate(const OpenGLFunctions& gl, GLuint program)
     {
@@ -1911,11 +1943,15 @@ struct SolarUniforms {
         direct = gl.getUniformLocation(program, "sunDirect");
         ambient = gl.getUniformLocation(program, "sunAmbient");
         cityLights = gl.getUniformLocation(program, "cityLights");
+        clouds = gl.getUniformLocation(program, "clouds");
         gl.uniform1i(gl.getUniformLocation(program, "solarSkyMask"), 7);
+        gl.uniform1i(gl.getUniformLocation(program, "cloudNoise"), 11);
     }
 
-    void update(const OpenGLFunctions& gl, const solar::Sun* sun) const
+    // The clouds are their cover, where the wind has carried them, and their size on the ground.
+    void update(const OpenGLFunctions& gl, const solar::Sun* sun, const std::array<GLfloat, 4>& sky) const
     {
+        gl.uniform4fv(clouds, 1, sky.data());
         gl.uniform1i(active, sun != nullptr);
         if (sun) {
             const auto write = [&gl](GLint location, const solar::Vec3& values) {
@@ -1948,7 +1984,15 @@ struct OpenGLRenderer::Impl {
     float zoom = 1.0f; // Of a telescopic sight.
     GLsizei shadowLamps = 0;
     std::vector<GpuPointLight> pointLights;
+    struct SolidDoor {
+        const WorldDraw* draw;
+        bool closed;
+    };
+    std::vector<SolidDoor> solidDoors;
+    std::vector<GLint> shadowOwners; // Of every shadow map, the lamp it was drawn for.
     std::vector<GpuPointLight> frameLights; // Those that this picture shows.
+    std::vector<air::Particle> particles; // Of this picture.
+    bool airy = false; // Whether this picture has light in the air.
     std::vector<FloatingShadow> floatingShadows;
     const double wallProjectionScale;
     SolarUniforms worldSolarUniforms;
@@ -1990,6 +2034,10 @@ struct OpenGLRenderer::Impl {
     GLint hazeLocation = -1;
     GLint hazeReachLocation = -1;
     GLint skyHazeLocation = -1;
+    GLint airyLocation = -1;
+    GLint pointLightConeLocation = -1;
+    std::array<GLint, 5> particleLocations{};
+    std::array<GLint, 16> airLocations{};
     GLint darkAreasLocation = -1;
     GLint darkAreaLightLocation = -1;
     GLint cameraXZLocation = -1;
@@ -2087,6 +2135,7 @@ struct OpenGLRenderer::Impl {
         pointLightCountLocation = gl.getUniformLocation(worldProgram, "pointLightCount");
         pointLightPositionRangeLocation = gl.getUniformLocation(worldProgram, "pointLightPositionRange[0]");
         pointLightColorIntensityLocation = gl.getUniformLocation(worldProgram, "pointLightColorIntensity[0]");
+        pointLightConeLocation = gl.getUniformLocation(worldProgram, "pointLightCone[0]");
         pointLightShadowLocation = gl.getUniformLocation(worldProgram, "pointLightShadow[0]");
         bounceLocation = gl.getUniformLocation(worldProgram, "bounce");
         floatingShadowCountLocation = gl.getUniformLocation(worldProgram, "floatingShadowCount");
@@ -2167,6 +2216,8 @@ struct OpenGLRenderer::Impl {
         gl.uniform1i(weaponFrameLocation, 2);
         gl.uniform1i(gl.getUniformLocation(program, "occlusionMap"), 5);
         occludedLocation = gl.getUniformLocation(program, "occluded");
+        gl.uniform1i(gl.getUniformLocation(program, "airMap"), 12);
+        airyLocation = gl.getUniformLocation(program, "airy");
 
         linkOcclusionProgram(resources);
         const auto occlusionProgram = resources.occlusionProgram.name;
@@ -2174,6 +2225,7 @@ struct OpenGLRenderer::Impl {
             gl.getUniformLocation(occlusionProgram, "lens"), gl.getUniformLocation(occlusionProgram, "reach") };
         gl.useProgram(occlusionProgram);
         gl.uniform1i(gl.getUniformLocation(occlusionProgram, "depthMap"), 0);
+        linkAirPrograms();
 
         gl.genFramebuffers(1, &resources.worldFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.worldFramebuffer);
@@ -2193,6 +2245,12 @@ struct OpenGLRenderer::Impl {
         gl.genFramebuffers(1, &resources.occlusionFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.occlusionFramebuffer);
         makeTarget(resources.occlusion, kColorAttachment);
+        gl.genFramebuffers(1, &resources.airFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.airFramebuffer);
+        makeTarget(resources.airLight, kColorAttachment);
+        gl.genFramebuffers(1, &resources.particleFramebuffer);
+        gl.bindFramebuffer(kFramebuffer, resources.particleFramebuffer);
+        gl.framebufferTexture2D(kFramebuffer, kColorAttachment, GL_TEXTURE_2D, resources.worldColor, 0);
 
         gl.genFramebuffers(1, &resources.multisampleFramebuffer);
         gl.bindFramebuffer(kFramebuffer, resources.multisampleFramebuffer);
@@ -2230,6 +2288,19 @@ struct OpenGLRenderer::Impl {
         gl.bindBuffer(kArrayBuffer, resources.spriteBuffer);
         setVertexLayout(gl);
 
+        gl.genVertexArrays(1, &resources.particleVertexArray);
+        gl.bindVertexArray(resources.particleVertexArray);
+        gl.genBuffers(1, &resources.particleBuffer);
+        gl.bindBuffer(kArrayBuffer, resources.particleBuffer);
+        const auto attribute = [&](GLuint index, GLint size, std::size_t offset) {
+            gl.enableVertexAttribArray(index);
+            gl.vertexAttribPointer(index, size, GL_FLOAT, GL_FALSE, sizeof(air::Vertex), reinterpret_cast<const void*>(offset));
+        };
+        attribute(0, 3, offsetof(air::Vertex, at));
+        attribute(1, 2, offsetof(air::Vertex, uv));
+        attribute(2, 4, offsetof(air::Vertex, color));
+        attribute(3, 4, offsetof(air::Vertex, look));
+
         gl.genVertexArrays(1, &resources.riggedVertexArray);
         gl.bindVertexArray(resources.riggedVertexArray);
         gl.genBuffers(static_cast<GLsizei>(resources.riggedBuffers.size()), resources.riggedBuffers.data());
@@ -2241,6 +2312,48 @@ struct OpenGLRenderer::Impl {
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+
+    void linkAirPrograms()
+    {
+        linkProgram(gl, resources.particleProgram, air::particleVertexShader, air::particleFragmentShader);
+        const auto particle = resources.particleProgram.name;
+        const std::array particleNames{ "worldToClip", "depthRange", "nearFade", "haze", "hazeReach" };
+        for (std::size_t i = 0; i < particleNames.size(); ++i) {
+            particleLocations[i] = gl.getUniformLocation(particle, particleNames[i]);
+        }
+        gl.useProgram(particle);
+        gl.uniform1i(gl.getUniformLocation(particle, "depthMap"), 0);
+        gl.uniform1i(gl.getUniformLocation(particle, "noiseMap"), 11);
+
+        constexpr auto whole = R"(#version 330 core
+const vec2 corners[3] = vec2[](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
+void main() {
+    gl_Position = vec4(corners[gl_VertexID], 0, 1);
+}
+)";
+        const auto light = "#version 330 core\n#define MAX_BEAMS " + std::to_string(air::kMaxBeams) + air::lightFragmentShader;
+        linkProgram(gl, resources.airProgram, whole, light.c_str());
+        const auto program = resources.airProgram.name;
+        const std::array names{ "depthRange", "lens", "roll", "eye", "rightward", "upward", "ahead", "cell", "time", "sunColor", "sunToward",
+            "solarToClip", "beamCount", "beamFrom[0]", "beamToward[0]", "beamColor[0]" };
+        static_assert(names.size() == std::tuple_size_v<decltype(airLocations)>);
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            airLocations[i] = gl.getUniformLocation(program, names[i]);
+        }
+        gl.useProgram(program);
+        gl.uniform1i(gl.getUniformLocation(program, "depthMap"), 0);
+        gl.uniform1i(gl.getUniformLocation(program, "solarShadowDepth"), 8);
+        gl.uniform1i(gl.getUniformLocation(program, "noiseMap"), 11);
+
+        const auto noise = air::makeNoise();
+        glGenTextures(1, &resources.noise);
+        gl.activeTexture(kTexture11);
+        glBindTexture(GL_TEXTURE_2D, resources.noise);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexImage2D(GL_TEXTURE_2D, 0, kRg16, air::kNoiseSize, air::kNoiseSize, 0, kRg, GL_UNSIGNED_SHORT, noise.data());
+        gl.activeTexture(kTexture0);
     }
 
     // Sprite models share the world's static buffers. They have no world surface, so
@@ -2440,19 +2553,28 @@ struct OpenGLRenderer::Impl {
         std::stable_partition(worldDraws.begin(), worldDraws.end(), [](const WorldDraw& draw) {
             return !draw.surface.cutout;
         });
+        solidDoors.clear();
+        for (const auto& draw : worldDraws) {
+            if (isSolidDoor(map, draw.surface)) solidDoors.push_back({ &draw, isClosed(map, draw.surface) });
+        }
         pointLights.clear();
-        GLint shadows = 0;
+        GLint casters = 0;
         for (std::size_t index = 0; index < map.getModels().size(); ++index) {
             const auto& model = map.getModels()[index];
             if (const auto& light = model.light) {
-                const bool castsShadow = light->range >= 1.0 && shadows < static_cast<GLint>(kMaxPointLights);
                 const auto y = map.modelBaseHeight(model) + model.height * light->heightFraction;
                 pointLights.push_back({
                     { static_cast<float>(model.x), static_cast<float>(y), static_cast<float>(model.y),
                         static_cast<float>(light->range) },
                     { light->color[0], light->color[1], light->color[2], static_cast<float>(light->intensity) },
-                    castsShadow ? shadows++ : -1, index
+                    -1, light->range >= 1.0 ? casters++ : -1, index
                 });
+            }
+        }
+        for (const auto& beam : map.beams()) {
+            if (beam.light > 0.0f) {
+                pointLights.push_back({ { beam.at[0], beam.at[1], beam.at[2], beam.reach * 1.3f },
+                    { beam.color[0], beam.color[1], beam.color[2], beam.light }, -1, casters++ });
             }
         }
         world = &map;
@@ -2494,24 +2616,82 @@ struct OpenGLRenderer::Impl {
         }
     }
 
-    void updatePointShadow()
+    // A door that lets no light through while it is closed. Doors of glass or bars, and leaves that swing, are not among them.
+    static bool isSolidDoor(const WorldMap& map, const WorldMeshSurface& surface)
+    {
+        if (!surface.wallFace || !surface.wallFace->door) return false;
+        const auto* image = map.getTexture(surface.textureKey);
+        if (!image || image->empty()) return false;
+        if (!image->hasAlpha()) return true;
+        constexpr std::uint32_t kSteps = 16;
+        std::uint32_t opaque = 0;
+        for (std::uint32_t row = 0; row < kSteps; ++row) {
+            for (std::uint32_t column = 0; column < kSteps; ++column) {
+                const auto pixel = image->getPixel((2 * column + 1) * image->width() / (2 * kSteps), (2 * row + 1) * image->height() / (2 * kSteps));
+                opaque += pixel >> 24 > 127;
+            }
+        }
+        return opaque * 10 >= kSteps * kSteps * 9;
+    }
+
+    static bool isClosed(const WorldMap& map, const WorldMeshSurface& surface)
+    {
+        return map.doorOpenAmountAt(surface.wallFace->row, surface.wallFace->column) < 0.05;
+    }
+
+    // A door that opens or closes changes the shadows of the lamps around it.
+    void followDoors(const WorldMap& map)
+    {
+        for (auto& door : solidDoors) {
+            const bool closed = isClosed(map, door.draw->surface);
+            if (door.closed == closed) continue;
+            door.closed = closed;
+            const auto& [x, y, z, radius] = door.draw->sphere;
+            for (const auto& light : pointLights) {
+                const auto& [lampX, lampY, lampZ, range] = light.positionRange;
+                if (light.caster >= 0 && std::hypot(x - lampX, y - lampY, z - lampZ) < range + radius) {
+                    std::replace(shadowOwners.begin(), shadowOwners.end(), light.caster, -1);
+                }
+            }
+        }
+    }
+
+    // Every shadow map is out of date, because the map or what moves in it has changed.
+    void forgetPointShadows()
     {
         movingModels.clear();
         for (const auto& pose : poses) {
             movingModels.push_back(pose.modelIndex);
         }
-        const auto casting = std::count_if(pointLights.begin(), pointLights.end(),
-            [](const GpuPointLight& light) { return light.shadow >= 0; });
-        if (casting == 0) {
-            return;
+        shadowOwners.assign(std::min(kMaxPointLights, static_cast<std::size_t>(std::count_if(pointLights.begin(), pointLights.end(),
+            [](const GpuPointLight& light) { return light.caster >= 0; }))), -1);
+    }
+
+    // A level can have more lamps than shadow maps. The maps go to the lamps of this picture, and stay with them while they can.
+    void updatePointShadows(const WorldMap& map)
+    {
+        followDoors(map);
+        std::array<bool, kMaxPointLights> kept{};
+        for (auto& light : frameLights) {
+            if (light.caster < 0) continue;
+            const auto owner = std::find(shadowOwners.begin(), shadowOwners.end(), light.caster);
+            if (owner == shadowOwners.end()) continue;
+            light.shadow = static_cast<GLint>(owner - shadowOwners.begin());
+            kept[static_cast<std::size_t>(light.shadow)] = true;
         }
-        prepareShadowMaps(static_cast<GLsizei>(casting));
-        for (const auto& light : pointLights) {
-            if (light.shadow >= 0) {
-                renderPointShadow(light);
-            }
+        bool ready = false;
+        std::size_t next = 0;
+        for (auto& light : frameLights) {
+            if (light.caster < 0 || light.shadow >= 0) continue;
+            while (kept[next]) ++next;
+            if (!ready) prepareShadowMaps(static_cast<GLsizei>(shadowOwners.size()));
+            ready = true;
+            light.shadow = static_cast<GLint>(next);
+            shadowOwners[next] = light.caster;
+            kept[next] = true;
+            renderPointShadow(light);
         }
-        glEnable(GL_CULL_FACE);
+        if (ready) glEnable(GL_CULL_FACE);
     }
 
     const ModelPose* findPose(const WorldMeshSurface& surface) const
@@ -2621,11 +2801,13 @@ struct OpenGLRenderer::Impl {
             const bool solid = !surface.cutout && surface.textureKey != 0
                 && !MapCell::isTransparentTexture(surface.textureKey);
             const bool door = surface.wallFace && surface.wallFace->door;
+            const bool closedDoor = door && std::any_of(solidDoors.begin(), solidDoors.end(),
+                [&draw](const SolidDoor& entry) { return entry.draw == &draw && entry.closed; });
             // Posed geometry is excluded from the cached shadow until it settles.
             const bool moving = surface.modelIndex && std::find(movingModels.begin(), movingModels.end(),
                 *surface.modelIndex) != movingModels.end();
             const auto& [x, y, z, radius] = draw.sphere;
-            if (solid && !door && surface.modelIndex != light.emitter && !moving && !isBackdrop(*world, surface)
+            if ((closedDoor || (solid && !door)) && surface.modelIndex != light.emitter && !moving && !isBackdrop(*world, surface)
                 && std::hypot(x - lampX, y - lampY, z - lampZ) < range + radius) {
                 shadowCasters.push_back(&draw);
             }
@@ -2752,7 +2934,7 @@ struct OpenGLRenderer::Impl {
     {
         gl.bindFramebuffer(kFramebuffer, resources.frameFramebuffer);
         gl.useProgram(resources.compositeProgram.name);
-        compositeSolarUniforms.update(gl, sun);
+        compositeSolarUniforms.update(gl, sun, cloudsOf(scene));
         gl.bindVertexArray(resources.vertexArray);
         const auto* panorama = loadWorldTexture(resources, scene.map, MapCell::TRANSPARENT_TEXTURE_KEY);
         gl.activeTexture(kTexture1);
@@ -2761,6 +2943,7 @@ struct OpenGLRenderer::Impl {
         glBindTexture(GL_TEXTURE_2D, resources.worldColor);
 
         gl.uniform1i(occludedLocation, ambientOcclusion && panoramic);
+        gl.uniform1i(airyLocation, airy);
         gl.uniform1i(hasPanoramaLocation, panorama != nullptr);
         const auto haze = hazeOf(scene.map, sun);
         gl.uniform4fv(skyHazeLocation, 1, haze.data());
@@ -2826,8 +3009,12 @@ struct OpenGLRenderer::Impl {
         }
         for (const auto& burst : plasma.bursts) {
             if (burst.blast > 0.0) {
-                const auto left = static_cast<float>(1.0 - burst.age / burst.seconds());
-                fire(burst.at, 4.5f, 3.2f * left * left);
+                // A flash, then the glow of the fire.
+                const auto age = static_cast<float>(burst.age);
+                const auto left = std::max(0.0f, 1.0f - age / static_cast<float>(Plasma::kBlastSeconds));
+                if (left > 0.0f) {
+                    fire(burst.at, 5.5f, 4.5f * std::exp(-9.0f * age) + 2.4f * left * left * (1.0f + 0.25f * std::sin(age * 47.0f)));
+                }
                 continue;
             }
             glow(burst.at, burst.color, 2.4f, 1.8f * static_cast<float>(1.0 - burst.age / Plasma::kBurstSeconds));
@@ -2837,6 +3024,22 @@ struct OpenGLRenderer::Impl {
     static float inverseDepthShading(const OpenGLLighting& lighting)
     {
         return lighting.depthShading > 0.0 ? static_cast<float>(1.0 / std::max(1.0, lighting.depthShading)) : 0.0f;
+    }
+
+    static double runningSeconds(const RenderSceneView& scene) noexcept
+    {
+        return scene.instruments ? (*scene.instruments)[InstrumentReadings::Time] : 0.0;
+    }
+
+    static std::array<GLfloat, 4> cloudsOf(const RenderSceneView& scene)
+    {
+        const auto& clouds = scene.map.clouds();
+        if (clouds.most <= 0.0f) {
+            return { -1.0f, 0.0f, 0.0f, 0.0f };
+        }
+        const auto time = runningSeconds(scene);
+        return { air::cloudCover(clouds, time), static_cast<float>(std::fmod(time * 0.0016, 64.0)), static_cast<float>(std::fmod(time * 0.0007, 64.0)),
+            1.0f / (16.0f * static_cast<float>(scene.map.getCellDx())) };
     }
 
     static float sceneSeconds(const RenderSceneView& scene) noexcept
@@ -3026,7 +3229,17 @@ struct OpenGLRenderer::Impl {
         auto& lights = frameLights;
         lights = pointLights;
         for (auto& light : lights) {
-            light.colorIntensity[3] *= flicker(scene, light.emitter);
+            if (light.emitter != kNoEmitter) light.colorIntensity[3] *= flicker(scene, light.emitter);
+        }
+        // The lamps with a beam come last, in the order of the map.
+        auto beamLight = lights.end() - std::count_if(scene.map.beams().begin(), scene.map.beams().end(), [](const auto& beam) { return beam.light > 0.0f; });
+        for (const auto& beam : scene.map.beams()) {
+            if (beam.light > 0.0f) {
+                const auto now = air::beamAt(beam, runningSeconds(scene));
+                beamLight->cone = { now.toward[0], now.toward[1], now.toward[2], std::cos(0.5f * beam.angle) };
+                beamLight->colorIntensity[3] *= now.strength;
+                ++beamLight;
+            }
         }
         for (const auto& pose : scene.modelPoses) {
             for (auto& light : lights) {
@@ -3036,7 +3249,7 @@ struct OpenGLRenderer::Impl {
                         light.positionRange[axis] = pose.transform[axis] * rest[0] + pose.transform[4 + axis] * rest[1]
                             + pose.transform[8 + axis] * rest[2] + pose.transform[12 + axis];
                     }
-                    light.shadow = -1; // Its shadow map belongs to the place where it rests.
+                    light.caster = -1; // Its shadow map belongs to the place where it rests.
                 }
             }
         }
@@ -3081,14 +3294,17 @@ struct OpenGLRenderer::Impl {
         std::array<GLint, kMaxPointLights> shadows{};
         std::array<GLfloat, kMaxPointLights * 4> positions;
         std::array<GLfloat, kMaxPointLights * 4> colors;
+        std::array<GLfloat, kMaxPointLights * 4> cones;
         for (std::size_t i = 0; i < count; ++i) {
             shadows[i] = lights[i].shadow;
             std::copy(lights[i].positionRange.begin(), lights[i].positionRange.end(), positions.begin() + i * 4);
             std::copy(lights[i].colorIntensity.begin(), lights[i].colorIntensity.end(), colors.begin() + i * 4);
+            std::copy(lights[i].cone.begin(), lights[i].cone.end(), cones.begin() + i * 4);
         }
         gl.uniform1iv(pointLightShadowLocation, static_cast<GLsizei>(count), shadows.data());
         gl.uniform4fv(pointLightPositionRangeLocation, static_cast<GLsizei>(count), positions.data());
         gl.uniform4fv(pointLightColorIntensityLocation, static_cast<GLsizei>(count), colors.data());
+        gl.uniform4fv(pointLightConeLocation, static_cast<GLsizei>(count), cones.data());
     }
 
     // The beam meets the middle of the picture. The hand holds the lamp a little below and to the right of the eyes.
@@ -3393,7 +3609,7 @@ struct OpenGLRenderer::Impl {
         const auto [forwardX, forwardZ] = heading;
 
         for (const auto& sprite : scene.sprites) {
-            if (!sprite.visible || sprite.scale <= 0.0 || sprite.model) {
+            if (!sprite.visible || sprite.scale <= 0.0 || sprite.model || sprite.blast) {
                 continue;
             }
 
@@ -3493,7 +3709,7 @@ struct OpenGLRenderer::Impl {
     void drawPlasma(const RenderSceneView& scene, std::pair<float, float> heading, const CameraProjection& projection)
     {
         const auto* plasma = scene.plasma;
-        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty() && plasma->smoke.empty()
+        if (!plasma || (plasma->marks.empty() && plasma->bolts.empty() && plasma->bursts.empty()
                 && plasma->shards.empty() && scene.map.brokenGlass().empty())) {
             return;
         }
@@ -3565,20 +3781,6 @@ struct OpenGLRenderer::Impl {
         const auto [cameraX, cameraZ] = scene.camera.getPosition();
         const Plasma::Point eye{ cameraX,
             scene.map.getCellDy() * scene.camera.getCenterProj() + scene.map.groundHeightAt(cameraX, cameraZ), cameraZ };
-        const auto distance = [&](const Plasma::Point& at) {
-            return (at[0] - eye[0]) * heading.first + (at[2] - eye[2]) * heading.second;
-        };
-        std::vector<const Plasma::Puff*> puffs;
-        for (const auto& puff : plasma->smoke) {
-            puffs.push_back(&puff);
-        }
-        std::sort(puffs.begin(), puffs.end(), [&](const auto* a, const auto* b) { return distance(a->at) > distance(b->at); });
-        for (const auto* puff : puffs) {
-            const auto age = puff->age / puff->seconds;
-            auto at = puff->at;
-            at[1] += cell * 0.10 * age;
-            light(8.0f, age, at, cell * (0.05 + 0.15 * std::sqrt(age)) * puff->size);
-        }
         for (const auto& bolt : plasma->bolts) {
             if (bolt.missile()) {
                 drawMissile(bolt, eye, cell, sceneSeconds(scene), draw);
@@ -3596,27 +3798,231 @@ struct OpenGLRenderer::Impl {
             }
         }
         for (const auto& burst : plasma->bursts) {
-            const auto age = burst.age / burst.seconds();
             if (burst.blast <= 0.0) {
                 tint(burst.color);
-                light(2.0f, age, burst.at, cell * 0.32);
-                continue;
-            }
-            // Three balls of fire side by side, because the floor and the ceiling would cut a single large one.
-            // One in the face must not hide the whole picture.
-            const auto room = std::hypot(burst.at[0] - eye[0], burst.at[2] - eye[2]) * 0.6;
-            const auto radius = (std::min)({ burst.blast * 0.6, cell * 0.55, (std::max)(room, cell * 0.12) });
-            for (const double aside : { -0.55, 0.55, 0.0 }) {
-                auto at = burst.at;
-                at[0] += right[0] * aside * radius;
-                at[1] = (std::max)(at[1], scene.map.groundHeightAt(at[0], at[2]) + radius * 0.85);
-                at[2] += right[2] * aside * radius;
-                light(9.0f, age, at, aside == 0.0 ? radius : radius * 0.75);
+                light(2.0f, burst.age / burst.seconds(), burst.at, cell * 0.32);
             }
         }
         gl.uniform3f(plasmaLocation, 0.0f, 0.0f, 0.0f);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
+    }
+
+    // The light that reaches something in the air.
+    air::Vec3 lightAt(const RenderSceneView& scene, const air::Vec3& at, float brightness, const solar::Sun* sun) const
+    {
+        for (const auto& area : scene.map.darkAreas()) {
+            if (at[0] >= area.minX && at[0] <= area.maxX && at[2] >= area.minZ && at[2] <= area.maxZ) {
+                brightness *= area.light;
+            }
+        }
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        const auto* block = scene.map.blockAtCell(static_cast<int>(at[2] / static_cast<float>(scene.map.getCellDy())), static_cast<int>(at[0] / cell));
+        const bool open = !block || !block->ceiling.present;
+        air::Vec3 light{};
+        for (std::size_t i = 0; i < 3; ++i) {
+            light[i] = brightness * (sun ? 0.75f * sun->ambient[i] + (open ? 0.45f * sun->direct[i] : 0.0f) : 0.60f);
+        }
+        for (const auto& lamp : frameLights) {
+            const auto x = at[0] - lamp.positionRange[0], y = at[1] - lamp.positionRange[1], z = at[2] - lamp.positionRange[2];
+            const auto squared = x * x + y * y + z * z;
+            const auto left = 1.0f - squared / (lamp.positionRange[3] * lamp.positionRange[3]);
+            if (left <= 0.0f) {
+                continue;
+            }
+            auto strength = 0.42f * lamp.colorIntensity[3] * left * left;
+            if (lamp.cone[3] > -1.5f) {
+                const auto aligned = (x * lamp.cone[0] + y * lamp.cone[1] + z * lamp.cone[2]) / std::sqrt(std::max(squared, 1.0f));
+                strength *= 1.6f * air::smooth(lamp.cone[3], 1.0f, aligned);
+            }
+            for (std::size_t i = 0; i < 3; ++i) {
+                light[i] += strength * lamp.colorIntensity[i];
+            }
+        }
+        for (auto& value : light) {
+            value = std::min(value, 1.3f);
+        }
+        return light;
+    }
+
+    void collectParticles(const RenderSceneView& scene)
+    {
+        particles.clear();
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        const auto single = [](const Plasma::Point& p) { return air::Vec3{ static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2]) }; };
+        const auto& vapors = scene.map.vapors();
+        for (std::size_t i = 0; i < vapors.size(); ++i) {
+            const auto& vapor = vapors[i];
+            const auto half = 0.5f * vapor.rise;
+            const std::array<float, 4> sphere{ vapor.at[0] + vapor.toward[0] * half + 0.5f * vapor.drift[0], vapor.at[1] + vapor.toward[1] * half,
+                vapor.at[2] + vapor.toward[2] * half + 0.5f * vapor.drift[1], half + vapor.spread + 0.5f * std::hypot(vapor.drift[0], vapor.drift[1]) };
+            if (inView(sphere) && std::hypot(sphere[0] - eye[0], sphere[2] - eye[2]) < 20.0f * cell * zoom) {
+                air::addVapor(particles, vapor, i, runningSeconds(scene));
+            }
+        }
+        if (!scene.plasma) {
+            return;
+        }
+        for (const auto& puff : scene.plasma->smoke) {
+            const auto age = static_cast<float>(puff.age / puff.seconds);
+            auto at = single(puff.at);
+            const auto seed = std::fmod(std::abs(at[0] + at[1] + at[2]), 61.0f);
+            at[1] += cell * 0.10f * age;
+            particles.push_back({ air::Kind::Puff, at, cell * (0.06f + 0.16f * std::sqrt(age)) * static_cast<float>(puff.size), { 0.55f, 0.53f, 0.51f },
+                0.62f * (1.0f - age) * (1.0f - age), std::max(0.0f, 0.75f - 5.0f * age), seed });
+        }
+        for (const auto& burst : scene.plasma->bursts) {
+            if (burst.blast <= 0.0) {
+                continue;
+            }
+            const auto at = single(burst.at);
+            const auto ground = static_cast<float>(scene.map.groundHeightAt(burst.at[0], burst.at[2]));
+            const auto* block = scene.map.blockAtCell(static_cast<int>(burst.at[2] / scene.map.getCellDy()), static_cast<int>(burst.at[0] / scene.map.getCellDx()));
+            const auto top = block && block->ceiling.present && block->ceiling.height > 0 ? static_cast<float>(block->ceiling.height) : at[1] + 40.0f * cell;
+            air::addBlast(particles, at, std::clamp(static_cast<float>(burst.blast) * 0.45f, 0.38f * cell, 1.1f * cell), cell, ground, top,
+                static_cast<float>(burst.age), static_cast<float>(burst.smokeSeconds));
+        }
+    }
+
+    // Fire, smoke and steam. They read the depth of the finished picture, so that surfaces do not cut them.
+    void drawParticles(const RenderSceneView& scene, const std::array<GLfloat, 16>& matrix, std::pair<float, float> heading,
+        const CameraProjection& projection, float brightness, const solar::Sun* sun)
+    {
+        const air::Vec3 ahead{ heading.first * projection.pitchCosine, projection.pitchSine, heading.second * projection.pitchCosine };
+        const air::Vec3 right{ -heading.second, 0.0f, heading.first };
+        const air::Vec3 up{ -heading.first * projection.pitchSine, projection.pitchCosine, -heading.second * projection.pitchSine };
+        const auto depth = [&](const air::Particle& p) {
+            return (p.at[0] - eye[0]) * ahead[0] + (p.at[1] - eye[1]) * ahead[1] + (p.at[2] - eye[2]) * ahead[2];
+        };
+        std::erase_if(particles, [&](const auto& p) { return depth(p) < -p.radius; });
+        std::sort(particles.begin(), particles.end(), [&](const auto& a, const auto& b) { return depth(a) > depth(b); });
+        std::vector<air::Vertex> vertices;
+        vertices.reserve(particles.size() * 6);
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        for (const auto& p : particles) {
+            auto color = p.color;
+            if (p.kind == air::Kind::Puff) {
+                const auto light = lightAt(scene, p.at, brightness, sun);
+                for (std::size_t i = 0; i < 3; ++i) color[i] *= light[i];
+            }
+            auto side = right, along = up;
+            auto wide = p.radius, tall = p.radius;
+            if (p.kind == air::Kind::Spark) {
+                // A line along its path, turned toward the camera.
+                const auto length = std::max(1.0e-3f, std::hypot(p.stretch[0], p.stretch[1], p.stretch[2]));
+                for (std::size_t i = 0; i < 3; ++i) along[i] = p.stretch[i] / length;
+                const air::Vec3 view{ p.at[0] - eye[0], p.at[1] - eye[1], p.at[2] - eye[2] };
+                side = { along[1] * view[2] - along[2] * view[1], along[2] * view[0] - along[0] * view[2], along[0] * view[1] - along[1] * view[0] };
+                const auto size = std::max(1.0e-3f, std::hypot(side[0], side[1], side[2]));
+                for (auto& value : side) value /= size;
+                tall = std::max(length, p.radius);
+            }
+            const auto corner = [&](float u, float v) {
+                air::Vertex vertex{ p.at, { u, v }, { color[0], color[1], color[2], p.alpha },
+                    { static_cast<float>(p.kind), p.heat, p.seed, std::max(0.02f * cell, p.kind == air::Kind::Spark ? 0.0f : 0.55f * p.radius) } };
+                for (std::size_t i = 0; i < 3; ++i) vertex.at[i] += side[i] * u * wide + along[i] * v * tall;
+                return vertex;
+            };
+            for (const auto& [u, v] : { std::pair{ -1.0f, -1.0f }, { 1.0f, -1.0f }, { -1.0f, 1.0f }, { -1.0f, 1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f } }) {
+                vertices.push_back(corner(u, v));
+            }
+        }
+        if (vertices.empty()) {
+            return;
+        }
+        gl.bindFramebuffer(kFramebuffer, resources.particleFramebuffer);
+        gl.useProgram(resources.particleProgram.name);
+        glBindTexture(GL_TEXTURE_2D, resources.worldDepth);
+        gl.uniformMatrix4fv(particleLocations[0], 1, GL_FALSE, matrix.data());
+        gl.uniform2f(particleLocations[1], kNearPlane, farPlaneOf(scene.map, backdropReach));
+        gl.uniform2f(particleLocations[2], 0.10f * cell, 0.75f * cell);
+        const auto haze = hazeOf(scene.map, sun);
+        gl.uniform4fv(particleLocations[3], 1, haze.data());
+        gl.uniform2f(particleLocations[4], scene.map.haze().start, scene.map.haze().full);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glEnable(GL_BLEND);
+        gl.blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        gl.bindVertexArray(resources.particleVertexArray);
+        gl.bindBuffer(kArrayBuffer, resources.particleBuffer);
+        gl.bufferData(kArrayBuffer, static_cast<std::ptrdiff_t>(vertices.size() * sizeof(air::Vertex)), vertices.data(), kStreamDraw);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
+        glDisable(GL_BLEND);
+        glEnable(GL_CULL_FACE);
+        glEnable(GL_DEPTH_TEST);
+    }
+
+    // The rays of the sun and the beams of lamps. False when there is nothing to see.
+    bool lightAir(const RenderSceneView& scene, const CameraProjection& projection, std::pair<float, float> heading, const solar::Sun* sun, int width, int height)
+    {
+        const auto cell = static_cast<float>(scene.map.getCellDx());
+        std::vector<std::pair<float, const WorldBeam*>> shown;
+        for (const auto& beam : scene.map.beams()) {
+            const auto now = air::beamAt(beam, runningSeconds(scene));
+            const auto half = 0.5f * beam.reach;
+            const std::array<float, 4> sphere{ beam.at[0] + now.toward[0] * half, beam.at[1] + now.toward[1] * half, beam.at[2] + now.toward[2] * half,
+                std::hypot(half, beam.radius + beam.reach * std::tan(0.5f * beam.angle)) };
+            const auto away = std::hypot(sphere[0] - eye[0], sphere[2] - eye[2]) - sphere[3];
+            if (beam.glow > 0.0f && inView(sphere) && away < 24.0f * cell) shown.push_back({ away, &beam });
+        }
+        std::sort(shown.begin(), shown.end());
+        shown.resize(std::min(shown.size(), air::kMaxBeams));
+        const auto rays = sun && sun->direct[0] > 0.0f ? scene.map.sunRays() : 0.0f;
+        if (shown.empty() && rays <= 0.0f) {
+            return false;
+        }
+        std::array<GLfloat, 4 * air::kMaxBeams> from{}, toward{}, color{};
+        for (std::size_t i = 0; i < shown.size(); ++i) {
+            const auto& beam = *shown[i].second;
+            const auto now = air::beamAt(beam, runningSeconds(scene));
+            // One that is far away fades before it is left out.
+            const auto strength = beam.glow * now.strength * (1.0f - air::smooth(18.0f * cell, 24.0f * cell, shown[i].first));
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                from[4 * i + axis] = beam.at[axis];
+                toward[4 * i + axis] = now.toward[axis];
+                color[4 * i + axis] = beam.color[axis] * strength;
+            }
+            from[4 * i + 3] = beam.reach;
+            toward[4 * i + 3] = std::tan(0.5f * beam.angle);
+            color[4 * i + 3] = beam.radius;
+        }
+        gl.bindFramebuffer(kFramebuffer, resources.airFramebuffer);
+        glViewport(0, 0, (width + 1) / 2, (height + 1) / 2);
+        gl.useProgram(resources.airProgram.name);
+        gl.bindVertexArray(resources.vertexArray);
+        glBindTexture(GL_TEXTURE_2D, resources.worldDepth);
+        gl.uniform2f(airLocations[0], kNearPlane, farPlaneOf(scene.map, backdropReach));
+        gl.uniform3f(airLocations[1], projection.focalX, projection.focalY, projection.horizon);
+        gl.uniform3f(airLocations[2], std::cos(projection.roll), std::sin(projection.roll), projection.aspect);
+        gl.uniform3f(airLocations[3], eye[0], eye[1], eye[2]);
+        gl.uniform3f(airLocations[4], -heading.second, 0.0f, heading.first);
+        gl.uniform3f(airLocations[5], -heading.first * projection.pitchSine, projection.pitchCosine, -heading.second * projection.pitchSine);
+        gl.uniform3f(airLocations[6], heading.first * projection.pitchCosine, projection.pitchSine, heading.second * projection.pitchCosine);
+        gl.uniform1f(airLocations[7], cell);
+        gl.uniform1f(airLocations[8], sceneSeconds(scene));
+        std::array<GLfloat, 4> sunlight{ 0.0f, 0.0f, 0.0f, rays };
+        if (rays > 0.0f) {
+            // At dusk the sun is weak, but the eyes are used to it.
+            const auto most = std::max({ sun->direct[0], sun->direct[1], sun->direct[2] });
+            for (std::size_t i = 0; i < 3; ++i) sunlight[i] = sun->direct[i] / std::sqrt(most);
+        }
+        gl.uniform4fv(airLocations[9], 1, sunlight.data());
+        if (rays > 0.0f) {
+            gl.uniform3f(airLocations[10], sun->direction[0], sun->direction[1], sun->direction[2]);
+            gl.uniformMatrix4fv(airLocations[11], 1, GL_FALSE, solarToClip.data());
+        }
+        gl.uniform1i(airLocations[12], static_cast<GLint>(shown.size()));
+        gl.uniform4fv(airLocations[13], static_cast<GLsizei>(air::kMaxBeams), from.data());
+        gl.uniform4fv(airLocations[14], static_cast<GLsizei>(air::kMaxBeams), toward.data());
+        gl.uniform4fv(airLocations[15], static_cast<GLsizei>(air::kMaxBeams), color.data());
+        glDisable(GL_DEPTH_TEST);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glEnable(GL_DEPTH_TEST);
+        glViewport(0, 0, width, height);
+        gl.activeTexture(kTexture12);
+        glBindTexture(GL_TEXTURE_2D, resources.airLight);
+        gl.activeTexture(kTexture0);
+        return true;
     }
 
     // A curved sheet of water for each fall, with foam where it lands.
@@ -3845,7 +4251,7 @@ struct OpenGLRenderer::Impl {
             uploadWorld(scene.map);
         }
         if (changedWorld || !samePoses) {
-            updatePointShadow();
+            forgetPointShadows();
         }
         if (frame.width() != static_cast<std::uint32_t>(width)
             || frame.height() != static_cast<std::uint32_t>(height)) {
@@ -3871,6 +4277,7 @@ struct OpenGLRenderer::Impl {
         }
         const auto* activeSun = sun ? &*sun : nullptr;
         collectLights(scene);
+        updatePointShadows(scene.map);
         updateFloatingShadows(scene, activeSun);
         smoothSurfaces = mode == OpenGLProjection::Panoramic;
         resources.bindWorldTarget(width, height, smoothSurfaces ? antialiasing : 1);
@@ -3879,7 +4286,7 @@ struct OpenGLRenderer::Impl {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         gl.useProgram(resources.worldProgram.name);
-        worldSolarUniforms.update(gl, activeSun);
+        worldSolarUniforms.update(gl, activeSun, cloudsOf(scene));
         if (activeSun) gl.uniformMatrix4fv(solarToClipLocation, 1, GL_FALSE, solarToClip.data());
         setLighting(scene, lighting);
         const auto haze = hazeOf(scene.map, activeSun);
@@ -3977,10 +4384,13 @@ struct OpenGLRenderer::Impl {
         drawPlasma(scene, heading, projection);
         drawHologram(scene, heading);
         gl.bindSampler(0, 0);
-        resources.resolveWorldTarget(occluded);
+        collectParticles(scene);
+        resources.resolveWorldTarget(occluded || !particles.empty());
         if (occluded) {
             measureOcclusion(scene, projection, width, height);
         }
+        airy = occluded && lightAir(scene, projection, heading, activeSun, width, height);
+        drawParticles(scene, matrix, heading, projection, static_cast<float>(std::clamp(lighting.brightness, 0.05, 2.0)), activeSun);
         compositeFrame(scene, projection, width, height, mode == OpenGLProjection::Panoramic, activeSun);
 
         glReadBuffer(kColorAttachment);

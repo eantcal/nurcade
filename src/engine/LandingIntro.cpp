@@ -797,6 +797,7 @@ void LandingIntro::advanceEffects(double seconds)
         m_effects.smoke.clear();
         const auto [x, height, z] = flight.place(2.6 * cell, 0.75 * cell, 0.7 * cell);
         m_effects.burst({ x, height, z }, 1.6 * cell);
+        m_effects.bursts.back().smokeSeconds = 1.2; // The ship flies out of it.
     }
     // The hull burns on the right of the windscreen, and the smoke stays behind.
     for (crash.smoke -= seconds; crash.smoke <= 0.0; crash.smoke += 0.035) {

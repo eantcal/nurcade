@@ -196,10 +196,10 @@ One shader draws every surface of the world. Uniforms select the features that a
 |---|---|---|
 | Map | 2048 × 2048 depth texture | Six layers of 384 × 384 per light |
 | Covers | The whole level | The range of each light |
-| Updated | When the game minute changes, or every frame while a placed model moves | When the level loads, or when a placed model starts or stops moving |
+| Updated | When the game minute changes, or every frame while a placed model moves | When a light comes among the 16 of the picture, when a placed model starts or stops moving, or when a door opens or closes near it |
 | Edges | Softened over 9 filtered samples | Softened over 9 filtered samples |
 
-Doors, walls with holes, sprites and sprite models cast no shadow. Rigged models darken the floor under the body and feet with soft patches instead. Machines that float, those with `hover` and a rig, do cast a real shadow: each frame draws them into small depth maps of 256 × 256, one for the sun and for each of the three nearest lamps, up to six in all. Their jets also give a blue light, stronger the faster they go. Their muzzle flashes add a short-lived light, without shadows.
+Walls with holes, sprites and sprite models cast no shadow. A door of solid panels stops the light of lamps while it is closed, and never that of the sun. Rigged models darken the floor under the body and feet with soft patches instead. Machines that float, those with `hover` and a rig, do cast a real shadow: each frame draws them into small depth maps of 256 × 256, one for the sun and for each of the three nearest lamps, up to six in all. Their jets also give a blue light, stronger the faster they go. Their muzzle flashes add a short-lived light, without shadows.
 
 ### Corners and contacts
 
@@ -360,6 +360,8 @@ part has no translation, so that a voice never reads the wrong language. `transl
 **Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.
 
 **What is not drawn.** The renderer skips models outside the view, and those with `visibleCells` beyond that distance. `haze` blends the distance into one color.
+
+**Air.** [`OpenGLAir.h`](../../src/render/OpenGLAir.h) holds what has no surface. Explosions, smoke and steam are particles whose place follows from their age alone, so nothing is stored between two pictures. They fade where they touch a surface. A blast of `Plasma` lives on as smoke for `kBlastSmokeSeconds`, and OpenGL then skips the sprite marked `blast`, which the raycaster still shows. In High quality a pass at half the size walks along each view ray. It adds the sun where its shadow map is clear, and the cones of the eight nearest `beams`. The light of a beam uses the same shadow maps as the other lamps. `air::cloudCover` gives the share of the sky under clouds, and the same pattern in [`OpenGLDaylight.h`](../../src/render/OpenGLDaylight.h) draws them and darkens the ground below.
 
 **Hologram.** [`MapHologram`](../../src/engine/MapHologram.h) paints the floor map into an image. The renderer places that image in the world above the guide. [`Recording`](../../src/engine/Recording.h) paints the pages of a message in the same way. Each player gives it the fonts and pictures through `HologramTools`, and the guide chooses a free place in front of the player.
 

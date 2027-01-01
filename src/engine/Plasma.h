@@ -23,7 +23,8 @@ public:
     static constexpr Point kGreen{ 0.16, 1.0, 0.42 };
 
     static constexpr double kBurstSeconds = 0.35;
-    static constexpr double kBlastSeconds = 0.9;
+    static constexpr double kBlastSeconds = 0.9; // Of the fire.
+    static constexpr double kBlastSmokeSeconds = 3.4; // Until its smoke is gone.
     static constexpr double kPuffSeconds = 1.3;
 
     struct Bolt {
@@ -62,8 +63,9 @@ public:
         double age = 0.0;
         double blast = 0.0; // Radius of the explosion of a missile in world units. Zero for plasma.
         Point color = kGreen;
+        double smokeSeconds = kBlastSmokeSeconds;
 
-        double seconds() const noexcept { return blast > 0.0 ? kBlastSeconds : kBurstSeconds; }
+        double seconds() const noexcept { return blast > 0.0 ? smokeSeconds : kBurstSeconds; }
     };
 
     // Smoke behind a missile, or dust where a bullet hits.
