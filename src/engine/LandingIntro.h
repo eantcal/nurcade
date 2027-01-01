@@ -130,6 +130,15 @@ private:
         std::optional<std::size_t> spriteIndex;
     };
 
+    // The player, seen from outside, on the way down the ramp. Then they watch the ship leave.
+    struct Walker {
+        std::array<double, 2> rest{}; // The place of the sprite aboard, in world units.
+        double start = 0.0; // Seconds from the start of the descent.
+        double speed = 0.0; // World units in a second.
+        std::vector<Vector> path; // Smooth. Heights count from the landing place.
+        std::optional<std::size_t> spriteIndex;
+    };
+
     // The ship lets the player out, closes its ramp and leaves.
     struct Departure {
         double hold = 0.0; // Seconds with the ramp down.
@@ -138,6 +147,7 @@ private:
         std::vector<Line> lines; // Times count from the start of the descent.
         std::string sound;
         double watching = 0.0; // Where the player on the ground looks at first, in radians.
+        std::optional<Walker> walker;
     };
 
     // Turns with the road, together with the hands that hold it.
@@ -194,6 +204,7 @@ private:
     Vector missileAt(double left) const; // Seconds before the hit.
     void advanceEffects(double seconds);
     void animateSpeaker(SpriteCollection& sprites);
+    void moveWalker(SpriteCollection& sprites, const WorldMap& map);
     const std::vector<Line>* lines() const noexcept; // Of the current phase, or null.
     // From the place of the model at rest to the one in flight.
     Vector inFlight(const Vector& point) const;

@@ -394,6 +394,25 @@ void LandingIntro::readDeparture(const nlohmann::json& world, const WorldMap& ma
         points.push_back({ (*point)[0] * map.getCellDx(), (*point)[1] * map.getCellDy(), (*point)[2] * map.getCellDy() });
     }
     result.path = smoothPath(points, kPathStep * map.getCellDx());
+    if (const auto walker = config->find("walker"); walker != config->end() && walker->is_object()) {
+        Walker person;
+        person.start = readJsonDouble(*walker, "startSeconds", 0.0);
+        person.speed = readJsonDouble(*walker, "cellsPerSecond", 0.0) * map.getCellDx();
+        std::vector<Vector> steps;
+        if (const auto nodes = walker->find("path"); nodes != walker->end() && nodes->is_array() && nodes->size() <= 200) {
+            for (const auto& node : *nodes) {
+                if (const auto point = readVector(node, { "xCell", "heightCells", "yCell" })) {
+                    steps.push_back({ (*point)[0] * map.getCellDx(), (*point)[1] * map.getCellDy(), (*point)[2] * map.getCellDy() });
+                }
+            }
+        }
+        const auto rest = walker->find("sprite");
+        if (steps.size() >= 2 && person.speed > 0.0 && rest != walker->end() && rest->is_object()) {
+            person.rest = { readJsonDouble(*rest, "xCell", 0.0) * map.getCellDx(), readJsonDouble(*rest, "yCell", 0.0) * map.getCellDy() };
+            person.path = smoothPath(steps, kPathStep * map.getCellDx());
+            result.walker = std::move(person);
+        }
+    }
     m_rise = ground - m_origin[1];
     m_ground = ground;
     m_approach->target = points.front();
@@ -687,6 +706,62 @@ void LandingIntro::animateSpeaker(SpriteCollection& sprites)
     }
 }
 
+// Down the ramp and away from the ship. The feet and the path have the same speed.
+void LandingIntro::moveWalker(SpriteCollection& sprites, const WorldMap& map)
+{
+    if (!m_departure || !m_departure->walker) {
+        return;
+    }
+    auto& walker = *m_departure->walker;
+    if (!walker.spriteIndex) {
+        auto nearest = 0.5 * m_metre * kMetresPerCell;
+        for (const auto& passenger : *m_passengers) {
+            const auto distance = std::hypot(passenger.x - walker.rest[0], passenger.y - walker.rest[1]);
+            if (distance < nearest) {
+                nearest = distance;
+                walker.spriteIndex = passenger.spriteIndex;
+            }
+        }
+    }
+    auto* sprite = walker.spriteIndex ? sprites.get(*walker.spriteIndex) : nullptr;
+    if (!sprite) {
+        return;
+    }
+    sprite->visible = !flying(); // During the flight the player looks out of these eyes.
+    const auto seconds = m_elapsed - walker.start;
+    if (flying() || seconds < 0.0) {
+        sprite->setAnimation("idle");
+        return;
+    }
+    const auto& path = walker.path;
+    const auto at = [&path](double position) {
+        position = std::clamp(position, 0.0, static_cast<double>(path.size() - 1));
+        const auto index = std::min(static_cast<std::size_t>(position), path.size() - 2);
+        Vector result{};
+        for (std::size_t i = 0; i < result.size(); ++i) {
+            result[i] = std::lerp(path[index][i], path[index + 1][i], position - static_cast<double>(index));
+        }
+        return result;
+    };
+    const auto piece = std::hypot(path[1][0] - path[0][0], path[1][1] - path[0][1], path[1][2] - path[0][2]);
+    const auto position = seconds * walker.speed / piece;
+    const auto arrival = static_cast<double>(path.size() - 1) * piece / walker.speed;
+    const auto [x, height, z] = at(position);
+    const auto before = at(std::min(position, static_cast<double>(path.size() - 1)) - 1.5);
+    const auto after = at(position + 1.5);
+    auto facing = std::atan2(after[2] - before[2], after[0] - before[0]);
+    if (seconds >= arrival) {
+        const auto& ship = leaving() ? m_approach->origin : m_approach->target;
+        facing += std::remainder(std::atan2(ship[2] - z, ship[0] - x) - facing, 2.0 * std::numbers::pi) * eased((seconds - arrival) / 1.2);
+    }
+    sprite->x = x;
+    sprite->y = z;
+    sprite->facingRadians = facing;
+    sprite->verticalOffset = m_ground + height - (sprite->followsGround ? map.groundHeightAt(x, z) : 0.0);
+    sprite->setAnimation(seconds < arrival ? "walk" : "idle");
+    sprite->animationTimeSeconds = seconds < arrival ? seconds : seconds - arrival;
+}
+
 void LandingIntro::carry(SpriteCollection& sprites, const WorldMap& map)
 {
     animateSpeaker(sprites);
@@ -726,6 +801,7 @@ void LandingIntro::carry(SpriteCollection& sprites, const WorldMap& map)
         sprite->facingRadians = passenger.facingRadians + m_approach->heading - m_heading;
         sprite->verticalOffset = height - (sprite->followsGround ? map.groundHeightAt(x, z) : 0.0);
     }
+    moveWalker(sprites, map);
 }
 
 void LandingIntro::setDown(SpriteCollection& sprites) const
@@ -740,6 +816,12 @@ void LandingIntro::setDown(SpriteCollection& sprites) const
     }
     if (m_aftermath && m_aftermath->spriteIndex) {
         if (auto* sprite = sprites.get(*m_aftermath->spriteIndex)) {
+            sprite->visible = true;
+            sprite->setAnimation("idle");
+        }
+    }
+    if (m_departure && m_departure->walker && m_departure->walker->spriteIndex) {
+        if (auto* sprite = sprites.get(*m_departure->walker->spriteIndex)) {
             sprite->visible = true;
             sprite->setAnimation("idle");
         }

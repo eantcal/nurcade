@@ -352,6 +352,12 @@ TEST_F(LandingIntroTests, TheShipLeavesThePlayerAndFliesAway)
     pilot.x = pilot.y = 6 * kCell;
     pilot.verticalOffset = -8 * kCell + 5.0;
     sprites.add(pilot);
+    Sprite commander = pilot;
+    commander.x = 7 * kCell;
+    for (const char* name : { "idle", "walk" }) {
+        commander.animations.emplace_back().name = name;
+    }
+    sprites.add(commander);
     auto intro = LandingIntro::create(nlohmann::json::parse(R"({ "landingIntroModel": "transport",
         "landingIntroRamp": { "asset": "ramp",
             "hinge": { "heightFraction": 0.2, "forwardFraction": 0.5, "closedDegrees": 90 },
@@ -362,6 +368,8 @@ TEST_F(LandingIntroTests, TheShipLeavesThePlayerAndFliesAway)
             "path": [ { "xCell": 20, "heightCells": 5, "yCell": 6 }, { "xCell": 10, "heightCells": 3, "yCell": 6 } ] },
         "landingIntroDeparture": { "holdSeconds": 2, "seconds": 6,
             "path": [ { "xCell": 6, "heightCells": 4, "yCell": 6 }, { "xCell": 6, "heightCells": 20, "yCell": -30 } ],
+            "walker": { "sprite": { "xCell": 7, "yCell": 6 }, "startSeconds": 7, "cellsPerSecond": 1,
+                "path": [ { "xCell": 7, "heightCells": 0.5, "yCell": 6 }, { "xCell": 9, "heightCells": 0, "yCell": 6 } ] },
             "lines": [ { "start": 1, "end": 2, "speaker": "Pilot", "text": "Good luck." } ] } })"), map, player);
     ASSERT_TRUE(intro);
     int started = 0;
@@ -369,6 +377,7 @@ TEST_F(LandingIntroTests, TheShipLeavesThePlayerAndFliesAway)
     double highest = 0.0;
     double veil = 0.0;
     double seconds = 0.0;
+    bool walked = false;
     const auto play = [this](const char* file, int, std::stop_token) { sounds.push_back(file); };
     while (seconds < 100.0 && intro->advance(kStep, play)) {
         seconds += kStep;
@@ -379,6 +388,8 @@ TEST_F(LandingIntroTests, TheShipLeavesThePlayerAndFliesAway)
         const auto& hull = poses[0].transform;
         const auto height = hull[1] * 6 * kCell - hull[5] * 8 * kCell + hull[9] * 6 * kCell + hull[13];
         EXPECT_NEAR(sprites.get(0)->verticalOffset, height + 5.0, 1.0); // The pilot stays aboard.
+        EXPECT_EQ(sprites.get(1)->visible, !intro->flying());
+        walked = walked || (sprites.get(1)->activeAnimation == "walk" && sprites.get(1)->x > 8 * kCell && sprites.get(1)->facingRadians == 0.0);
         if (!intro->flying()) {
             nearest = std::min<double>(nearest, height);
             highest = std::max<double>(highest, height);
@@ -390,10 +401,15 @@ TEST_F(LandingIntroTests, TheShipLeavesThePlayerAndFliesAway)
     EXPECT_GT(highest, 18 * kCell);
     EXPECT_GT(intro->camera().getSlope(), 0); // The player looks up.
     EXPECT_GT(veil, 0.9);
+    EXPECT_TRUE(walked);
+    EXPECT_NEAR(sprites.get(1)->x, 9 * kCell, 1e-6); // The player stays on the ground.
+    EXPECT_NEAR(sprites.get(1)->verticalOffset, 0.0, 1e-6);
+    EXPECT_EQ(sprites.get(1)->activeAnimation, "idle");
     EXPECT_EQ(started, 1);
     EXPECT_EQ(std::count(sounds.begin(), sounds.end(), "effects/dropship/hatch-opening.ogg"), 2);
     intro->setDown(sprites);
     EXPECT_DOUBLE_EQ(sprites.get(0)->verticalOffset, -8 * kCell + 5.0);
+    EXPECT_DOUBLE_EQ(sprites.get(1)->verticalOffset, -8 * kCell + 5.0); // Under the level, out of sight.
 }
 
 TEST_F(LandingIntroTests, AMissileEndsTheFlightWithACrash)
