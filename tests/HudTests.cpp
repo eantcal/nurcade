@@ -268,6 +268,10 @@ TEST_F(HudTests, ShowsTheFlashlightOnceFound)
     kit.flashlightOn = true;
     draw();
     EXPECT_TRUE(canvas.shows("LIGHT ON"));
+    map.setFlashlightBatterySeconds(60.0);
+    kit.flashlightCharge = 0.415;
+    draw();
+    EXPECT_TRUE(canvas.shows("LIGHT ON 42%"));
 }
 
 TEST_F(HudTests, CountsTheKeysThatDoNotFit)

@@ -3313,8 +3313,8 @@ void main() {
     // The beam meets the middle of the picture. The hand holds the lamp a little below and to the right of the eyes.
     void setFlashlight(const RenderSceneView& scene, std::pair<float, float> heading, const CameraProjection& projection)
     {
-        gl.uniform1f(flashlightLocation, scene.flashlight ? 4.8f : 0.0f);
-        if (!scene.flashlight) {
+        gl.uniform1f(flashlightLocation, static_cast<GLfloat>(4.8 * scene.flashlight));
+        if (scene.flashlight <= 0.0) {
             return;
         }
         const auto [forwardX, forwardZ] = heading;

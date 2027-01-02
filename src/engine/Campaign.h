@@ -12,4 +12,5 @@ struct CampaignProgress {
     Arsenal::State weapons;
     bool flashlight = false;
     bool flashlightOn = false;
+    double flashlightCharge = 1.0;
 };

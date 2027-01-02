@@ -153,6 +153,7 @@ void Game::start(const std::string& layer, bool intro)
         }
         m_kit.flashlight = m_campaign.flashlight;
         m_kit.flashlightOn = m_campaign.flashlightOn;
+        m_kit.flashlightCharge = m_campaign.flashlightCharge;
     }
     m_life.stats.maxHealth = std::max(1.0, m_scene.playerStats.maxHealth);
     m_life.stats.health = std::clamp(m_scene.playerStats.health, 0.0, m_life.stats.maxHealth);
@@ -281,12 +282,12 @@ RenderSceneView Game::view()
         const auto poses = m_intro->pose(*m_scene.map);
         m_intro->carry(m_scene.sprites, *m_scene.map);
         m_intro->measure(m_instruments);
-        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, false, &m_intro->effects(), &m_instruments,
+        return { m_intro->camera(), *m_scene.map, m_scene.sprites.all(), nullptr, poses, nullptr, 0.0, &m_intro->effects(), &m_instruments,
             m_intro->roll() };
     }
     m_lifts.measure(m_scene.layer, m_instruments);
     return { *m_scene.camera, *m_scene.map, m_scene.sprites.all(), m_arsenal.active(), {}, m_guide.hologram(),
-        m_kit.flashlightOn, &m_combat.plasma, &m_instruments };
+        m_kit.flashlightStrength(), &m_combat.plasma, &m_instruments };
 }
 
 HudView Game::hud(std::string clock, std::string performance)
@@ -355,7 +356,7 @@ void Game::toggleMissionStatus()
 CampaignProgress Game::campaign() const
 {
     return { m_summary.totalScore(), m_summary.totalSeconds(), m_arsenal.state(),
-        m_kit.flashlight, m_kit.flashlightOn };
+        m_kit.flashlight, m_kit.flashlightOn, m_kit.flashlightCharge };
 }
 
 void Game::toggleMap()
@@ -380,7 +381,7 @@ void Game::switchFlashlight()
         playSound(kFlashlightSound);
     }
     else {
-        say("You have no flashlight");
+        say(m_kit.missingLight());
     }
 }
 
@@ -679,7 +680,11 @@ bool Game::advance(const bool* keys, double seconds)
     m_life.updateDamageFlash(seconds);
     if (m_life.alive() && !m_completed) {
         m_missionSeconds += seconds;
-        m_combat.update(actorScene(), seconds);
+        if (m_kit.drainFlashlight(seconds, m_scene.map->flashlightBatterySeconds())) {
+            playSound(kFlashlightSound);
+            say(kFlashlightEmptyMessage);
+        }
+        m_combat.update(actorScene(), seconds, m_kit.flashlightOn);
     }
     m_combat.advanceAnimations(m_scene.sprites, seconds);
     if (m_arsenal.advance(seconds, moving)) {

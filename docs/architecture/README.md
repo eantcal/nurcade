@@ -357,7 +357,7 @@ part has no translation, so that a voice never reads the wrong language. `transl
 
 **Menus.** Windows uses its native menus. On Linux, [`MenuBar`](../../src/engine/MenuBar.h) draws the menu bar through `HudCanvas`, and [`SdlPlayer.cpp`](../../src/sdl/SdlPlayer.cpp) fills it at every frame. The game stops while a menu is open.
 
-**Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.
+**Flashlight.** `PlayerKit` remembers whether the player has one and whether it is on. `RenderSceneView` passes the state to the OpenGL renderer, whose world shader adds a cone of light from the hand of the player to the middle of the picture. It casts no shadows. `flashlightBatterySeconds` in a world limits how long it shines: the light grows weaker near the end, and another flashlight brings a new battery. Without the setting the battery lasts forever. `Combat::lureActors` draws the enemies that the beam meets, up to eight cells away. `darkAreas` in a level are rectangles, eight at most, where the general light drops to their `light`. Lamps and the flashlight still work there.
 
 **What is not drawn.** The renderer skips models outside the view, and those with `visibleCells` beyond that distance. `haze` blends the distance into one color.
 

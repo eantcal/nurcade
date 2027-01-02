@@ -50,6 +50,7 @@ SavedGame game()
     now.combatStats = { 100.0, 63.0 };
     now.kit.keys = { "red", "blue" };
     now.kit.mapUnlocked = now.kit.flashlight = now.kit.flashlightOn = true;
+    now.kit.flashlightCharge = 0.375;
     now.ledger.consumed["a.json|storage|medikit"] = true;
     now.ledger.exploded["a.json|storage|barrel"] = true;
     now.ledger.propHealth["a.json|storage|crate"] = 12.5;
@@ -89,6 +90,7 @@ TEST_F(SavedGameTests, BringsEverythingBackFromTheFile)
     EXPECT_DOUBLE_EQ(now.combatStats.health, 63.0);
     EXPECT_EQ(now.kit.keys, expected.current.kit.keys);
     EXPECT_TRUE(now.kit.flashlightOn);
+    EXPECT_DOUBLE_EQ(now.kit.flashlightCharge, 0.375);
     EXPECT_EQ(now.ledger.consumed, expected.current.ledger.consumed);
     EXPECT_EQ(now.ledger.exploded, expected.current.ledger.exploded);
     EXPECT_EQ(now.ledger.propHealth, expected.current.ledger.propHealth);

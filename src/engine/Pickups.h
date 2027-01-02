@@ -23,12 +23,17 @@ struct PlayerKit {
     bool mapShowsSupplies = false;
     bool flashlight = false;
     bool flashlightOn = false;
+    double flashlightCharge = 1.0; // What is left of the battery, from zero to one.
 
     bool hasKey(const std::string& key) const;
     // Transitions without a key are open to everyone.
     bool opens(const std::string& requiredKey) const { return requiredKey.empty() || hasKey(requiredKey); }
     bool addKey(const std::string& key); // False when the player already has it.
-    bool switchFlashlight() noexcept; // False when the player has none.
+    bool switchFlashlight() noexcept; // False when the player has none, or its battery is empty.
+    // Uses the battery while the light is on. True at the moment when it goes out.
+    bool drainFlashlight(double seconds, double batterySeconds) noexcept;
+    double flashlightStrength() const noexcept; // From zero to one. A nearly empty battery gives less light.
+    const char* missingLight() const noexcept; // Why the light does not go on.
     void forgetMap() noexcept { mapUnlocked = mapShowsActors = mapShowsSupplies = false; }
 };
 
@@ -39,6 +44,7 @@ bool isAmmoPickup(const RuntimeSpriteInfo& info);
 bool isMedikitPickup(const RuntimeSpriteInfo& info);
 bool isFlashlightPickup(const RuntimeSpriteInfo& info);
 
+inline constexpr const char* kFlashlightEmptyMessage = "The flashlight battery is empty. Find another flashlight.";
 inline constexpr const char* kFlashlightSound = "effects/pickups/flashlight.wav"; // Relative to the world.
 
 // One collected item, for the player's ears and eyes.

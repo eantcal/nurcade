@@ -152,12 +152,15 @@ public:
     std::vector<std::pair<double, double>> actorPositions(const SpriteCollection& sprites) const;
 
     // Moves the enemies and lets them attack. Call it only while the player is alive.
-    void update(const ActorScene& scene, double deltaSeconds);
+    // flashlight says whether the player has the light on. It draws the enemies that it meets.
+    void update(const ActorScene& scene, double deltaSeconds, bool flashlight = false);
 
     // Animates every sprite that update() does not animate itself.
     void advanceAnimations(SpriteCollection& sprites, double deltaSeconds);
 
     void alertActors(const ActorScene& scene, const ViewWeapon& weapon);
+    // Enemies in the beam of the flashlight come to see who holds it.
+    void lureActors(const ActorScene& scene, double deltaSeconds);
     // True when the shot hurts something at once. Plasma does it later.
     bool firePlayerWeapon(const ActorScene& scene, const ViewWeapon& weapon);
 

@@ -47,6 +47,8 @@ PickupNotice takeWeapon(const std::string& file, Arsenal::Pickup result, const A
     }
 }
 
+constexpr double kFullEnoughBattery = 0.9; // With more than this, another flashlight stays on the floor.
+
 PickupNotice readComputer(PlayerKit& kit, const std::string& item, const WorldMap::MessageLogConfig& log)
 {
     if (!kit.mapUnlocked) {
@@ -93,9 +95,16 @@ std::optional<PickupNotice> take(
     }
     if (isFlashlightPickup(info)) {
         if (kit.flashlight) {
-            return std::nullopt;
+            // Another one is worth its battery. The light stays as it is, unless the old battery was empty.
+            if (map.flashlightBatterySeconds() <= 0.0 || kit.flashlightCharge > kFullEnoughBattery) {
+                return std::nullopt;
+            }
+            kit.flashlightOn = kit.flashlightOn || kit.flashlightCharge <= 0.0;
+            kit.flashlightCharge = 1.0;
+            return PickupNotice{ kFlashlightSound, "New battery for the flashlight" };
         }
         kit.flashlight = kit.flashlightOn = true;
+        kit.flashlightCharge = 1.0;
         return PickupNotice{ kFlashlightSound, "Flashlight on. Press F to switch it off and on." };
     }
     if (isAmmoPickup(info)) {
@@ -132,8 +141,29 @@ bool PlayerKit::addKey(const std::string& key)
 
 bool PlayerKit::switchFlashlight() noexcept
 {
-    flashlightOn = flashlight && !flashlightOn;
-    return flashlight;
+    flashlightOn = flashlight && !flashlightOn && flashlightCharge > 0.0;
+    return flashlight && flashlightCharge > 0.0;
+}
+
+bool PlayerKit::drainFlashlight(double seconds, double batterySeconds) noexcept
+{
+    if (!flashlightOn || batterySeconds <= 0.0 || seconds <= 0.0) {
+        return false;
+    }
+    flashlightCharge = std::max(0.0, flashlightCharge - seconds / batterySeconds);
+    flashlightOn = flashlightCharge > 0.0;
+    return !flashlightOn;
+}
+
+double PlayerKit::flashlightStrength() const noexcept
+{
+    constexpr double low = 0.25, faintest = 0.35;
+    return flashlightOn ? std::lerp(faintest, 1.0, std::min(1.0, flashlightCharge / low)) : 0.0;
+}
+
+const char* PlayerKit::missingLight() const noexcept
+{
+    return flashlight ? kFlashlightEmptyMessage : "You have no flashlight";
 }
 
 bool isKeyPickupIdentity(const std::string& name, const std::string& spriteSet)

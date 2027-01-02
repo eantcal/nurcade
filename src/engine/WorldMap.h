@@ -219,6 +219,15 @@ public:
 		return m_messageLog;
 	}
 
+	// How long a full battery feeds the flashlight. Zero when it never runs out.
+	double flashlightBatterySeconds() const noexcept {
+		return m_flashlightBatterySeconds;
+	}
+
+	void setFlashlightBatterySeconds(double seconds) noexcept {
+		m_flashlightBatterySeconds = (std::max)(0.0, seconds);
+	}
+
 	const Texture* getTexture(MapCell::TextureResourceKey key) const noexcept {
 		if (key >= m_textures.size()) {
 			return nullptr;
@@ -739,6 +748,7 @@ private:
 	double m_playerTurnAccelDegPerSecSq = 360.0;
 
 	MessageLogConfig m_messageLog;
+	double m_flashlightBatterySeconds = 0.0;
 
 	std::vector<std::shared_ptr<Texture>> m_textures =
 		std::vector<std::shared_ptr<Texture>>(256);

@@ -14,14 +14,14 @@
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PlayerCombatStats, maxHealth, health)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PlayerKit,
-    keys, mapUnlocked, mapShowsActors, mapShowsSupplies, flashlight, flashlightOn)
+    keys, mapUnlocked, mapShowsActors, mapShowsSupplies, flashlight, flashlightOn, flashlightCharge)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RuntimeActorState,
     x, y, facingRadians, health, dead, visible, deathAnimationStarted)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpriteLedger,
     consumed, exploded, propHealth, actors, visitedLayers, openPortals, brokenGlass, crushed, captiveFreed)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Arsenal::State::Entry, file, unlocked, ammoInMagazine, reserveAmmo)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Arsenal::State, entries, activeFile)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CampaignProgress, score, seconds, weapons, flashlight, flashlightOn)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CampaignProgress, score, seconds, weapons, flashlight, flashlightOn, flashlightCharge)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GameCheckpoint,
     valid, layerId, playerX, playerY, playerAlpha, playerSlope, playerCenterProj, combatStats, kit, ledger, weapons)
 

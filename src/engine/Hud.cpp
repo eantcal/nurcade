@@ -422,8 +422,13 @@ void drawHud(HudCanvas& canvas, const HudRect& viewport, const HudView& view)
         keyBottom -= lineHeight + 6;
     }
     if (kit.flashlight) {
+        const bool limited = view.minimap.map.flashlightBatterySeconds() > 0.0;
+        std::string light = kit.flashlightOn ? "LIGHT ON" : "LIGHT OFF";
+        if (limited) {
+            light += " " + wholeNumber(std::ceil(kit.flashlightCharge * 100.0)) + "%";
+        }
         drawHudLabel(canvas, { right - panelWidth, keyBottom - lineHeight, right, keyBottom },
-            kit.flashlightOn ? "LIGHT ON" : "LIGHT OFF", kit.flashlightOn ? kAccentColor : kLabelColor, true);
+            light, limited && kit.flashlightCharge < 0.25 ? kAlarmColor : kit.flashlightOn ? kAccentColor : kLabelColor, true);
         keyBottom -= lineHeight + 6;
     }
     constexpr int keySize = 26;

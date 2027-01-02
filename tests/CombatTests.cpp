@@ -229,6 +229,48 @@ TEST_F(CombatTests, APunchHurtsOnlyWhatIsCloseAndMakesNoNoise)
     EXPECT_GT(combat.actors.front().noiseAlertSecondsRemaining, 0.0);
 }
 
+TEST_F(CombatTests, TheBeamOfTheFlashlightDrawsEnemies)
+{
+    player.faceDegrees(0);
+    auto sleeper = enemy("sleeper", 7.5);
+    sleeper.detectionRadiusCells = 1.0; // Too far away to see the player.
+    sleeper.speedCellsPerSecond = 1.0;
+    combat.spawn(sleeper, looks, map, sprites, kCell, "world", "level");
+    auto& actor = combat.actors.front();
+    const auto wait = [&](double seconds, bool light) {
+        for (double time = 0.0; time < seconds; time += kStep) {
+            combat.update({ player, map, sprites }, kStep, light);
+        }
+    };
+    const auto start = sprites.get(actor.spriteIndex)->x;
+    wait(1.5, false);
+    EXPECT_FALSE(actor.mind.engaged);
+    player.faceDegrees(90); // The light is on, but it points elsewhere.
+    wait(1.5, true);
+    EXPECT_FALSE(actor.mind.engaged);
+    player.faceDegrees(0);
+    wait(0.2, true); // A glimpse is not enough.
+    EXPECT_FALSE(actor.mind.engaged);
+    wait(2.0, true);
+    EXPECT_TRUE(actor.mind.engaged);
+    EXPECT_LT(sprites.get(actor.spriteIndex)->x, start - kCell * 0.5);
+}
+
+TEST_F(CombatTests, AWallHidesAnEnemyFromTheFlashlight)
+{
+    player.faceDegrees(0);
+    auto sleeper = enemy("sleeper", 7.5);
+    sleeper.detectionRadiusCells = 1.0;
+    combat.spawn(sleeper, looks, map, sprites, kCell, "world", "level");
+    std::vector<Cell> cells(3 * 12, 0);
+    cells[1 * 12 + 4] = 1;
+    ASSERT_TRUE(map.setCells(cells.data(), 3, 12));
+    for (int i = 0; i < 300; ++i) {
+        combat.update({ player, map, sprites }, kStep, true);
+    }
+    EXPECT_FALSE(combat.actors.front().mind.engaged);
+}
+
 TEST_F(CombatTests, PlasmaTakesTimeToArriveAndCanBeDodged)
 {
     auto alien = gunner("alien", 6.5);

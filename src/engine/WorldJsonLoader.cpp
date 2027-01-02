@@ -1268,6 +1268,8 @@ WorldJsonLoader::Result WorldJsonLoader::loadFromDocument(
 			readDouble(playerTurn, "accelerationDegreesPerSecondSquared", 0.0));
 	}
 
+	target.setFlashlightBatterySeconds(readDouble(document, "flashlightBatterySeconds", 0.0));
+
 	const auto* messageLogNode = &document;
 	if (worldNode.contains("messageLog") && worldNode["messageLog"].is_object()) {
 		messageLogNode = &worldNode;

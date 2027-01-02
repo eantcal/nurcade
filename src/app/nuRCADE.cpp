@@ -2047,7 +2047,7 @@ namespace {
 			playWorldSoundEffect(kFlashlightSound);
 		}
 		else {
-			pushEventMessage("You have no flashlight");
+			pushEventMessage(g_playerKit.missingLight());
 		}
 	}
 
@@ -3010,6 +3010,7 @@ bool LoadProjectIntoEngine(const std::string& projectPath)
 		}
 		g_playerKit.flashlight = g_campaign.flashlight;
 		g_playerKit.flashlightOn = g_campaign.flashlightOn;
+		g_playerKit.flashlightCharge = g_campaign.flashlightCharge;
 	}
 	cancelLandingIntro();
 	closeBriefing();
@@ -3375,7 +3376,7 @@ void ContinueStory()
 {
 	const auto next = g_currentWorldDir + g_mission.plan().nextWorld;
 	g_campaign = { g_missionSummary.totalScore(), g_missionSummary.totalSeconds(), g_arsenal.state(),
-		g_playerKit.flashlight, g_playerKit.flashlightOn };
+		g_playerKit.flashlight, g_playerKit.flashlightOn, g_playerKit.flashlightCharge };
 	LoadProjectIntoEngine(next);
 }
 
@@ -3970,7 +3971,12 @@ void UpdateActors(double deltaSeconds)
 	}
 
 	if (g_playerLife.alive() && !g_gameCompleted) {
-		g_combat.update(currentActorScene(), deltaSeconds);
+		const bool flashlight = g_openGLRenderer && g_playerKit.flashlightOn; // The classic renderer does not show it.
+		if (flashlight && g_playerKit.drainFlashlight(deltaSeconds, theWorldMap->flashlightBatterySeconds())) {
+			playWorldSoundEffect(kFlashlightSound);
+			pushEventMessage(kFlashlightEmptyMessage);
+		}
+		g_combat.update(currentActorScene(), deltaSeconds, flashlight);
 	}
 	g_combat.advanceAnimations(g_sceneSprites, deltaSeconds);
 	if (g_arsenal.advance(deltaSeconds, g_playerMovingThisFrame)) {
@@ -4258,7 +4264,7 @@ void Render3DEnvironment() {
 			g_landingIntro ? nullptr : g_arsenal.active(),
 			poses,
 			g_landingIntro ? nullptr : g_guide.hologram(),
-			!g_landingIntro && g_playerKit.flashlightOn,
+			g_landingIntro ? 0.0 : g_playerKit.flashlightStrength(),
 			g_landingIntro ? &g_landingIntro->effects() : &g_combat.plasma,
 			&g_instruments,
 			g_landingIntro ? g_landingIntro->roll() : 0.0

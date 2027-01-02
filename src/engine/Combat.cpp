@@ -26,6 +26,9 @@ constexpr double kLauncherAside = 0.17; // Shares of the height of the shooter.
 constexpr double kLauncherHeight = 0.86;
 constexpr double kVolleyGapSeconds = 0.28;
 constexpr const char* kMeleeAttackSound = "effects/enemies/punch1.ogg";
+constexpr double kBeamCells = 8.0;
+constexpr double kBeamCosine = 0.94; // Of half the angle of the bright part.
+constexpr double kDazzledSeconds = 0.5; // In the beam, before an enemy comes.
 constexpr double kNoiseAlertSeconds = 6.0;
 constexpr double kNoiseRadiusMultiplier = 2.75;
 constexpr double kNoiseExtraRadiusCells = 6.0;
@@ -485,7 +488,7 @@ std::vector<std::pair<double, double>> Combat::actorPositions(const SpriteCollec
     return positions;
 }
 
-void Combat::update(const ActorScene& scene, double deltaSeconds)
+void Combat::update(const ActorScene& scene, double deltaSeconds, bool flashlight)
 {
     updateWading(scene, deltaSeconds);
     updatePlasma(scene, deltaSeconds);
@@ -506,6 +509,9 @@ void Combat::update(const ActorScene& scene, double deltaSeconds)
     }
     if (actors.empty()) {
         return;
+    }
+    if (flashlight) {
+        lureActors(scene, deltaSeconds);
     }
     m_sounds.updateAudibility(scene, actors);
     m_portals.update(scene, *this, deltaSeconds);
@@ -805,6 +811,47 @@ void Combat::hitActor(const ActorScene& scene, SpriteActor& actor, double damage
         actorTactics::alert(actor, { static_cast<double>(scene.player.getX()), static_cast<double>(scene.player.getY()) });
         actor.mind.hurtSeconds = 2.0;
         actor.mind.decisionSeconds = 0.0;
+    }
+}
+
+void Combat::lureActors(const ActorScene& scene, double deltaSeconds)
+{
+    const auto cell = averageCellSize(scene.map);
+    const auto aim = cameraRadians(scene.player);
+    const auto climb = viewClimb(scene.player, scene.map);
+    const auto [x, y] = scene.player.getPosition();
+    const auto eye = scene.map.groundHeightAt(x, y) + scene.map.getCellDy() * scene.player.getCenterProj();
+    const ActorMind::Point source{ static_cast<double>(x), static_cast<double>(y) };
+    for (auto& actor : actors) {
+        const auto* sprite = scene.sprites.get(actor.spriteIndex);
+        // One that has come as far as it may goes home before it follows the light again.
+        if (!actor.chasePlayer || !canBeHurt(actor) || !sprite || !sprite->visible
+            || (actor.mind.returning && actor.patrolRadiusCells > 0.0)) {
+            continue;
+        }
+        const auto dx = sprite->x - x, dy = sprite->y - y;
+        const auto away = std::hypot(dx, dy);
+        if (away <= 0.0 || away > kBeamCells * cell) {
+            continue;
+        }
+        // The part of the body that is nearest to the middle of the beam.
+        const auto feet = scene.map.groundHeightAt(sprite->x, sprite->y) + sprite->verticalOffset;
+        const auto rise = std::clamp(eye + climb * away, feet, feet + sprite->scale) - eye;
+        const auto aligned = (dx * std::cos(aim) + dy * std::sin(aim) + rise * climb)
+            / (std::hypot(away, rise) * std::hypot(1.0, climb));
+        if (aligned < kBeamCosine || scene.map.blocksAttack(source, { sprite->x, sprite->y })) {
+            continue;
+        }
+        if (!actor.mind.enabled) {
+            actor.noiseAlertSecondsRemaining = (std::max)(actor.noiseAlertSecondsRemaining, 1.0);
+            actor.noiseAlertRadiusCells = (std::max)(actor.noiseAlertRadiusCells, kBeamCells);
+            continue;
+        }
+        actor.mind.lastSeen = source;
+        actor.mind.awareness += deltaSeconds / kDazzledSeconds;
+        if (actor.mind.engaged || actor.mind.awareness >= 1.0) {
+            actorTactics::alert(actor, source);
+        }
     }
 }
 

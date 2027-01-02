@@ -97,6 +97,7 @@ private:
         bool health = false;
         bool weapons = false;
         bool flashlight = false;
+        bool battery = false;
     };
     struct Body {
         std::optional<GuideLift> lift;

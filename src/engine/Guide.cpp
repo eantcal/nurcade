@@ -262,6 +262,10 @@ void Guide::offerTip(const GuideScene& scene)
         m_tips.flashlight = true;
         say("It is dark here. Pick up a flashlight from the floor, and press F to switch it.");
     }
+    else if (!m_tips.battery && scene.kit.flashlightOn && scene.map.flashlightBatterySeconds() > 0.0) {
+        m_tips.battery = true;
+        say("Save the battery of your flashlight. And remember that its light draws enemies.");
+    }
     else if (!scene.kit.mapUnlocked && !m_tips.map) {
         m_tips.map = true;
         say("Walk up to a computer to unlock the floor map. It appears automatically.");

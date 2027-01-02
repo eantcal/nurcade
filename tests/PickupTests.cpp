@@ -121,6 +121,36 @@ TEST_F(PickupTests, OneFlashlightIsEnough)
     EXPECT_TRUE(kit.flashlightOn);
 }
 
+TEST_F(PickupTests, TheFlashlightUsesItsBatteryAndAnotherOneRenewsIt)
+{
+    map.setFlashlightBatterySeconds(60.0);
+    place("item_flashlight");
+    collect();
+    EXPECT_FALSE(kit.drainFlashlight(30.0, 60.0));
+    EXPECT_DOUBLE_EQ(kit.flashlightCharge, 0.5);
+    EXPECT_DOUBLE_EQ(kit.flashlightStrength(), 1.0);
+    kit.switchFlashlight();
+    EXPECT_FALSE(kit.drainFlashlight(600.0, 60.0)); // Nothing is lost while it is off.
+    EXPECT_DOUBLE_EQ(kit.flashlightCharge, 0.5);
+    kit.switchFlashlight();
+    EXPECT_FALSE(kit.drainFlashlight(24.0, 60.0));
+    EXPECT_LT(kit.flashlightStrength(), 0.7);
+    EXPECT_TRUE(kit.drainFlashlight(7.0, 60.0));
+    EXPECT_FALSE(kit.flashlightOn);
+    EXPECT_FALSE(kit.drainFlashlight(1.0, 60.0));
+    EXPECT_FALSE(kit.switchFlashlight());
+    EXPECT_FALSE(kit.flashlightOn);
+    EXPECT_STREQ(kit.missingLight(), kFlashlightEmptyMessage);
+
+    place("item_flashlight");
+    ASSERT_EQ(collect().size(), 1u);
+    EXPECT_TRUE(kit.flashlightOn);
+    EXPECT_DOUBLE_EQ(kit.flashlightCharge, 1.0);
+    place("item_flashlight");
+    EXPECT_TRUE(collect().empty()); // A full battery needs no other.
+    EXPECT_FALSE(kit.drainFlashlight(600.0, 0.0)); // A world without the setting.
+}
+
 TEST_F(PickupTests, AmmunitionStaysWhereItIsWithoutAWeapon)
 {
     place("ammo_box");
